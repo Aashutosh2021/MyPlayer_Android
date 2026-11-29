@@ -106,6 +106,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -307,6 +308,7 @@ fun SettingsScreen(
     var isLoadingDialog by remember { mutableStateOf(false) }
     var showSpotifyDialog by remember { mutableStateOf(false) }
     var showYouTubeDialog by remember { mutableStateOf(false) }
+    var youtubeDialogInitialTab by remember { mutableIntStateOf(0) }
     var showNameDialog by remember { mutableStateOf(false) }
     var editNameInput by remember { mutableStateOf("") }
     var showWhatsNewDialog by remember { mutableStateOf(false) }
@@ -468,9 +470,14 @@ fun SettingsScreen(
     if (showYouTubeDialog) {
         YouTubeLoginDialog(
             youtubeManager = viewModel.youtubeManager,
+            initialTab = youtubeDialogInitialTab,
             onDismiss = { showYouTubeDialog = false },
             onLoginSuccess = { info ->
-                showDialogText = "YouTube Music connected ($info)! Playlists & personalized recommendations synced into AI."
+                showDialogText = if (youtubeDialogInitialTab == 1) {
+                    "Imported YouTube playlist: $info!"
+                } else {
+                    "YouTube Music connected ($info)! Playlists & personalized recommendations are syncing to your Library."
+                }
             }
         )
     }
@@ -959,7 +966,10 @@ fun SettingsScreen(
                         title = "Sign in to YouTube Music",
                         summary = "Sync your playlists, liked songs and personalized recommendations",
                         icon = Icons.Filled.PlayCircleFilled,
-                        onClick = { showYouTubeDialog = true }
+                        onClick = {
+                            youtubeDialogInitialTab = 0
+                            showYouTubeDialog = true
+                        }
                     )
                 } else {
                     Column {
@@ -975,7 +985,10 @@ fun SettingsScreen(
                             title = "Import YouTube Playlist by Link",
                             summary = "Paste any YouTube or YouTube Music playlist URL",
                             icon = Icons.Filled.PlaylistAdd,
-                            onClick = { showYouTubeDialog = true }
+                            onClick = {
+                                youtubeDialogInitialTab = 1
+                                showYouTubeDialog = true
+                            }
                         )
                         OpenTuneRowDivider()
                         OpenTuneNavRow(

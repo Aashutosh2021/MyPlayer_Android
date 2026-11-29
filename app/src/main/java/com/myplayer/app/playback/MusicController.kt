@@ -487,7 +487,8 @@ class MusicController @Inject constructor(
                                 albumArt = artworkUri
                             )
 
-                            val resumePos = ctrl.currentPosition.coerceAtLeast(0L)
+                            val resumePos = ctrl.currentPosition.takeIf { it > 0L }
+                                ?: playbackStateManager.currentPosition.value.coerceAtLeast(0L)
 
                             if (ctrl.mediaItemCount <= 1) {
                                 ctrl.setMediaItem(freshMediaItem, resumePos)
@@ -1192,10 +1193,69 @@ class MusicController @Inject constructor(
         if (syncPlaybackInterceptor?.onResumeRequested() == true) {
             return
         }
+        playbackErrorHandler.clearPlaybackError()
         try {
             context.startService(android.content.Intent(context, MusicService::class.java))
         } catch (_: Exception) {}
-        runOnApplicationThread { it.play() }
+        runOnApplicationThread { controller ->
+            val needsRecovery = controller.playerError != null ||
+                controller.playbackState == Player.STATE_IDLE ||
+                controller.mediaItemCount == 0 ||
+                playbackStateManager.playbackMachineState.value == PlaybackMachineState.FAILED
+
+            if (needsRecovery) {
+                val activeSong = _songQueue.getOrNull(currentQueueIndex)
+                    ?: playbackStateManager.currentSong.value
+                val activeOnline = playbackStateManager.currentOnlineSong.value
+                val videoId = activeSong?.let { extractVideoId(it.id, it.path) }
+                    ?: activeOnline?.videoId
+                val isOnline = activeOnline != null ||
+                    (activeSong != null && isOnlineTrack(activeSong.id, activeSong.path))
+
+                if (isOnline && !videoId.isNullOrBlank()) {
+                    val savedPos = playbackStateManager.currentPosition.value.coerceAtLeast(0L)
+                    val title = activeSong?.title ?: activeOnline?.title ?: "Online Song"
+                    val artist = activeSong?.artist ?: activeOnline?.artist ?: ""
+                    val art = activeSong?.albumArt ?: activeOnline?.thumbnailUrl
+                        ?: "https://img.youtube.com/vi/$videoId/hqdefault.jpg"
+                    val songId = activeSong?.id ?: videoId
+                    Log.i("MusicController", "Resuming idle/failed online track $videoId at ${savedPos}ms")
+                    playbackStateManager.updateMachineState(PlaybackMachineState.RECOVERING)
+                    scope.launch {
+                        val freshUrl = withContext(Dispatchers.IO) {
+                            runCatching { playbackSourceResolver.resolveFreshStreamUrl(videoId) }.getOrNull()
+                        }
+                        if (!freshUrl.isNullOrBlank()) {
+                            withContext(Dispatchers.Main) {
+                                val ctrl = mediaController ?: return@withContext
+                                val freshItem = mediaItemFactory.createMediaItem(
+                                    songId = songId,
+                                    path = freshUrl,
+                                    title = title,
+                                    artist = artist,
+                                    albumArt = art
+                                )
+                                ctrl.setMediaItem(freshItem, savedPos)
+                                ctrl.prepare()
+                                ctrl.play()
+                                playbackStateManager.updatePlayingState(true)
+                                playbackErrorHandler.clearPlaybackError()
+                            }
+                        } else {
+                            playbackStateManager.updatePlayingState(false)
+                            playbackStateManager.updateMachineState(PlaybackMachineState.FAILED)
+                            playbackErrorHandler.setCustomError("Failed to load audio stream. Please check connection.")
+                        }
+                    }
+                    return@runOnApplicationThread
+                } else if (controller.mediaItemCount > 0) {
+                    controller.prepare()
+                    controller.play()
+                    return@runOnApplicationThread
+                }
+            }
+            controller.play()
+        }
     }
 
     fun pause() {
@@ -1538,7 +1598,9 @@ class MusicController @Inject constructor(
         if (audioFeatureManagers.shouldKeepOutgoingPlayingOnResolve) {
             return
         }
-        // Immediately pause previous song so old audio NEVER plays under the new song's artwork!
+        // Keep machine state as RESOLVING BEFORE pausing ExoPlayer so MusicService retains
+        // its WakeLock, WifiLock, and foreground priority while resolving online streams with screen off!
+        playbackStateManager.updateMachineState(PlaybackMachineState.RESOLVING)
         Handler(Looper.getMainLooper()).post {
             try {
                 mediaController?.pause()
@@ -1546,7 +1608,6 @@ class MusicController @Inject constructor(
         }
         playbackStateManager.updatePlayingState(false)
         playbackStateManager.updatePosition(0L)
-        playbackStateManager.updateMachineState(PlaybackMachineState.BUFFERING)
     }
 
     override fun onStreamResolutionFailed(request: PlayRequest, error: String) {
@@ -1561,8 +1622,14 @@ class MusicController @Inject constructor(
                 playbackEventBus.emit(PlaybackEvent.AutoplayRequested)
             }
         } else {
+            // Preserve currentSong / currentOnlineSong metadata & queue so the NowPlaying screen
+            // NEVER resets to "No song playing / Unknown Artist", and tapping Play retries cleanly!
             playbackErrorHandler.setCustomError(error)
-            stopPlayback()
+            runOnApplicationThread { controller ->
+                controller.pause()
+            }
+            playbackStateManager.updatePlayingState(false)
+            playbackStateManager.updateMachineState(PlaybackMachineState.FAILED)
         }
     }
 
@@ -1697,5 +1764,3 @@ class MusicController @Inject constructor(
         val RETRY_DELAYS_MS = longArrayOf(500L, 1500L, 3000L)
     }
 }
-
-

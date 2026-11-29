@@ -21,7 +21,7 @@ import com.myplayer.app.data.local.entity.*
         CachedRecommendationEntity::class,
         PlayedSongHistoryEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -121,6 +121,45 @@ abstract class AppDatabase : RoomDatabase() {
                     )
                 """.trimIndent())
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_played_songs_history_playedAt ON played_songs_history (playedAt)")
+            }
+        }
+
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE playlists ADD COLUMN source TEXT NOT NULL DEFAULT 'MANUAL'")
+                db.execSQL("ALTER TABLE playlists ADD COLUMN externalId TEXT")
+                db.execSQL("""
+                    UPDATE playlists SET source = 'SPOTIFY'
+                    WHERE name = 'Spotify Liked Songs'
+                       OR (
+                           EXISTS (SELECT 1 FROM playlist_songs ps WHERE ps.playlistId = playlists.id)
+                           AND NOT EXISTS (
+                               SELECT 1 FROM playlist_songs ps
+                               WHERE ps.playlistId = playlists.id AND ps.songId NOT LIKE 'spotify:%'
+                           )
+                       )
+                """.trimIndent())
+                db.execSQL("""
+                    UPDATE playlists SET source = 'YOUTUBE'
+                    WHERE source = 'MANUAL'
+                      AND (
+                          name = 'YouTube Liked Songs'
+                          OR (
+                              EXISTS (SELECT 1 FROM playlist_songs ps WHERE ps.playlistId = playlists.id)
+                              AND NOT EXISTS (
+                                  SELECT 1 FROM playlist_songs ps
+                                  LEFT JOIN songs s ON s.id = ps.songId
+                                  WHERE ps.playlistId = playlists.id
+                                    AND (
+                                        ps.songId LIKE 'local_%'
+                                        OR ps.songId LIKE 'spotify:%'
+                                        OR s.id IS NULL
+                                        OR (s.album != playlists.name AND s.album != 'YouTube Liked Music')
+                                    )
+                              )
+                          )
+                      )
+                """.trimIndent())
             }
         }
     }

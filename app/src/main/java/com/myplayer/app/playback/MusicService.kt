@@ -79,6 +79,7 @@ class MusicService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    private var delayedLockReleaseJob: kotlinx.coroutines.Job? = null
 
     private val servicePlayerListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -139,6 +140,17 @@ class MusicService : MediaSessionService() {
             outgoing.removeListener(servicePlayerListener)
             this@MusicService.player = incoming
             incoming.addListener(servicePlayerListener)
+
+            // CRITICAL: Transfer Android AudioFocus synchronously from outgoing to incoming deck.
+            // 1. Release focus ownership on outgoing so its later release() never abandons active focus.
+            // 2. Enable handleAudioFocus=true on incoming so YouTube/Reels/calls ALWAYS pause playback!
+            runCatching {
+                outgoing.setAudioAttributes(audioAttributes, /* handleAudioFocus = */ false)
+            }
+            runCatching {
+                incoming.setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
+                incoming.setHandleAudioBecomingNoisy(true)
+            }
 
             // Attach SponsorBlock & AudioOutputRouter to the newly promoted incoming player
             audioOutputRouterManager.attachExoPlayer(incoming, audioAttributes)
@@ -523,7 +535,16 @@ class MusicService : MediaSessionService() {
         }
     }
 
+    private fun isTransitionOrRecoveryState(state: PlaybackMachineState): Boolean {
+        return state == PlaybackMachineState.RESOLVING ||
+            state == PlaybackMachineState.PREPARING ||
+            state == PlaybackMachineState.BUFFERING ||
+            state == PlaybackMachineState.RECOVERING
+    }
+
     private fun acquireLocks() {
+        delayedLockReleaseJob?.cancel()
+        delayedLockReleaseJob = null
         if (wakeLock?.isHeld == false) {
             wakeLock?.acquire(4 * 60 * 60 * 1000L)
         }
@@ -533,18 +554,27 @@ class MusicService : MediaSessionService() {
     }
 
     private fun updateServiceLocks(keepActive: Boolean) {
-        if (keepActive) {
+        if (keepActive || isTransitionOrRecoveryState(playbackStateManager.playbackMachineState.value)) {
             acquireLocks()
-        } else if (
-            playbackStateManager.playbackMachineState.value != PlaybackMachineState.RESOLVING &&
-            playbackStateManager.playbackMachineState.value != PlaybackMachineState.PREPARING &&
-            playbackStateManager.playbackMachineState.value != PlaybackMachineState.RECOVERING
-        ) {
-            releaseLocks()
+        } else {
+            // Grace period (15s) before releasing CPU/Wi-Fi locks on pause/track-switch so
+            // Android Doze never kills an online stream resolution or brief pause while screen is off.
+            delayedLockReleaseJob?.cancel()
+            delayedLockReleaseJob = serviceScope.launch {
+                kotlinx.coroutines.delay(15_000L)
+                val stillIdle = !player.isPlaying &&
+                    !player.playWhenReady &&
+                    !isTransitionOrRecoveryState(playbackStateManager.playbackMachineState.value)
+                if (stillIdle) {
+                    releaseLocks()
+                }
+            }
         }
     }
 
     private fun releaseLocks() {
+        delayedLockReleaseJob?.cancel()
+        delayedLockReleaseJob = null
         if (wakeLock?.isHeld == true) wakeLock?.release()
         if (wifiLock?.isHeld == true) wifiLock?.release()
     }
@@ -559,9 +589,7 @@ class MusicService : MediaSessionService() {
         startInForegroundRequired: Boolean
     ) {
         val state = playbackStateManager.playbackMachineState.value
-        val isResolvingOrRecovering = state == PlaybackMachineState.RESOLVING ||
-            state == PlaybackMachineState.PREPARING ||
-            state == PlaybackMachineState.RECOVERING
+        val isResolvingOrRecovering = isTransitionOrRecoveryState(state)
         val keepForeground = startInForegroundRequired || player.playWhenReady || isResolvingOrRecovering
         if (keepForeground) {
             acquireLocks()

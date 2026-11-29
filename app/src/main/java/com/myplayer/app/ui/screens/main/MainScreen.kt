@@ -92,9 +92,8 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
     val displayArtist = currentSong?.artist ?: currentOnlineSong?.artist
     val displayArt = currentSong?.albumArt ?: currentOnlineSong?.thumbnailUrl
 
-    // Firebase Remote Notifications auto-polling & runtime permission request
+    // Firebase Remote Notifications auto-polling
     LaunchedEffect(Unit) {
-        com.myplayer.app.ui.myplayer.MyPlayerRemoteNotificationManager.requestNotificationPermissionIfNeeded(context as? android.app.Activity)
         com.myplayer.app.ui.myplayer.MyPlayerRemoteNotificationManager.startAutoPolling(context)
     }
 
@@ -205,10 +204,10 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
         com.myplayer.app.ui.myplayer.MyPlayerRemoteNotificationPopupDialog(
             notification = remoteNotif,
             onDismiss = {
-                com.myplayer.app.ui.myplayer.MyPlayerRemoteNotificationManager.dismissActivePopup()
+                com.myplayer.app.ui.myplayer.MyPlayerRemoteNotificationManager.dismissActivePopup(context)
             },
             onNavigateToSettings = {
-                com.myplayer.app.ui.myplayer.MyPlayerRemoteNotificationManager.dismissActivePopup()
+                com.myplayer.app.ui.myplayer.MyPlayerRemoteNotificationManager.dismissActivePopup(context)
                 navigateToBottomTab(Screen.Settings.route)
             }
         )

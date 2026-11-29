@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -134,6 +135,24 @@ fun TvMainScreen(
 ) {
     var activeTab by remember { mutableStateOf(TvDestination.HOME) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    LaunchedEffect(Unit) {
+        com.myplayer.app.ui.myplayer.MyPlayerRemoteNotificationManager.startAutoPolling(context)
+    }
+
+    com.myplayer.app.ui.myplayer.MyPlayerRemoteNotificationManager.activeRemotePopup?.let { remoteNotif ->
+        com.myplayer.app.ui.myplayer.MyPlayerRemoteNotificationPopupDialog(
+            notification = remoteNotif,
+            onDismiss = {
+                com.myplayer.app.ui.myplayer.MyPlayerRemoteNotificationManager.dismissActivePopup(context)
+            },
+            onNavigateToSettings = {
+                com.myplayer.app.ui.myplayer.MyPlayerRemoteNotificationManager.dismissActivePopup(context)
+                activeTab = TvDestination.HOME
+            }
+        )
+    }
 
     val currentSong by mainViewModel.currentSong.collectAsStateWithLifecycle()
     val currentOnlineSong by mainViewModel.currentOnlineSong.collectAsStateWithLifecycle()

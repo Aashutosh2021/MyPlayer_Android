@@ -134,6 +134,9 @@ class AudioOutputRouterManager @Inject constructor(
         private const val KEY_PINNED_CATEGORY = "pinned_device_category"
         private const val KEY_PINNED_DEVICE_ID = "pinned_device_id"
         private const val NO_DEVICE_ID = -999
+        // Multi-Output & Ignore-Audio-Focus completely disabled across Debug & Release
+        // so MyPlayer ALWAYS yields AudioFocus cleanly to YouTube, Reels, and other media apps.
+        private const val MULTI_OUTPUT_ENABLED = false
 
         private val SPEAKER_KEYWORDS = listOf(
             "speaker", "soundbar", "flip", "charge", "xtreme", "partybox", "boom",
@@ -190,7 +193,7 @@ class AudioOutputRouterManager @Inject constructor(
 
     val isSplitRoutingActive: Boolean
         get() {
-            if (!com.myplayer.app.BuildConfig.DEBUG) return false
+            if (!MULTI_OUTPUT_ENABLED) return false
             val s = _state.value
             return s.activeScenario != MultiOutputScenario.DEFAULT_SYSTEM || s.pinnedDeviceId != null
         }
@@ -260,8 +263,8 @@ class AudioOutputRouterManager @Inject constructor(
 
     init {
         instance = this
-        // ponytail: Multi-Output & Separate Sound disabled in release until stable
-        if (com.myplayer.app.BuildConfig.DEBUG) {
+        // Multi-Output & Separate Sound disabled across both Debug & Release builds.
+        if (MULTI_OUTPUT_ENABLED) {
             currentIndependentVolumeMultiplier = _state.value.independentAppVolume
             runCatching {
                 audioManager.registerAudioDeviceCallback(deviceCallback, mainHandler)
@@ -270,13 +273,30 @@ class AudioOutputRouterManager @Inject constructor(
             scheduleRouteGuardianIfNeeded()
         } else {
             currentIndependentVolumeMultiplier = 1.0f
+            // Clear any legacy saved dual-output / ignore-audio-focus prefs from older builds
+            runCatching {
+                prefs.edit()
+                    .putString(KEY_SCENARIO, MultiOutputScenario.DEFAULT_SYSTEM.id)
+                    .putBoolean(KEY_IGNORE_FOCUS, false)
+                    .putFloat(KEY_APP_VOLUME, 1.0f)
+                    .remove(KEY_PINNED_DEVICE_ID)
+                    .remove(KEY_PINNED_CATEGORY)
+                    .apply()
+            }
         }
     }
 
     private fun loadInitialState(): AudioOutputRouterState {
-        if (!com.myplayer.app.BuildConfig.DEBUG) {
+        if (!MULTI_OUTPUT_ENABLED) {
             currentIndependentVolumeMultiplier = 1.0f
-            return AudioOutputRouterState()
+            return AudioOutputRouterState(
+                activeScenario = MultiOutputScenario.DEFAULT_SYSTEM,
+                ignoreAudioFocus = false,
+                autoSyncExternalStream = false,
+                independentAppVolume = 1.0f,
+                pinnedDeviceId = null,
+                pinnedCategory = null
+            )
         }
         val scenario = MultiOutputScenario.fromId(prefs.getString(KEY_SCENARIO, null))
         val ignoreFocus = prefs.getBoolean(KEY_IGNORE_FOCUS, scenario != MultiOutputScenario.DEFAULT_SYSTEM)
@@ -308,7 +328,26 @@ class AudioOutputRouterManager @Inject constructor(
         this.lastAppliedPlayer = null
         this.lastAppliedIgnoreFocus = null
         this.lastAppliedDeviceId = NO_DEVICE_ID
-        if (!com.myplayer.app.BuildConfig.DEBUG) return
+        if (!MULTI_OUTPUT_ENABLED) {
+            // CRITICAL: Always enforce standard Android AudioFocus & BecomingNoisy on any
+            // attached/promoted ExoPlayer deck (especially promoted crossfade decks created
+            // with handleAudioFocus=false) so YouTube/Reels/calls always pause MyPlayer.
+            mainHandler.post {
+                runCatching {
+                    player.setAudioAttributes(attributes, /* handleAudioFocus = */ true)
+                    player.setHandleAudioBecomingNoisy(true)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        player.setPreferredAudioDevice(null)
+                    }
+                    lastAppliedPlayer = player
+                    lastAppliedIgnoreFocus = false
+                    lastAppliedDeviceId = -1
+                }.onFailure { e ->
+                    Log.w(TAG, "Error enforcing standard AudioFocus: ${e.message}")
+                }
+            }
+            return
+        }
         player.addListener(playerPlaybackListener)
         mainHandler.post {
             refreshConnectedDevicesAndApplyRouting(forceReapply = true)
@@ -322,7 +361,17 @@ class AudioOutputRouterManager @Inject constructor(
      * wrong speaker/Bluetooth sink (ported from MyPlayer's `applyOutputRoute`).
      */
     fun applyCurrentRouteToAuxiliaryPlayer(auxPlayer: ExoPlayer) {
-        if (!com.myplayer.app.BuildConfig.DEBUG) return
+        if (!MULTI_OUTPUT_ENABLED) {
+            mainHandler.post {
+                runCatching {
+                    auxPlayer.setHandleAudioBecomingNoisy(true)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        auxPlayer.setPreferredAudioDevice(null)
+                    }
+                }
+            }
+            return
+        }
         if (!auxiliaryPlayers.contains(auxPlayer)) {
             auxiliaryPlayers.add(auxPlayer)
         }
@@ -355,7 +404,7 @@ class AudioOutputRouterManager @Inject constructor(
      * by dynamically updating ExoPlayer's `handleAudioFocus` flag only when changed.
      */
     fun setIgnoreAudioFocus(ignore: Boolean) {
-        if (!com.myplayer.app.BuildConfig.DEBUG) return
+        if (!MULTI_OUTPUT_ENABLED) return
         prefs.edit().putBoolean(KEY_IGNORE_FOCUS, ignore).apply()
         _state.update { it.copy(ignoreAudioFocus = ignore) }
         refreshConnectedDevicesAndApplyRouting(forceReapply = false)
@@ -366,7 +415,7 @@ class AudioOutputRouterManager @Inject constructor(
      * zig-zag / HAL clock contention when YouTube/Reels is playing concurrently.
      */
     fun setAutoSyncExternalStream(enabled: Boolean) {
-        if (!com.myplayer.app.BuildConfig.DEBUG) return
+        if (!MULTI_OUTPUT_ENABLED) return
         prefs.edit().putBoolean(KEY_AUTO_SYNC_EXTERNAL, enabled).apply()
         _state.update { it.copy(autoSyncExternalStream = enabled) }
     }
@@ -376,7 +425,7 @@ class AudioOutputRouterManager @Inject constructor(
      * song loudness against Reels/Movie volume without altering Android's system volume.
      */
     fun setIndependentAppVolume(volume: Float) {
-        if (!com.myplayer.app.BuildConfig.DEBUG) return
+        if (!MULTI_OUTPUT_ENABLED) return
         val clamped = volume.coerceIn(0.05f, 1.0f)
         currentIndependentVolumeMultiplier = clamped
         prefs.edit().putFloat(KEY_APP_VOLUME, clamped).apply()
@@ -393,7 +442,7 @@ class AudioOutputRouterManager @Inject constructor(
      * Applies one of the 3 user scenarios (or restores Default System Routing).
      */
     fun applyScenario(scenario: MultiOutputScenario) {
-        if (!com.myplayer.app.BuildConfig.DEBUG) return
+        if (!MULTI_OUTPUT_ENABLED) return
         val shouldIgnoreFocus = scenario != MultiOutputScenario.DEFAULT_SYSTEM
         val targetCat: OutputDeviceCategory? = when (scenario) {
             MultiOutputScenario.DEFAULT_SYSTEM -> null
@@ -455,7 +504,7 @@ class AudioOutputRouterManager @Inject constructor(
         device: ConnectedAudioOutputDevice?,
         keepScenario: MultiOutputScenario? = null
     ) {
-        if (!com.myplayer.app.BuildConfig.DEBUG) return
+        if (!MULTI_OUTPUT_ENABLED) return
         if (device == null) {
             prefs.edit()
                 .putString(KEY_SCENARIO, MultiOutputScenario.DEFAULT_SYSTEM.id)
@@ -518,7 +567,7 @@ class AudioOutputRouterManager @Inject constructor(
      * unless the resolved target device or AudioFocus state actually changed.
      */
     fun refreshConnectedDevicesAndApplyRouting(forceReapply: Boolean = false) {
-        if (!com.myplayer.app.BuildConfig.DEBUG) return
+        if (!MULTI_OUTPUT_ENABLED) return
         val rawSinks = getRawOutputSinks()
         val mapped = mapRawSinksToUiDevices(rawSinks)
 
@@ -607,7 +656,7 @@ class AudioOutputRouterManager @Inject constructor(
      * hardware mixer thread—eliminating the startup "zig-zag" stutter automatically!
      */
     fun resyncExternalAudioStreams(silent: Boolean = false) {
-        if (!com.myplayer.app.BuildConfig.DEBUG) return
+        if (!MULTI_OUTPUT_ENABLED) return
         val now = SystemClock.elapsedRealtime()
         if (silent && (now - lastExternalResyncRealtimeMs) < 6000L) {
             return
@@ -969,7 +1018,7 @@ class AudioOutputRouterManager @Inject constructor(
      * moves YouTube/Reels to the Phone Speaker while MyPlayer's Route Guardian keeps MyPlayer on Bluetooth!
      */
     fun openSystemMediaOutputSwitcher(activityOrContext: Context) {
-        if (!com.myplayer.app.BuildConfig.DEBUG) return
+        if (!MULTI_OUTPUT_ENABLED) return
         // First try programmatic live route switch to Phone Speaker if in Scenario 1
         if (_state.value.activeScenario == MultiOutputScenario.SCENARIO_1_MYPLAYER_BT_REELS_PHONE) {
             trySwitchSystemLiveRouteToPhoneSpeaker()
@@ -1015,7 +1064,7 @@ class AudioOutputRouterManager @Inject constructor(
      * Xiaomi HyperOS/MIUI Sound Assistant Multiple Audio Sources, OnePlus/Realme Multi-Volume).
      */
     fun openOemSeparateAppSoundSettings(activityOrContext: Context) {
-        if (!com.myplayer.app.BuildConfig.DEBUG) return
+        if (!MULTI_OUTPUT_ENABLED) return
         val oemIntents = listOf(
             Intent().setClassName(
                 "com.android.settings",

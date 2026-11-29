@@ -88,6 +88,7 @@ fun LibraryScreen(
     val likedSongEntities by viewModel.likedSongEntities.collectAsStateWithLifecycle()
     val downloadedSongEntities by viewModel.downloadedSongEntities.collectAsStateWithLifecycle()
     val isSpotifyConnected by viewModel.spotifyManager.isLoggedIn.collectAsStateWithLifecycle()
+    val isYouTubeConnected by viewModel.youtubeManager.isLoggedIn.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
 
     val localFolderLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -112,6 +113,7 @@ fun LibraryScreen(
     }
 
     var selectedSection by rememberSaveable { mutableStateOf<LibrarySubPage?>(null) }
+    var selectedPlaylistSourceFilter by rememberSaveable { mutableStateOf("ALL") }
     var sortAscending by rememberSaveable { mutableStateOf(true) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var showReplayDialog by remember { mutableStateOf(false) }
@@ -320,9 +322,26 @@ fun LibraryScreen(
                 if (playlists.isEmpty()) {
                     Text("No playlists available. Create one first.")
                 } else {
+                    val orderedForAdd = remember(playlists) {
+                        playlists.sortedWith(
+                            compareBy<PlaylistEntity> {
+                                when (it.source) {
+                                    PlaylistEntity.SOURCE_MANUAL -> 0
+                                    PlaylistEntity.SOURCE_YOUTUBE -> 1
+                                    PlaylistEntity.SOURCE_SPOTIFY -> 2
+                                    else -> 3
+                                }
+                            }.thenByDescending { it.createdAt }
+                        )
+                    }
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(playlists.size, key = { playlists[it].id }) { idx ->
-                            val playlist = playlists[idx]
+                        items(orderedForAdd.size, key = { orderedForAdd[it].id }) { idx ->
+                            val playlist = orderedForAdd[idx]
+                            val sourceTag = when (playlist.source) {
+                                PlaylistEntity.SOURCE_YOUTUBE -> "YouTube Playlist"
+                                PlaylistEntity.SOURCE_SPOTIFY -> "Spotify Playlist"
+                                else -> "Normal Playlist"
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -335,13 +354,32 @@ fun LibraryScreen(
                                     .padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.QueueMusic, null, tint = MaterialTheme.colorScheme.primary)
-                                Spacer(Modifier.width(14.dp))
-                                Text(
-                                    text = playlist.name,
-                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                                    color = MaterialTheme.colorScheme.primary
+                                Icon(
+                                    imageVector = when (playlist.source) {
+                                        PlaylistEntity.SOURCE_YOUTUBE -> Icons.Filled.PlayCircleFilled
+                                        PlaylistEntity.SOURCE_SPOTIFY -> Icons.Filled.GraphicEq
+                                        else -> Icons.AutoMirrored.Filled.QueueMusic
+                                    },
+                                    contentDescription = null,
+                                    tint = when (playlist.source) {
+                                        PlaylistEntity.SOURCE_YOUTUBE -> Color(0xFFFF0033)
+                                        PlaylistEntity.SOURCE_SPOTIFY -> Color(0xFF1DB954)
+                                        else -> MaterialTheme.colorScheme.primary
+                                    }
                                 )
+                                Spacer(Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = playlist.name,
+                                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = sourceTag,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
                             }
                         }
                     }
@@ -476,6 +514,8 @@ fun LibraryScreen(
                         if (sortAscending) playlists.sortedByDescending { it.createdAt }
                         else playlists.sortedBy { it.createdAt }
                     },
+                    selectedSourceFilter = selectedPlaylistSourceFilter,
+                    onSelectSourceFilter = { selectedPlaylistSourceFilter = it },
                     favoriteSongs = favoriteSongs,
                     playlistStats = playlistStats,
                     playlistBatchStatus = playlistBatchStatus,
@@ -697,8 +737,13 @@ fun LibraryScreen(
             }
         }
 
-        // ── OpenTune "Playlists" Header + Horizontal Tile Carousel ──────────
-        item(key = "opentune_playlists_header") {
+        // ── Separated Playlists: Normal, YouTube & Spotify ──────────────────
+        val normalPlaylists = playlists.filter { it.source == PlaylistEntity.SOURCE_MANUAL }
+        val youtubePlaylists = playlists.filter { it.source == PlaylistEntity.SOURCE_YOUTUBE }
+        val spotifyPlaylists = playlists.filter { it.source == PlaylistEntity.SOURCE_SPOTIFY }
+
+        // 1. Normal Playlists (Manually created by user — ALWAYS visible, never buried by imports)
+        item(key = "opentune_normal_playlists_header") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -706,13 +751,30 @@ fun LibraryScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "Playlists",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                TextButton(onClick = { selectedSection = LibrarySubPage.PLAYLISTS }) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Normal Playlists",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    if (normalPlaylists.isNotEmpty()) {
+                        Text(
+                            text = "(${normalPlaylists.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                TextButton(
+                    onClick = {
+                        selectedPlaylistSourceFilter = if (normalPlaylists.isNotEmpty()) PlaylistEntity.SOURCE_MANUAL else "ALL"
+                        selectedSection = LibrarySubPage.PLAYLISTS
+                    }
+                ) {
                     Text(
                         text = "Show all",
                         fontWeight = FontWeight.SemiBold,
@@ -722,7 +784,7 @@ fun LibraryScreen(
             }
         }
 
-        item(key = "opentune_playlist_tiles") {
+        item(key = "opentune_normal_playlist_tiles") {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -733,7 +795,7 @@ fun LibraryScreen(
                 item(key = "tile_new") {
                     OpenTunePlaylistTile(
                         title = "New playlist",
-                        subtitle = "On this phone",
+                        subtitle = "Create manually",
                         cardColor = tileSurfaceColor,
                         onClick = { showCreatePlaylistDialog = true }
                     ) {
@@ -743,29 +805,6 @@ fun LibraryScreen(
                             tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(44.dp)
                         )
-                    }
-                }
-                item(key = "tile_import_spotify") {
-                    OpenTunePlaylistTile(
-                        title = "Import Spotify",
-                        subtitle = "From a playlist link",
-                        cardColor = tileSurfaceColor,
-                        onClick = { showCreatePlaylistDialog = true }
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(60.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF1DB954)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.GraphicEq,
-                                contentDescription = null,
-                                tint = Color.Black,
-                                modifier = Modifier.size(34.dp)
-                            )
-                        }
                     }
                 }
                 item(key = "tile_liked") {
@@ -784,12 +823,12 @@ fun LibraryScreen(
                         )
                     }
                 }
-                items(playlists.take(8), key = { "pl_tile_${it.id}" }) { playlist ->
+                items(normalPlaylists, key = { "pl_normal_${it.id}" }) { playlist ->
                     val stats = playlistStats[playlist.id]
                     val countText = stats?.let { "${it.totalCount} songs" } ?: "Playlist"
                     OpenTunePlaylistTile(
                         title = playlist.name,
-                        subtitle = "On this phone · $countText",
+                        subtitle = "Normal · $countText",
                         cardColor = tileSurfaceColor,
                         onClick = { onPlaylistClick(playlist.id) }
                     ) {
@@ -799,6 +838,240 @@ fun LibraryScreen(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(48.dp)
                         )
+                    }
+                }
+            }
+        }
+
+        // 2. YouTube Playlists Section
+        if (youtubePlaylists.isNotEmpty() || isYouTubeConnected) {
+            item(key = "opentune_youtube_playlists_header") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFFF0033)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.PlayArrow,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                        Text(
+                            text = "YouTube Playlists",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        if (youtubePlaylists.isNotEmpty()) {
+                            Text(
+                                text = "(${youtubePlaylists.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    TextButton(
+                        onClick = {
+                            selectedPlaylistSourceFilter = PlaylistEntity.SOURCE_YOUTUBE
+                            selectedSection = LibrarySubPage.PLAYLISTS
+                        }
+                    ) {
+                        Text(
+                            text = "Show all",
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (ThemeState.isDarkMode) Color(0xFFD6B966) else MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
+            item(key = "opentune_youtube_playlist_tiles") {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                ) {
+                    item(key = "tile_import_youtube") {
+                        OpenTunePlaylistTile(
+                            title = "Import YouTube",
+                            subtitle = "From YTM link",
+                            cardColor = tileSurfaceColor,
+                            onClick = { showCreatePlaylistDialog = true }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(60.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFFF0033)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.PlayArrow,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(34.dp)
+                                )
+                            }
+                        }
+                    }
+                    items(youtubePlaylists, key = { "pl_yt_${it.id}" }) { playlist ->
+                        val stats = playlistStats[playlist.id]
+                        val countText = stats?.let { "${it.totalCount} songs" } ?: "YouTube Music"
+                        OpenTunePlaylistTile(
+                            title = playlist.name,
+                            subtitle = "YouTube · $countText",
+                            cardColor = tileSurfaceColor,
+                            onClick = { onPlaylistClick(playlist.id) }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(Color(0x26FF0033)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.PlayCircleFilled,
+                                    contentDescription = null,
+                                    tint = Color(0xFFFF0033),
+                                    modifier = Modifier.size(36.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Spotify Playlists Section
+        if (spotifyPlaylists.isNotEmpty() || isSpotifyConnected) {
+            item(key = "opentune_spotify_playlists_header") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF1DB954)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.GraphicEq,
+                                contentDescription = null,
+                                tint = Color.Black,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                        Text(
+                            text = "Spotify Playlists",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        if (spotifyPlaylists.isNotEmpty()) {
+                            Text(
+                                text = "(${spotifyPlaylists.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    TextButton(
+                        onClick = {
+                            selectedPlaylistSourceFilter = PlaylistEntity.SOURCE_SPOTIFY
+                            selectedSection = LibrarySubPage.PLAYLISTS
+                        }
+                    ) {
+                        Text(
+                            text = "Show all",
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (ThemeState.isDarkMode) Color(0xFFD6B966) else MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
+            item(key = "opentune_spotify_playlist_tiles") {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                ) {
+                    item(key = "tile_import_spotify") {
+                        OpenTunePlaylistTile(
+                            title = "Import Spotify",
+                            subtitle = "From playlist link",
+                            cardColor = tileSurfaceColor,
+                            onClick = { showCreatePlaylistDialog = true }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(60.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF1DB954)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.GraphicEq,
+                                    contentDescription = null,
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(34.dp)
+                                )
+                            }
+                        }
+                    }
+                    items(spotifyPlaylists, key = { "pl_sp_${it.id}" }) { playlist ->
+                        val stats = playlistStats[playlist.id]
+                        val countText = stats?.let { "${it.totalCount} songs" } ?: "Spotify"
+                        OpenTunePlaylistTile(
+                            title = playlist.name,
+                            subtitle = "Spotify · $countText",
+                            cardColor = tileSurfaceColor,
+                            onClick = { onPlaylistClick(playlist.id) }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(Color(0x261DB954)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.GraphicEq,
+                                    contentDescription = null,
+                                    tint = Color(0xFF1DB954),
+                                    modifier = Modifier.size(34.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1388,6 +1661,8 @@ fun HybridSongItem(
 @Composable
 fun PlaylistsTab(
     playlists: List<PlaylistEntity>,
+    selectedSourceFilter: String = "ALL",
+    onSelectSourceFilter: (String) -> Unit = {},
     favoriteSongs: List<PlayableSong>,
     playlistStats: Map<Long, PlaylistOfflineInfo> = emptyMap(),
     playlistBatchStatus: Map<Long, Pair<Int, Int>> = emptyMap(),
@@ -1399,14 +1674,88 @@ fun PlaylistsTab(
     onPlaylistClick: (Long) -> Unit,
     bottomPadding: Dp
 ) {
+    val normalPlaylists = remember(playlists) { playlists.filter { it.source == PlaylistEntity.SOURCE_MANUAL } }
+    val youtubePlaylists = remember(playlists) { playlists.filter { it.source == PlaylistEntity.SOURCE_YOUTUBE } }
+    val spotifyPlaylists = remember(playlists) { playlists.filter { it.source == PlaylistEntity.SOURCE_SPOTIFY } }
+
+    val filterOptions = remember(playlists.size, normalPlaylists.size, youtubePlaylists.size, spotifyPlaylists.size) {
+        listOf(
+            "ALL" to "All (${playlists.size})",
+            PlaylistEntity.SOURCE_MANUAL to "Normal (${normalPlaylists.size})",
+            PlaylistEntity.SOURCE_YOUTUBE to "YouTube (${youtubePlaylists.size})",
+            PlaylistEntity.SOURCE_SPOTIFY to "Spotify (${spotifyPlaylists.size})"
+        )
+    }
+
+    val sectionsToDisplay = remember(selectedSourceFilter, normalPlaylists, youtubePlaylists, spotifyPlaylists) {
+        when (selectedSourceFilter) {
+            PlaylistEntity.SOURCE_MANUAL -> listOf(Triple("NORMAL PLAYLISTS", PlaylistEntity.SOURCE_MANUAL, normalPlaylists))
+            PlaylistEntity.SOURCE_YOUTUBE -> listOf(Triple("YOUTUBE PLAYLISTS", PlaylistEntity.SOURCE_YOUTUBE, youtubePlaylists))
+            PlaylistEntity.SOURCE_SPOTIFY -> listOf(Triple("SPOTIFY PLAYLISTS", PlaylistEntity.SOURCE_SPOTIFY, spotifyPlaylists))
+            else -> buildList {
+                if (normalPlaylists.isNotEmpty()) add(Triple("NORMAL PLAYLISTS", PlaylistEntity.SOURCE_MANUAL, normalPlaylists))
+                if (youtubePlaylists.isNotEmpty()) add(Triple("YOUTUBE PLAYLISTS", PlaylistEntity.SOURCE_YOUTUBE, youtubePlaylists))
+                if (spotifyPlaylists.isNotEmpty()) add(Triple("SPOTIFY PLAYLISTS", PlaylistEntity.SOURCE_SPOTIFY, spotifyPlaylists))
+            }
+        }
+    }
+
     LazyColumn(
         contentPadding = PaddingValues(bottom = bottomPadding + 20.dp, top = 8.dp),
         modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // ── Pinned Feature: Liked Songs Hero Card (Stitch Screen 8) ───────────
-        if (favoriteSongs.isNotEmpty()) {
-            item {
+        // ── Category Filter Chips (All / Normal / YouTube / Spotify) ─────────
+        item(key = "playlist_source_chips") {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(filterOptions, key = { it.first }) { (key, label) ->
+                    val isSelected = selectedSourceFilter == key
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { onSelectSourceFilter(key) },
+                        label = {
+                            Text(
+                                text = label,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        },
+                        leadingIcon = when (key) {
+                            PlaylistEntity.SOURCE_YOUTUBE -> ({
+                                Icon(
+                                    imageVector = Icons.Filled.PlayCircleFilled,
+                                    contentDescription = null,
+                                    tint = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else Color(0xFFFF0033),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            })
+                            PlaylistEntity.SOURCE_SPOTIFY -> ({
+                                Icon(
+                                    imageVector = Icons.Filled.GraphicEq,
+                                    contentDescription = null,
+                                    tint = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else Color(0xFF1DB954),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            })
+                            PlaylistEntity.SOURCE_MANUAL -> ({
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            })
+                            else -> null
+                        }
+                    )
+                }
+            }
+        }
+
+        // ── Pinned Feature: Liked Songs Hero Card ────────────────────────────
+        if (favoriteSongs.isNotEmpty() && (selectedSourceFilter == "ALL" || selectedSourceFilter == PlaylistEntity.SOURCE_MANUAL)) {
+            item(key = "liked_songs_hero_card") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1482,33 +1831,20 @@ fun PlaylistsTab(
             }
         }
 
-        // ── Section Header (Stitch Screen 8) ─────────────────────────────────
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "YOUR COLLECTIONS",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.sp
-                    ),
-                    color = MaterialTheme.colorScheme.secondary
-                )
-                Text(
-                    text = "${playlists.size} Playlist${if (playlists.size != 1) "s" else ""}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.outline
-                )
-            }
-        }
-
-        if (playlists.isEmpty()) {
-            item {
+        val totalShown = sectionsToDisplay.sumOf { it.third.size }
+        if (totalShown == 0) {
+            item(key = "empty_playlists_state") {
+                val emptyTitle = when (selectedSourceFilter) {
+                    PlaylistEntity.SOURCE_MANUAL -> "No normal playlists yet"
+                    PlaylistEntity.SOURCE_YOUTUBE -> "No YouTube playlists yet"
+                    PlaylistEntity.SOURCE_SPOTIFY -> "No Spotify playlists yet"
+                    else -> "No playlists yet"
+                }
+                val emptySubtitle = when (selectedSourceFilter) {
+                    PlaylistEntity.SOURCE_YOUTUBE -> "Sync YouTube Music in Settings or paste a YouTube Music playlist URL"
+                    PlaylistEntity.SOURCE_SPOTIFY -> "Sync Spotify in Settings or paste a Spotify playlist URL"
+                    else -> "Create a custom playlist to organize your favorite tracks"
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1526,125 +1862,205 @@ fun PlaylistsTab(
                             Icon(Icons.AutoMirrored.Filled.QueueMusic, null, modifier = Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
                         }
                         Spacer(Modifier.height(16.dp))
-                        Text("No playlists yet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Text(emptyTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.height(6.dp))
-                        Text("Create a custom playlist to organize your favorite tracks", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
+                        Text(emptySubtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
+                        Spacer(Modifier.height(14.dp))
+                        OutlinedButton(onClick = onCreatePlaylist) {
+                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (selectedSourceFilter == PlaylistEntity.SOURCE_MANUAL || selectedSourceFilter == "ALL") "Create Playlist" else "Import Playlist")
+                        }
                     }
                 }
             }
         } else {
-            items(playlists.size, key = { playlists[it].id }) { index ->
-                val playlist = playlists[index]
-                var showDeleteConfirm by remember { mutableStateOf(false) }
+            sectionsToDisplay.forEach { (sectionTitle, sectionSource, sectionList) ->
+                if (sectionList.isEmpty()) return@forEach
 
-                if (showDeleteConfirm) {
-                    AlertDialog(
-                        onDismissRequest = { showDeleteConfirm = false },
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        titleContentColor = MaterialTheme.colorScheme.primary,
-                        textContentColor = MaterialTheme.colorScheme.secondary,
-                        title = { Text("Delete Playlist?", fontWeight = FontWeight.Bold) },
-                        text = { Text("Are you sure you want to delete '${playlist.name}'?") },
-                        confirmButton = {
-                            TextButton(
-                                onClick = {
-                                    onDeletePlaylist(playlist)
-                                    showDeleteConfirm = false
-                                },
-                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                            ) { Text("Delete", fontWeight = FontWeight.Bold) }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") }
-                        }
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .slidePopIn(index + 1)
-                        .shadow(2.dp, RoundedCornerShape(16.dp), spotColor = Color(0x0A000000))
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-                        .bouncyPopClick { onPlaylistClick(playlist.id) }
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
+                item(key = "header_$sectionSource") {
+                    Row(
                         modifier = Modifier
-                            .size(56.dp)
-                            .shadow(3.dp, RoundedCornerShape(12.dp), spotColor = Color(0x14171C26))
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .padding(top = 8.dp, bottom = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.QueueMusic,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-
-                    Spacer(Modifier.width(14.dp))
-
-                    val stats = playlistStats[playlist.id] ?: PlaylistOfflineInfo()
-                    val batchProgress = playlistBatchStatus[playlist.id]
-                    val subtitleText = if (stats.totalCount > 0) {
-                        "${stats.downloadedCount}/${stats.totalCount} downloaded • ${formatDate(playlist.createdAt)}"
-                    } else {
-                        "0 songs • ${formatDate(playlist.createdAt)}"
-                    }
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = playlist.name,
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            text = subtitleText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.secondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    if (batchProgress != null) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { onTogglePlaylistDownload(playlist.id) }
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.width(4.dp))
-                            Text("${batchProgress.first}/${batchProgress.second}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            when (sectionSource) {
+                                PlaylistEntity.SOURCE_YOUTUBE -> Icon(
+                                    imageVector = Icons.Filled.PlayCircleFilled,
+                                    contentDescription = null,
+                                    tint = Color(0xFFFF0033),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                PlaylistEntity.SOURCE_SPOTIFY -> Icon(
+                                    imageVector = Icons.Filled.GraphicEq,
+                                    contentDescription = null,
+                                    tint = Color(0xFF1DB954),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                else -> Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Text(
+                                text = sectionTitle,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 1.sp
+                                ),
+                                color = MaterialTheme.colorScheme.secondary
+                            )
                         }
-                    } else if (stats.remainingCount > 0) {
-                        IconButton(onClick = { onTogglePlaylistDownload(playlist.id) }) {
-                            Icon(Icons.Filled.Download, contentDescription = "Download remaining", tint = MaterialTheme.colorScheme.primary)
-                        }
-                    } else if (stats.totalCount > 0) {
-                        Icon(
-                            Icons.Filled.DownloadDone,
-                            contentDescription = "All downloaded",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 10.dp).size(20.dp)
+                        Text(
+                            text = "${sectionList.size} Playlist${if (sectionList.size != 1) "s" else ""}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.outline
+                        )
+                    }
+                }
+
+                items(sectionList.size, key = { "pl_row_${sectionList[it].id}" }) { index ->
+                    val playlist = sectionList[index]
+                    var showDeleteConfirm by remember { mutableStateOf(false) }
+
+                    if (showDeleteConfirm) {
+                        AlertDialog(
+                            onDismissRequest = { showDeleteConfirm = false },
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            titleContentColor = MaterialTheme.colorScheme.primary,
+                            textContentColor = MaterialTheme.colorScheme.secondary,
+                            title = { Text("Delete Playlist?", fontWeight = FontWeight.Bold) },
+                            text = { Text("Are you sure you want to delete '${playlist.name}'?") },
+                            confirmButton = {
+                                TextButton(
+                                    onClick = {
+                                        onDeletePlaylist(playlist)
+                                        showDeleteConfirm = false
+                                    },
+                                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                                ) { Text("Delete", fontWeight = FontWeight.Bold) }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") }
+                            }
                         )
                     }
 
-                    IconButton(onClick = { onRenamePlaylist(playlist) }) {
-                        Icon(Icons.Filled.Edit, contentDescription = "Rename", tint = MaterialTheme.colorScheme.secondary)
-                    }
-                    IconButton(onClick = { showDeleteConfirm = true }) {
-                        Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete", tint = MaterialTheme.colorScheme.secondary)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .slidePopIn(index + 1)
+                            .shadow(2.dp, RoundedCornerShape(16.dp), spotColor = Color(0x0A000000))
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                            .bouncyPopClick { onPlaylistClick(playlist.id) }
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val iconBgColor = when (playlist.source) {
+                            PlaylistEntity.SOURCE_YOUTUBE -> Color(0x1FFF0033)
+                            PlaylistEntity.SOURCE_SPOTIFY -> Color(0x1F1DB954)
+                            else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                        }
+                        val iconTint = when (playlist.source) {
+                            PlaylistEntity.SOURCE_YOUTUBE -> Color(0xFFFF0033)
+                            PlaylistEntity.SOURCE_SPOTIFY -> Color(0xFF1DB954)
+                            else -> MaterialTheme.colorScheme.primary
+                        }
+                        val iconVec = when (playlist.source) {
+                            PlaylistEntity.SOURCE_YOUTUBE -> Icons.Filled.PlayCircleFilled
+                            PlaylistEntity.SOURCE_SPOTIFY -> Icons.Filled.GraphicEq
+                            else -> Icons.AutoMirrored.Filled.QueueMusic
+                        }
+                        val sourceLabel = when (playlist.source) {
+                            PlaylistEntity.SOURCE_YOUTUBE -> "YouTube"
+                            PlaylistEntity.SOURCE_SPOTIFY -> "Spotify"
+                            else -> "Normal"
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .shadow(3.dp, RoundedCornerShape(12.dp), spotColor = Color(0x14171C26))
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(iconBgColor),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                iconVec,
+                                contentDescription = null,
+                                tint = iconTint,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+
+                        Spacer(Modifier.width(14.dp))
+
+                        val stats = playlistStats[playlist.id] ?: PlaylistOfflineInfo()
+                        val batchProgress = playlistBatchStatus[playlist.id]
+                        val subtitleText = if (stats.totalCount > 0) {
+                            "$sourceLabel • ${stats.downloadedCount}/${stats.totalCount} downloaded • ${formatDate(playlist.createdAt)}"
+                        } else {
+                            "$sourceLabel • 0 songs • ${formatDate(playlist.createdAt)}"
+                        }
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = playlist.name,
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = subtitleText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.secondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        if (batchProgress != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onTogglePlaylistDownload(playlist.id) }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(4.dp))
+                                Text("${batchProgress.first}/${batchProgress.second}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            }
+                        } else if (stats.remainingCount > 0) {
+                            IconButton(onClick = { onTogglePlaylistDownload(playlist.id) }) {
+                                Icon(Icons.Filled.Download, contentDescription = "Download remaining", tint = MaterialTheme.colorScheme.primary)
+                            }
+                        } else if (stats.totalCount > 0) {
+                            Icon(
+                                Icons.Filled.DownloadDone,
+                                contentDescription = "All downloaded",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 10.dp).size(20.dp)
+                            )
+                        }
+
+                        IconButton(onClick = { onRenamePlaylist(playlist) }) {
+                            Icon(Icons.Filled.Edit, contentDescription = "Rename", tint = MaterialTheme.colorScheme.secondary)
+                        }
+                        IconButton(onClick = { showDeleteConfirm = true }) {
+                            Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete", tint = MaterialTheme.colorScheme.secondary)
+                        }
                     }
                 }
             }

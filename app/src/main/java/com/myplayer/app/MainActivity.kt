@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
     private val requestNotificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
             if (isGranted) {
+                com.myplayer.app.ui.myplayer.MyPlayerRemoteNotificationManager.onNotificationPermissionGranted(this)
                 checkForUpdatesOnLaunch(forceShowEvenIfSnoozed = false)
             }
         }

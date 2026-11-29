@@ -36,6 +36,7 @@ class RenewingDataSource(
 
     override fun open(dataSpec: DataSpec): Long {
         var waits = 0
+        var staleSocketRetries = 0
         while (true) {
             try {
                 return upstream.open(dataSpec)
@@ -45,6 +46,21 @@ class RenewingDataSource(
                 }
                 val url = dataSpec.uri.toString()
                 val invalidCode = (e as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+
+                // When resuming a paused stream after screen-off/Doze, Android may have silently
+                // closed the idle TCP socket (invalidCode == null). Reopen once cleanly before failing.
+                if (invalidCode == null && staleSocketRetries < 1) {
+                    staleSocketRetries++
+                    Log.w(TAG, "Stale/dropped network socket on ${url.take(60)}... Retrying open cleanly")
+                    runCatching { upstream.close() }
+                    try {
+                        Thread.sleep(450L)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        throw e
+                    }
+                    continue
+                }
 
                 if (invalidCode == 429) {
                     val retryAfterHeader = (e as HttpDataSource.InvalidResponseCodeException)

@@ -45,11 +45,13 @@ private const val USER_AGENT_GOOGLE_AUTH =
 fun YouTubeLoginDialog(
     youtubeManager: YouTubeIntegrationManager,
     onDismiss: () -> Unit,
-    onLoginSuccess: (String) -> Unit
+    onLoginSuccess: (String) -> Unit,
+    initialTab: Int = 0
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Web Sign-In, 1 = Import Playlist Link, 2 = Paste Cookie
+    var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 2)) } // 0 = Web Sign-In, 1 = Import Playlist Link, 2 = Paste Cookie
+    var pageFinishedOnYouTube by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
     var statusText by remember { mutableStateOf<String?>(null) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
@@ -79,12 +81,21 @@ fun YouTubeLoginDialog(
     val surfaceColor = MaterialTheme.colorScheme.surface
     val onSurfaceColor = MaterialTheme.colorScheme.onSurface
 
-    fun startCookieLogin(rawCookies: String, loadingMessage: String) {
+    fun startCookieLogin(
+        rawCookies: String,
+        loadingMessage: String,
+        delegatedSessionId: String? = null,
+        sessionIndex: String? = null
+    ) {
         if (!tokenFetchStarted.compareAndSet(false, true)) return
         loginError = null
         statusText = loadingMessage
         scope.launch {
-            youtubeManager.completeLoginWithCookies(rawCookies)
+            youtubeManager.completeLoginWithCookies(
+                rawCookieInput = rawCookies,
+                delegatedSessionId = delegatedSessionId,
+                sessionIndex = sessionIndex
+            )
                 .onSuccess { accountName ->
                     Toast.makeText(
                         context,
@@ -137,35 +148,80 @@ fun YouTubeLoginDialog(
         }
     }
 
-    fun checkCookiesAndCompleteLogin(): Boolean {
+    fun collectDeduplicatedCookies(): String {
+        val cm = CookieManager.getInstance()
+        val cookieMap = LinkedHashMap<String, String>()
+        // Merge lowest-priority -> highest-priority so music.youtube.com cookies win with zero duplicates
+        listOf(
+            "https://youtube.com",
+            "https://www.youtube.com",
+            "https://music.youtube.com"
+        ).forEach { domain ->
+            cm.getCookie(domain)?.split(";")?.forEach { part ->
+                val kv = part.trim().split("=", limit = 2)
+                if (kv.size == 2 && kv[0].trim().isNotEmpty() && kv[1].trim().isNotEmpty()) {
+                    cookieMap[kv[0].trim()] = kv[1].trim()
+                }
+            }
+        }
+        return cookieMap.entries.joinToString("; ") { "${it.key}=${it.value}" }
+    }
+
+    fun checkCookiesAndCompleteLogin(allowBeforePageFinish: Boolean = false): Boolean {
+        // NEVER auto-login / auto-close when user is on "Playlist Link" or "Paste Cookie" tab!
+        if (selectedTab != 0) return false
         if (tokenFetchStarted.get()) return true
         if (loginError != null) return true
 
-        val cm = CookieManager.getInstance()
-        val combinedCookies = buildString {
-            cm.getCookie("https://music.youtube.com")?.let { append(it).append("; ") }
-            cm.getCookie("https://www.youtube.com")?.let { append(it).append("; ") }
-            cm.getCookie("https://youtube.com")?.let { append(it) }
-        }
+        val combinedCookies = collectDeduplicatedCookies()
         if (combinedCookies.isBlank()) return false
 
         val sapisid = youtubeManager.extractSapIsid(combinedCookies)
-        // Wait until user actually lands on youtube.com / music.youtube.com with a valid SAPISID
+        val hasSid = combinedCookies.contains("SID=") || combinedCookies.contains("__Secure-3PSID=")
         val isOnYouTubeDomain = currentUrl.contains("music.youtube.com") ||
             (currentUrl.contains("youtube.com") && !currentUrl.contains("accounts.google.com"))
-        if (sapisid.isNullOrBlank() || !isOnYouTubeDomain) return false
+        if (sapisid.isNullOrBlank() || !hasSid || !isOnYouTubeDomain) return false
+        if (!allowBeforePageFinish && !pageFinishedOnYouTube) return false
 
-        webViewRef?.stopLoading()
         lastCookieAttempt = combinedCookies
-        startCookieLogin(combinedCookies, "Connecting to YouTube Music...")
+        val wv = webViewRef
+        if (wv != null) {
+            // Read ytcfg DELEGATED_SESSION_ID (Brand Account X-Goog-PageId) & SESSION_INDEX before finishing login
+            val js = """(function(){try{var c=window.ytcfg;var p=c&&c.get?(c.get('DELEGATED_SESSION_ID')||''):'';var i=c&&c.get?String(c.get('SESSION_INDEX')||'0'):'0';return JSON.stringify({pageId:p,idx:i});}catch(e){return '{"pageId":"","idx":"0"}';}})();"""
+            wv.evaluateJavascript(js) { rawJson ->
+                var pageId: String? = null
+                var sessionIdx: String? = null
+                runCatching {
+                    val unquoted = org.json.JSONTokener(rawJson ?: "{}").nextValue()?.toString() ?: "{}"
+                    val obj = org.json.JSONObject(unquoted)
+                    pageId = obj.optString("pageId").takeIf { it.isNotBlank() }
+                    sessionIdx = obj.optString("idx").takeIf { it.isNotBlank() }
+                }
+                wv.stopLoading()
+                startCookieLogin(
+                    rawCookies = combinedCookies,
+                    loadingMessage = "Connecting to YouTube Music & syncing playlists...",
+                    delegatedSessionId = pageId,
+                    sessionIndex = sessionIdx
+                )
+            }
+        } else {
+            startCookieLogin(combinedCookies, "Connecting to YouTube Music & syncing playlists...")
+        }
         return true
     }
 
-    LaunchedEffect(Unit) {
-        while (!tokenFetchStarted.get()) {
-            delay(500L)
+    LaunchedEffect(selectedTab) {
+        if (selectedTab != 0) return@LaunchedEffect
+        var ticksOnYt = 0
+        while (!tokenFetchStarted.get() && selectedTab == 0) {
+            delay(600L)
             CookieManager.getInstance().flush()
-            if (checkCookiesAndCompleteLogin()) break
+            val onYt = currentUrl.contains("music.youtube.com") ||
+                (currentUrl.contains("youtube.com") && !currentUrl.contains("accounts.google.com"))
+            if (onYt) ticksOnYt++ else ticksOnYt = 0
+            // Wait for onPageFinished (or ~4s fallback on slow pages) so cookies & ytcfg finish loading
+            if (checkCookiesAndCompleteLogin(allowBeforePageFinish = ticksOnYt >= 7)) break
         }
     }
 
@@ -322,8 +378,8 @@ fun YouTubeLoginDialog(
                                     webViewClient = object : WebViewClient() {
                                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                             isLoading = true
+                                            pageFinishedOnYouTube = false
                                             url?.let { currentUrl = it }
-                                            checkCookiesAndCompleteLogin()
 
                                             // Disable broken WebView Passkey prompt so standard Google login works smoothly
                                             if (url?.contains("google.") == true) {
@@ -348,8 +404,15 @@ fun YouTubeLoginDialog(
                                         override fun onPageFinished(view: WebView?, url: String?) {
                                             isLoading = false
                                             url?.let { currentUrl = it }
+                                            val isYt = url?.contains("music.youtube.com") == true ||
+                                                (url?.contains("youtube.com") == true && url.contains("accounts.google.com").not())
+                                            if (isYt) {
+                                                pageFinishedOnYouTube = true
+                                            }
                                             CookieManager.getInstance().flush()
-                                            checkCookiesAndCompleteLogin()
+                                            if (isYt) {
+                                                checkCookiesAndCompleteLogin()
+                                            }
                                         }
 
                                         override fun shouldOverrideUrlLoading(

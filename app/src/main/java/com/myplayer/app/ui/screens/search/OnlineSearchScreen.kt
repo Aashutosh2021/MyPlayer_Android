@@ -138,8 +138,20 @@ fun OnlineSearchScreen(
                 if (playlists.isEmpty()) {
                     Text("No playlists available. Create one first.")
                 } else {
+                    val orderedPlaylists = remember(playlists) {
+                        playlists.sortedWith(
+                            compareBy<com.myplayer.app.data.local.entity.PlaylistEntity> {
+                                when (it.source) {
+                                    com.myplayer.app.data.local.entity.PlaylistEntity.SOURCE_MANUAL -> 0
+                                    com.myplayer.app.data.local.entity.PlaylistEntity.SOURCE_YOUTUBE -> 1
+                                    com.myplayer.app.data.local.entity.PlaylistEntity.SOURCE_SPOTIFY -> 2
+                                    else -> 3
+                                }
+                            }.thenByDescending { it.createdAt }
+                        )
+                    }
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(playlists, key = { it.id }) { playlist ->
+                        items(orderedPlaylists, key = { it.id }) { playlist ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -153,11 +165,23 @@ fun OnlineSearchScreen(
                             ) {
                                 Icon(Icons.AutoMirrored.Filled.QueueMusic, null, tint = ClayPrimary)
                                 Spacer(Modifier.width(16.dp))
-                                Text(
-                                    text = playlist.name,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = playlist.name,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    val srcLabel = when (playlist.source) {
+                                        com.myplayer.app.data.local.entity.PlaylistEntity.SOURCE_YOUTUBE -> "YouTube Playlist"
+                                        com.myplayer.app.data.local.entity.PlaylistEntity.SOURCE_SPOTIFY -> "Spotify Playlist"
+                                        else -> "Normal Playlist"
+                                    }
+                                    Text(
+                                        text = srcLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
