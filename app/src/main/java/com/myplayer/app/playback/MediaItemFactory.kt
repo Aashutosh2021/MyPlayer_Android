@@ -42,10 +42,13 @@ class MediaItemFactory @Inject constructor() {
             .setMediaId(songId)
             .setUri(uri)
             .apply {
-                // Stable customCacheKey ensures SimpleCache reuses 9-second chunks across retries
-                // and app restarts even when googlevideo.com query tokens change!
+                // Include stream itag in customCacheKey so switching quality/network (e.g. Opus 251 -> 249 or M4A 140)
+                // never splices cached bytes from one codec/bitrate onto a different format mid-song!
                 if (cleanCacheKey != null && (path.startsWith("http://") || path.startsWith("https://"))) {
-                    setCustomCacheKey("yt_audio_$cleanCacheKey")
+                    val itag = runCatching { uri.getQueryParameter("itag") }.getOrNull()
+                        ?.takeIf { it.isNotBlank() }
+                    val keySuffix = if (itag != null) "${cleanCacheKey}_$itag" else cleanCacheKey
+                    setCustomCacheKey("yt_audio_$keySuffix")
                 }
             }
             .setMediaMetadata(

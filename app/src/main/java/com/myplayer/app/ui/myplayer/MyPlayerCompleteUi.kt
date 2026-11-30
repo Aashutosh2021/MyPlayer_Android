@@ -17633,22 +17633,23 @@ fun MyPlayerAudioFxScreen(
 
 
 
-    var selectedReverbPreset by remember {
+    var selectedReverbPreset by remember(myplayerState.reverbPreset) {
         mutableStateOf(
             MyPlayerReverbPreset.entries.firstOrNull {
                 it.label.equals(myplayerState.reverbPreset, ignoreCase = true)
             } ?: MyPlayerReverbPreset.ROOM
         )
     }
-    LaunchedEffect(myplayerState.reverbPreset) {
-        MyPlayerReverbPreset.entries.firstOrNull {
-            it.label.equals(myplayerState.reverbPreset, ignoreCase = true)
-        }?.let { selectedReverbPreset = it }
+
+
+
+    var selectedLoudnessPreset by remember {
+        mutableStateOf(
+            MyPlayerLoudnessPreset.entries.firstOrNull {
+                it.label.equals(MyPlayerAudioFxDspBridge.loudnessPresetName, ignoreCase = true)
+            } ?: MyPlayerLoudnessPreset.PUNCHY
+        )
     }
-
-
-
-    var selectedLoudnessPreset by remember { mutableStateOf(MyPlayerLoudnessPreset.PUNCHY) }
 
 
 
@@ -18682,6 +18683,19 @@ fun MyPlayerAudioFxScreen(
 
 
 
+                                            myplayerState.saveAudioLabToPrefs()
+
+
+
+                                            MyPlayerAudioFxDspBridge.reverbDry = preset.dry
+                                            MyPlayerAudioFxDspBridge.reverbWidth = preset.width
+                                            MyPlayerAudioFxDspBridge.reverbPreDelayMs = preset.preDelayMs
+                                            MyPlayerAudioFxDspBridge.reverbLowCutHz = preset.lowCutHz
+                                            MyPlayerAudioFxDspBridge.syncFromUiState(myplayerState, selectedLoudnessPreset)
+                                            MyPlayerAudioFxDspBridge.saveFineTune(fxContext)
+
+
+
                                         }
 
 
@@ -19171,6 +19185,13 @@ fun MyPlayerAudioFxScreen(
 
 
                                             loudnessCompression = preset.compression
+
+
+
+                                            MyPlayerAudioFxDspBridge.loudnessPresetName = preset.label
+                                            MyPlayerAudioFxDspBridge.loudnessBoostDb = preset.boostDb
+                                            MyPlayerAudioFxDspBridge.loudnessCompression = preset.compression
+                                            MyPlayerAudioFxDspBridge.saveFineTune(fxContext)
 
 
 

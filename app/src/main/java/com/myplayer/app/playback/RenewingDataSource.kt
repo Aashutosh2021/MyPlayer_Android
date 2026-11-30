@@ -30,6 +30,8 @@ class RenewingDataSource(
         private const val BUSY_WAIT_CAP_MS = 8_000L
     }
 
+    @Volatile private var activeUri: Uri? = null
+
     override fun addTransferListener(transferListener: TransferListener) {
         upstream.addTransferListener(transferListener)
     }
@@ -39,6 +41,7 @@ class RenewingDataSource(
         var staleSocketRetries = 0
         while (true) {
             try {
+                activeUri = dataSpec.uri
                 return upstream.open(dataSpec)
             } catch (e: HttpDataSource.HttpDataSourceException) {
                 if (e is HttpDataSource.CleartextNotPermittedException || e.cause is InterruptedIOException) {
@@ -49,7 +52,7 @@ class RenewingDataSource(
 
                 // When resuming a paused stream after screen-off/Doze, Android may have silently
                 // closed the idle TCP socket (invalidCode == null). Reopen once cleanly before failing.
-                if (invalidCode == null && staleSocketRetries < 1) {
+                if (invalidCode == null && staleSocketRetries < 2) {
                     staleSocketRetries++
                     Log.w(TAG, "Stale/dropped network socket on ${url.take(60)}... Retrying open cleanly")
                     runCatching { upstream.close() }
@@ -88,7 +91,9 @@ class RenewingDataSource(
                 Log.w(TAG, "Stream HTTP $invalidCode on ${url.take(60)}... Attempting instant URL renewal")
                 val freshUrl = renewStreamUrl(url) ?: throw e
                 runCatching { upstream.close() }
-                val renewedSpec = dataSpec.buildUpon().setUri(Uri.parse(freshUrl)).build()
+                val freshUri = Uri.parse(freshUrl)
+                activeUri = freshUri
+                val renewedSpec = dataSpec.buildUpon().setUri(freshUri).build()
                 return upstream.open(renewedSpec)
             }
         }
@@ -97,7 +102,7 @@ class RenewingDataSource(
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
         upstream.read(buffer, offset, length)
 
-    override fun getUri(): Uri? = upstream.uri
+    override fun getUri(): Uri? = activeUri ?: upstream.uri
 
     override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
 

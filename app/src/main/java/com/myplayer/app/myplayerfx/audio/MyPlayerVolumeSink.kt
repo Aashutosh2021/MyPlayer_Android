@@ -60,7 +60,14 @@ class MyPlayerVolumeSink(
 
     override fun flush() {
         lastTimestampUs = Long.MIN_VALUE
+        lastDispatchedGain = -1f
         super.flush()
+    }
+
+    override fun reset() {
+        lastTimestampUs = Long.MIN_VALUE
+        lastDispatchedGain = -1f
+        super.reset()
     }
 
     override fun setOutputStreamOffsetUs(outputStreamOffsetUs: Long) {

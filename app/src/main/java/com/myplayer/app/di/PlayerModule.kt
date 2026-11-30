@@ -58,7 +58,7 @@ import kotlin.math.min
 @OptIn(UnstableApi::class)
 class NineSecondChunkDataSource(
     private val upstream: DataSource,
-    private val chunkSizeBytes: Long = 160 * 1024L // ~9 seconds of audio per chunk
+    private val chunkSizeBytes: Long = 2 * 1024 * 1024L // 2 MB chunks (~2 min Opus/AAC) to avoid YouTube 403 throttling on frequent Range requests
 ) : DataSource {
     private var currentDataSpec: DataSpec? = null
     private var currentPosition: Long = 0L
@@ -147,10 +147,18 @@ class NineSecondChunkDataSource(
                 val openedBytes = upstream.open(chunkSpec)
                 isChunkOpen = true
 
+                // If RenewingDataSource swapped in a fresh signed URI, adopt it for all subsequent chunks!
+                upstream.uri?.let { activeUri ->
+                    if (activeUri != baseSpec.uri) {
+                        currentDataSpec = baseSpec.buildUpon().setUri(activeUri).build()
+                    }
+                }
+
                 if (totalStreamEndPosition == C.LENGTH_UNSET.toLong()) {
                     val headers = upstream.responseHeaders
-                    val contentRange = headers["Content-Range"]?.firstOrNull()
-                        ?: headers["content-range"]?.firstOrNull()
+                    val contentRange = headers.entries
+                        .firstOrNull { it.key.equals("Content-Range", ignoreCase = true) }
+                        ?.value?.firstOrNull()
                     if (!contentRange.isNullOrBlank()) {
                         val totalSize = CONTENT_RANGE_REGEX.find(contentRange)
                             ?.groupValues?.getOrNull(1)?.toLongOrNull()
@@ -161,6 +169,13 @@ class NineSecondChunkDataSource(
                                 totalSize
                             }
                         }
+                    } else if (openedBytes != C.LENGTH_UNSET.toLong() && openedBytes > targetChunkLength) {
+                        // Server ignored Range and returned 200 OK full stream — stream it directly
+                        // without cutting off after one chunk!
+                        totalStreamEndPosition = currentPosition + openedBytes
+                        isChunkedStream = false
+                        bytesRemainingInChunk = openedBytes
+                        return openedBytes > 0L
                     }
                 }
 
@@ -244,8 +259,11 @@ class NineSecondChunkDataSource(
                 try { upstream.close() } catch (_: Exception) {}
                 isChunkOpen = false
             }
+            val hadFullChunk = bytesRemainingInChunk <= 0L
             bytesRemainingInChunk = 0L
-            if (totalStreamEndPosition != C.LENGTH_UNSET.toLong() && currentPosition < totalStreamEndPosition) {
+            val moreBytesExpected = (totalStreamEndPosition != C.LENGTH_UNSET.toLong() && currentPosition < totalStreamEndPosition) ||
+                (totalStreamEndPosition == C.LENGTH_UNSET.toLong() && hadFullChunk)
+            if (moreBytesExpected) {
                 val opened = openNextNineSecondChunkWithRetry(isInitialOpen = false)
                 if (opened && bytesRemainingInChunk > 0L) {
                     return read(buffer, offset, length)
@@ -568,10 +586,10 @@ object PlayerModule {
 
     @OptIn(UnstableApi::class)
     @Provides
-    @Singleton
     fun provideExoPlayer(
         deckFactory: MyPlayerDeckFactory
     ): ExoPlayer {
+        // Intentionally NOT @Singleton: MusicService owns the ExoPlayer lifecycle and releases it in onDestroy().
         return deckFactory.createExoPlayerDeck(isPrimary = true)
     }
 }

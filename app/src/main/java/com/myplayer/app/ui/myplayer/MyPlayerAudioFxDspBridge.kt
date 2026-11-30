@@ -41,6 +41,7 @@ object MyPlayerAudioFxDspBridge {
     @Volatile var loudnessEnabled: Boolean = false
     @Volatile var loudnessBoostDb: Float = 4.0f
     @Volatile var loudnessCompression: Float = 0.30f
+    @Volatile var loudnessPresetName: String = "Punchy"
     @Volatile var evenOutSongs: Boolean = true
     @Volatile var replayGainPreampDb: Float = 3.0f
 
@@ -193,6 +194,7 @@ object MyPlayerAudioFxDspBridge {
             .putFloat("fx_reverb_lowcut", reverbLowCutHz)
             .putFloat("fx_loud_boost", loudnessBoostDb)
             .putFloat("fx_loud_comp", loudnessCompression)
+            .putString("fx_loud_preset", loudnessPresetName)
             .putFloat("fx_speaker_angle", speakerAngleDeg)
             .putString("fx_myplayer_crossmix_style", crossmixStyle.name)
             .apply()
@@ -206,6 +208,7 @@ object MyPlayerAudioFxDspBridge {
         reverbLowCutHz = p.getFloat("fx_reverb_lowcut", reverbLowCutHz)
         loudnessBoostDb = p.getFloat("fx_loud_boost", loudnessBoostDb)
         loudnessCompression = p.getFloat("fx_loud_comp", loudnessCompression)
+        loudnessPresetName = p.getString("fx_loud_preset", loudnessPresetName) ?: loudnessPresetName
         speakerAngleDeg = p.getFloat("fx_speaker_angle", speakerAngleDeg)
         crossfadeEnabled = p.getBoolean("al_auto_xfade", crossfadeEnabled)
         manualCrossfadeEnabled = p.getBoolean("al_manual_xfade", manualCrossfadeEnabled)

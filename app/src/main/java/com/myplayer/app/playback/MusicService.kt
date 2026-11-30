@@ -32,6 +32,8 @@ import javax.inject.Inject
 class MusicService : MediaSessionService() {
 
     @Inject
+    lateinit var deckFactory: com.myplayer.app.di.MyPlayerDeckFactory
+
     lateinit var player: ExoPlayer
 
     @Inject
@@ -403,6 +405,9 @@ class MusicService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        // Always build a fresh primary ExoPlayer deck for this service lifecycle so
+        // restarting MusicService after onTaskRemoved/Doze never reuses a released singleton!
+        player = deckFactory.createExoPlayerDeck(isPrimary = true)
 
         val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = powerManager.newWakeLock(
@@ -558,6 +563,18 @@ class MusicService : MediaSessionService() {
     }
 
     private fun updateLoudnessEnhancer(enabled: Boolean, gainMb: Int) {
+        val shouldAttach = enabled && gainMb > 0
+        if (!shouldAttach) {
+            // Release any idle LoudnessEnhancer instead of keeping an unused native AudioEffect
+            // attached to the AudioTrack session (which silently mutes audio on some OEM devices after Doze).
+            runCatching {
+                loudnessEnhancer?.enabled = false
+                loudnessEnhancer?.release()
+            }
+            loudnessEnhancer = null
+            loudnessSessionId = C.AUDIO_SESSION_ID_UNSET
+            return
+        }
         val sessionId = player.audioSessionId
         if (sessionId != C.AUDIO_SESSION_ID_UNSET && sessionId != 0) {
             try {
@@ -574,8 +591,8 @@ class MusicService : MediaSessionService() {
                     loudnessEnhancer = android.media.audiofx.LoudnessEnhancer(sessionId)
                     loudnessSessionId = sessionId
                 }
-                loudnessEnhancer?.setTargetGain(if (enabled) gainMb else 0)
-                loudnessEnhancer?.enabled = enabled
+                loudnessEnhancer?.setTargetGain(gainMb)
+                loudnessEnhancer?.enabled = true
             } catch (e: Exception) {
                 android.util.Log.w("MusicService", "Failed to update LoudnessEnhancer", e)
             }
@@ -662,9 +679,12 @@ class MusicService : MediaSessionService() {
         } catch (_: Exception) {}
         serviceScope.cancel()
         mediaSession?.run {
-            player.release()
             release()
             mediaSession = null
+        }
+        if (::player.isInitialized) {
+            runCatching { player.removeListener(servicePlayerListener) }
+            deckFactory.releaseExoPlayerDeck(player)
         }
         super.onDestroy()
     }
