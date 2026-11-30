@@ -141,6 +141,10 @@ fun TvMainScreen(
         com.myplayer.app.ui.myplayer.MyPlayerRemoteNotificationManager.startAutoPolling(context)
     }
 
+    com.myplayer.app.ui.myplayer.MyPlayerAudioLabEngineSync(
+        com.myplayer.app.ui.myplayer.rememberMyPlayerUiStateHolder()
+    )
+
     com.myplayer.app.ui.myplayer.MyPlayerRemoteNotificationManager.activeRemotePopup?.let { remoteNotif ->
         com.myplayer.app.ui.myplayer.MyPlayerRemoteNotificationPopupDialog(
             notification = remoteNotif,

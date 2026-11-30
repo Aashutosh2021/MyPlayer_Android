@@ -31,6 +31,7 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import com.myplayer.app.playback.AudioOutputRouterManager
+import com.myplayer.app.playback.BitPerfectUsbController
 import com.myplayer.app.playback.dsp.LastWaveDspAudioProcessor
 import com.myplayer.app.playback.dsp.MasterAudioDspProcessor
 import com.myplayer.app.playback.dsp.MyPlayerCrossmixAudioProcessor
@@ -302,7 +303,8 @@ class MyPlayerDeckFactory @Inject constructor(
     private val lastWaveDspProcessor: LastWaveDspAudioProcessor,
     private val masterAudioDspProcessor: MasterAudioDspProcessor,
     private val audioFx: com.myplayer.app.myplayerfx.AudioFxService,
-    private val audioOutputRouterManager: AudioOutputRouterManager
+    private val audioOutputRouterManager: AudioOutputRouterManager,
+    private val bitPerfectUsbController: BitPerfectUsbController
 ) {
     private data class DeckResources(
         val crossmixProcessor: MyPlayerCrossmixAudioProcessor,
@@ -475,6 +477,7 @@ class MyPlayerDeckFactory @Inject constructor(
                 } else {
                     audioOutputRouterManager.applyCurrentRouteToAuxiliaryPlayer(this)
                 }
+                bitPerfectUsbController.registerPlayer(this)
                 addListener(object : Player.Listener {
                     override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                         replayGain.update(tracks)
@@ -486,6 +489,7 @@ class MyPlayerDeckFactory @Inject constructor(
                         format: Format,
                     ) {
                         effectiveMasterDsp.setTrackFormat(format)
+                        bitPerfectUsbController.onStreamFormatChanged(format.sampleRate, format.pcmEncoding)
                     }
                 })
             }
@@ -511,6 +515,7 @@ class MyPlayerDeckFactory @Inject constructor(
             lastWaveDspProcessor.releaseDeckProcessor(res.deckLastWaveDsp)
         }
         audioOutputRouterManager.detachAuxiliaryPlayer(deck)
+        bitPerfectUsbController.unregisterPlayer(deck)
         runCatching {
             deck.stop()
             deck.clearMediaItems()

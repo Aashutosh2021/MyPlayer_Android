@@ -17633,7 +17633,18 @@ fun MyPlayerAudioFxScreen(
 
 
 
-    var selectedReverbPreset by remember { mutableStateOf(MyPlayerReverbPreset.ROOM) }
+    var selectedReverbPreset by remember {
+        mutableStateOf(
+            MyPlayerReverbPreset.entries.firstOrNull {
+                it.label.equals(myplayerState.reverbPreset, ignoreCase = true)
+            } ?: MyPlayerReverbPreset.ROOM
+        )
+    }
+    LaunchedEffect(myplayerState.reverbPreset) {
+        MyPlayerReverbPreset.entries.firstOrNull {
+            it.label.equals(myplayerState.reverbPreset, ignoreCase = true)
+        }?.let { selectedReverbPreset = it }
+    }
 
 
 
@@ -18570,6 +18581,16 @@ fun MyPlayerAudioFxScreen(
 
 
                     )
+
+                    if (myplayerState.reverbEnabled && MyPlayerAudioFxDspBridge.isBitPerfectBypassed) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Bit-Perfect USB DAC mode is active — audio effects are bypassed while connected to your USB DAC.",
+                            color = Color(0xFFFFB74D),
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp
+                        )
+                    }
 
 
 

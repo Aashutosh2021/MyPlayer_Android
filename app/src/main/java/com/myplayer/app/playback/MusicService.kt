@@ -65,8 +65,35 @@ class MusicService : MediaSessionService() {
     lateinit var bitPerfectUsbController: BitPerfectUsbController
     @Inject
     lateinit var audioOutputRouterManager: AudioOutputRouterManager
+    @Inject
+    lateinit var audioFx: com.myplayer.app.myplayerfx.AudioFxService
 
     @Volatile private var currentAudioPlaybackState = AudioPlaybackState()
+    @Volatile private var currentAudioConfig: com.myplayer.app.data.preferences.AudioPlaybackConfig? = null
+
+    private fun applyBitPerfectAndFxPolicy(
+        state: AudioPlaybackState,
+        dacConnected: Boolean,
+        loudnessConfig: com.myplayer.app.data.preferences.AudioPlaybackConfig? = currentAudioConfig
+    ) {
+        val isBitPerfect = (state.bitPerfectMode || state.usbExclusiveOutput) && dacConnected
+        masterAudioDspProcessor.updateState(state, bitPerfectActive = isBitPerfect)
+        lastWaveDspProcessor.setBitPerfectBypass(isBitPerfect)
+        audioFx.bitPerfectBypass = isBitPerfect
+        audioFx.hardwareVolumeBypass = !state.softwareVolumeUsb && dacConnected
+        val allowSystemFx = state.systemAudioEffects &&
+            !audioOutputRouterManager.isSplitRoutingActive &&
+            !isBitPerfect
+        audioFeatureManagers.toggleSystemAudioEffects(player.audioSessionId, allowSystemFx)
+        if (isBitPerfect) {
+            updateLoudnessEnhancer(enabled = false, gainMb = 0)
+        } else if (loudnessConfig != null) {
+            updateLoudnessEnhancer(
+                enabled = loudnessConfig.loudnessNormalize && !audioOutputRouterManager.isSplitRoutingActive,
+                gainMb = loudnessConfig.loudnessGainMb
+            )
+        }
+    }
 
     private var loudnessEnhancer: android.media.audiofx.LoudnessEnhancer? = null
     private var loudnessSessionId: Int = C.AUDIO_SESSION_ID_UNSET
@@ -117,14 +144,18 @@ class MusicService : MediaSessionService() {
 
         override fun onAudioSessionIdChanged(audioSessionId: Int) {
             super.onAudioSessionIdChanged(audioSessionId)
+            val isBitPerfect = (currentAudioPlaybackState.bitPerfectMode || currentAudioPlaybackState.usbExclusiveOutput) &&
+                bitPerfectUsbController.status.value.connected
             val allowSystemFx = currentAudioPlaybackState.systemAudioEffects &&
-                !audioOutputRouterManager.isSplitRoutingActive
+                !audioOutputRouterManager.isSplitRoutingActive &&
+                !isBitPerfect
             audioFeatureManagers.toggleSystemAudioEffects(audioSessionId, allowSystemFx)
             serviceScope.launch {
                 val config = audioSettingsRepository.configFlow.firstOrNull()
                 if (config != null) {
+                    currentAudioConfig = config
                     updateLoudnessEnhancer(
-                        enabled = config.loudnessNormalize && !audioOutputRouterManager.isSplitRoutingActive,
+                        enabled = config.loudnessNormalize && !audioOutputRouterManager.isSplitRoutingActive && !isBitPerfect,
                         gainMb = config.loudnessGainMb
                     )
                 }
@@ -152,8 +183,9 @@ class MusicService : MediaSessionService() {
                 incoming.setHandleAudioBecomingNoisy(true)
             }
 
-            // Attach SponsorBlock & AudioOutputRouter to the newly promoted incoming player
+            // Attach SponsorBlock, AudioOutputRouter & BitPerfect USB route to the newly promoted incoming player
             audioOutputRouterManager.attachExoPlayer(incoming, audioAttributes)
+            bitPerfectUsbController.registerPlayer(incoming)
             sponsorBlockManager.attachToPlayer(
                 scope = serviceScope,
                 player = incoming,
@@ -165,16 +197,20 @@ class MusicService : MediaSessionService() {
 
             // Open system audio effects & LoudnessEnhancer on the incoming player's audioSessionId
             // while keeping the outgoing player's session alive until it finishes fading out!
+            val isBitPerfect = (currentAudioPlaybackState.bitPerfectMode || currentAudioPlaybackState.usbExclusiveOutput) &&
+                bitPerfectUsbController.status.value.connected
             val allowSystemFx = currentAudioPlaybackState.systemAudioEffects &&
-                !audioOutputRouterManager.isSplitRoutingActive
+                !audioOutputRouterManager.isSplitRoutingActive &&
+                !isBitPerfect
             if (incoming.audioSessionId != C.AUDIO_SESSION_ID_UNSET && incoming.audioSessionId > 0) {
                 audioFeatureManagers.toggleSystemAudioEffects(incoming.audioSessionId, allowSystemFx)
             }
             serviceScope.launch {
                 val config = audioSettingsRepository.configFlow.firstOrNull()
                 if (config != null) {
+                    currentAudioConfig = config
                     updateLoudnessEnhancer(
-                        enabled = config.loudnessNormalize && !audioOutputRouterManager.isSplitRoutingActive,
+                        enabled = config.loudnessNormalize && !audioOutputRouterManager.isSplitRoutingActive && !isBitPerfect,
                         gainMb = config.loudnessGainMb
                     )
                 }
@@ -455,14 +491,22 @@ class MusicService : MediaSessionService() {
             }
         )
 
+        // 1b. Keep USB DAC hardware volume bypass and Bit-Perfect FX policy synced on live USB hot-plug/unplug
+        serviceScope.launch {
+            bitPerfectUsbController.status.collect { dacStatus ->
+                applyBitPerfectAndFxPolicy(currentAudioPlaybackState, dacStatus.connected)
+            }
+        }
+
         // 2. Observe Master Audio & Playback Preferences (15-Band EQ, Studio Master Clarity, -14 LUFS, Bit-Perfect)
         serviceScope.launch {
             audioPlaybackStore.stateFlow.collect { state ->
                 currentAudioPlaybackState = state
-                masterAudioDspProcessor.updateState(state)
-                bitPerfectUsbController.setBitPerfectEnabled(state.bitPerfectMode || state.usbExclusiveOutput)
-                val allowSystemFx = state.systemAudioEffects && !audioOutputRouterManager.isSplitRoutingActive
-                audioFeatureManagers.toggleSystemAudioEffects(player.audioSessionId, allowSystemFx)
+                applyBitPerfectAndFxPolicy(state, bitPerfectUsbController.status.value.connected, currentAudioConfig)
+                bitPerfectUsbController.setBitPerfectEnabled(
+                    enabled = state.bitPerfectMode || state.usbExclusiveOutput,
+                    usbExclusive = state.usbExclusiveOutput
+                )
                 if (state.spatialAudioEnabled || state.dolbySurroundAtmos) {
                     com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.spatialEnabled = state.spatialAudioEnabled
                     com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.spatialIsSpeakersMode =
@@ -490,6 +534,7 @@ class MusicService : MediaSessionService() {
         // 3. Observe Legacy/Simple Audio Settings (Skip Silence, Clarity Presets, True-Dolby Spatial)
         serviceScope.launch {
             audioSettingsRepository.configFlow.collect { config ->
+                currentAudioConfig = config
                 try {
                     player.skipSilenceEnabled = config.skipSilence
                 } catch (e: Exception) {
@@ -502,8 +547,10 @@ class MusicService : MediaSessionService() {
                     width = config.spatialWidth
                 )
 
+                val isBitPerfect = (currentAudioPlaybackState.bitPerfectMode || currentAudioPlaybackState.usbExclusiveOutput) &&
+                    bitPerfectUsbController.status.value.connected
                 updateLoudnessEnhancer(
-                    enabled = config.loudnessNormalize && !audioOutputRouterManager.isSplitRoutingActive,
+                    enabled = config.loudnessNormalize && !audioOutputRouterManager.isSplitRoutingActive && !isBitPerfect,
                     gainMb = config.loudnessGainMb
                 )
             }

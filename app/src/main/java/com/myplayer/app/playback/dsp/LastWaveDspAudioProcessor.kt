@@ -23,6 +23,7 @@ class LastWaveDspAudioProcessor @Inject constructor() : BaseAudioProcessor() {
     @Volatile private var trueDolbyEnabled: Boolean = false
     @Volatile private var spatialWidth: Float = 0.45f
     @Volatile var isDualBudActive: Boolean = false // DualBud safety flag!
+    @Volatile private var bitPerfectBypass: Boolean = false
 
     private val childDeckProcessors = CopyOnWriteArrayList<LastWaveDspAudioProcessor>()
 
@@ -33,6 +34,7 @@ class LastWaveDspAudioProcessor @Inject constructor() : BaseAudioProcessor() {
     fun createDeckProcessor(): LastWaveDspAudioProcessor {
         val child = LastWaveDspAudioProcessor().also {
             it.isDualBudActive = this.isDualBudActive
+            it.bitPerfectBypass = this.bitPerfectBypass
             it.updateDspConfig(this.clarityPreset, this.trueDolbyEnabled, this.spatialWidth)
         }
         childDeckProcessors.add(child)
@@ -59,7 +61,15 @@ class LastWaveDspAudioProcessor @Inject constructor() : BaseAudioProcessor() {
         }
         for (child in childDeckProcessors) {
             child.isDualBudActive = this.isDualBudActive
+            child.bitPerfectBypass = this.bitPerfectBypass
             child.updateDspConfig(preset, dolby, width)
+        }
+    }
+
+    fun setBitPerfectBypass(enabled: Boolean) {
+        this.bitPerfectBypass = enabled
+        for (child in childDeckProcessors) {
+            child.bitPerfectBypass = enabled
         }
     }
 
@@ -99,7 +109,7 @@ class LastWaveDspAudioProcessor @Inject constructor() : BaseAudioProcessor() {
         if (remaining == 0) return
 
         val outputBuffer = replaceOutputBuffer(remaining)
-        val bypassDsp = (clarityPreset == ClarityPreset.OFF && !trueDolbyEnabled)
+        val bypassDsp = bitPerfectBypass || (clarityPreset == ClarityPreset.OFF && !trueDolbyEnabled)
 
         if (bypassDsp) {
             outputBuffer.put(inputBuffer)

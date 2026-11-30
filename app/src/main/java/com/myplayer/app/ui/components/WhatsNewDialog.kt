@@ -47,24 +47,29 @@ object WhatsNewRepository {
 
     fun getCurrentFeatures(): List<WhatsNewFeature> = listOf(
         WhatsNewFeature(
-            icon = Icons.Filled.Explore,
-            title = "Explore Moods & Genres + Personalized Taste Mix",
-            description = "Browse multi-section Mood & Genre carousels blended 50/50 with your music taste and Bollywood/Indian mixes, with dedicated covers and zero duplicate song thumbnails."
+            icon = Icons.Filled.Usb,
+            title = "Bit-Perfect USB DAC & Exclusive Mode Fix",
+            description = "Dynamically matches DAC sample rates & bit depths (44.1–192 kHz), handles USB hot-plugging, pins USB Exclusive routing, and bypasses software DSP & LoudnessEnhancer."
         ),
         WhatsNewFeature(
-            icon = Icons.Filled.GraphicEq,
-            title = "Direct Manual Skips & Crossfade Stability Fix",
-            description = "Crossfade now runs strictly on automatic end-of-track transitions so manual Next/Previous skips and song taps switch instantly without double-skipping."
+            icon = Icons.Filled.QueueMusic,
+            title = "Separated Normal, YouTube & Spotify Playlists",
+            description = "Manually created playlists stay cleanly separated from synced YouTube Music and Spotify playlists, and non-music YouTube video playlists are filtered out on import."
         ),
         WhatsNewFeature(
-            icon = Icons.Filled.Lyrics,
-            title = "Offline Artwork & Synced Lyrics Fix",
-            description = "Offline downloads and MP3/M4A exports reliably save album posters and .lrc lyrics—including custom SAF folders—and backfill older downloads."
+            icon = Icons.Filled.Headphones,
+            title = "Audio Focus & Screen-Off Playback Fix",
+            description = "Improved audio focus transitions and automatic stream DataSource renewal so playback continues smoothly with the screen off or in Doze mode."
         ),
         WhatsNewFeature(
-            icon = Icons.Filled.Speed,
-            title = "Lighter APK & Cleaner Release Errors",
-            description = "Trimmed unused code and assets to slim down the app (~18.2 MB release APK) and replaced developer trace text with clear user-friendly messages."
+            icon = Icons.Filled.History,
+            title = "Search History & Settings Song History",
+            description = "Search now displays your recent Search History with Clear All, while your 15-day played songs live inside Settings → Listening history & Replay → Song History."
+        ),
+        WhatsNewFeature(
+            icon = Icons.Filled.NotificationsActive,
+            title = "Reliable Notifications & HTTP 429 Fix",
+            description = "Ordered Firestore notification queries, separate popup/read state, and throttled polling eliminate missed announcements and rate-limit errors."
         )
     )
 }

@@ -74,7 +74,9 @@ class SettingsViewModel @Inject constructor(
     val audioOutputRouterManager: com.myplayer.app.playback.AudioOutputRouterManager,
     val shazamRecognizer: ShazamRecognizer,
     val musicController: MusicController,
-    private val innertubeApi: com.myplayer.app.data.online.InnertubeApi
+    private val innertubeApi: com.myplayer.app.data.online.InnertubeApi,
+    private val playedSongHistoryDao: com.myplayer.app.data.local.dao.PlayedSongHistoryDao,
+    private val downloadedSongDao: com.myplayer.app.data.local.dao.DownloadedSongDao
 ) : ViewModel() {
 
     val audioConfig = audioSettingsRepository.configFlow
@@ -106,6 +108,106 @@ class SettingsViewModel @Inject constructor(
 
     fun playSong(song: SongEntity) {
         musicController.playSongs(listOf(song), 0)
+    }
+
+    private val fifteenDaysCutoff = System.currentTimeMillis() - 15L * 24 * 60 * 60 * 1000L
+
+    val playedHistory: StateFlow<List<com.myplayer.app.data.local.entity.PlayedSongHistoryEntity>> =
+        playedSongHistoryDao
+            .getPlayedHistory(fifteenDaysCutoff)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                playedSongHistoryDao.pruneOldHistory(fifteenDaysCutoff)
+                val downloads = downloadedSongDao.getAllDownloadsSync()
+                downloads.filter { it.downloadedAt >= fifteenDaysCutoff }.forEach { dl ->
+                    playedSongHistoryDao.insertOrUpdate(
+                        com.myplayer.app.data.local.entity.PlayedSongHistoryEntity(
+                            id = dl.id,
+                            title = dl.title,
+                            artist = dl.artist,
+                            thumbnailUrl = dl.thumbnailUrl,
+                            durationMs = dl.durationMs,
+                            isOnline = false,
+                            playedAt = dl.downloadedAt
+                        )
+                    )
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("SettingsViewModel", "Failed to sync initial played history", e)
+            }
+        }
+    }
+
+    fun deletePlayedHistoryItem(id: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            playedSongHistoryDao.deleteById(id)
+        }
+    }
+
+    fun clearPlayedHistory() {
+        viewModelScope.launch(Dispatchers.IO) {
+            playedSongHistoryDao.clearHistory()
+        }
+    }
+
+    fun playHistorySong(song: com.myplayer.app.data.local.entity.PlayedSongHistoryEntity) {
+        viewModelScope.launch {
+            try {
+                val dl = withContext(Dispatchers.IO) {
+                    downloadedSongDao.getById(song.id)?.takeIf { java.io.File(it.localPath).exists() }
+                }
+                if (dl != null) {
+                    val localEntity = SongEntity(
+                        id = dl.id,
+                        title = dl.title,
+                        artist = dl.artist,
+                        album = dl.album.ifBlank { "Downloaded" },
+                        duration = dl.durationMs,
+                        path = dl.localPath,
+                        albumArt = dl.thumbnailUrl,
+                        dateAdded = dl.downloadedAt,
+                        videoId = dl.id
+                    )
+                    musicController.playSongs(listOf(localEntity), 0)
+                    withContext(Dispatchers.IO) {
+                        playedSongHistoryDao.insertOrUpdate(
+                            song.copy(playedAt = System.currentTimeMillis(), isOnline = false)
+                        )
+                    }
+                } else {
+                    val url = innertubeApi.getStreamUrl(song.id)
+                    if (url != null) {
+                        val onlineSong = com.myplayer.app.data.online.model.OnlineSong(
+                            videoId = song.id,
+                            title = song.title,
+                            artist = song.artist,
+                            thumbnailUrl = song.thumbnailUrl ?: "https://img.youtube.com/vi/${song.id}/hqdefault.jpg",
+                            durationMs = song.durationMs,
+                            streamUrl = url
+                        )
+                        musicController.playOnlineSong(onlineSong)
+                        withContext(Dispatchers.IO) {
+                            playedSongHistoryDao.insertOrUpdate(
+                                song.copy(playedAt = System.currentTimeMillis(), isOnline = true)
+                            )
+                        }
+                    } else {
+                        _spotifySyncMessage.value = com.myplayer.app.playback.userErrorMessage(
+                            "Couldn't play '${song.title}'.",
+                            "Could not resolve stream URL"
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                _spotifySyncMessage.value = com.myplayer.app.playback.userErrorMessage(
+                    "Couldn't play this song. Please try again.",
+                    e
+                )
+            }
+        }
     }
 
     val isSpotifyLoggedIn = spotifyManager.isLoggedIn

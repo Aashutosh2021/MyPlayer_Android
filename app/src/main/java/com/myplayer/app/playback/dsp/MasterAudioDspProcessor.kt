@@ -80,6 +80,7 @@ class MasterAudioDspProcessor @Inject constructor() : BaseAudioProcessor() {
         this.currentState = parent.currentState
         this.currentTrackLufs = parent.currentTrackLufs
         this.isSpatialStream = parent.isSpatialStream
+        this.isBitPerfectActive = parent.isBitPerfectActive
         this.audioLabEqEnabled = parent.audioLabEqEnabled
         this.audioLabGains15 = parent.audioLabGains15?.clone()
         this.audioLabPreampDb = parent.audioLabPreampDb
@@ -185,6 +186,7 @@ class MasterAudioDspProcessor @Inject constructor() : BaseAudioProcessor() {
     @Volatile private var currentState = AudioPlaybackState()
     @Volatile private var currentTrackLufs = -14.0f
     @Volatile private var isSpatialStream = false
+    @Volatile private var isBitPerfectActive = false
     @Volatile private var nativeReady = libLoaded
     @Volatile private var nativeError: String? = libError
     @Volatile private var lastSampleRate = 48000
@@ -220,10 +222,16 @@ class MasterAudioDspProcessor @Inject constructor() : BaseAudioProcessor() {
     )
     val status: StateFlow<DspStatus> = _status.asStateFlow()
 
-    fun updateState(newState: AudioPlaybackState, trackLufs: Float = currentTrackLufs, isSpatial: Boolean = isSpatialStream) {
+    fun updateState(
+        newState: AudioPlaybackState,
+        trackLufs: Float = currentTrackLufs,
+        isSpatial: Boolean = isSpatialStream,
+        bitPerfectActive: Boolean = (newState.bitPerfectMode || newState.usbExclusiveOutput)
+    ) {
         this.currentState = newState
         this.currentTrackLufs = trackLufs
         this.isSpatialStream = isSpatial
+        this.isBitPerfectActive = bitPerfectActive
         val sr = if (inputAudioFormat.sampleRate > 0) inputAudioFormat.sampleRate else lastSampleRate
         pushConfig(sr)
         propagateToChildren()
@@ -305,7 +313,7 @@ class MasterAudioDspProcessor @Inject constructor() : BaseAudioProcessor() {
 
         val userPreampOffsetDb = if (audioLabEqEnabled && !audioLabAutoPreamp) audioLabPreampDb else 0f
         val totalLoudnessAndPreampDb = (loudnessDb + userPreampOffsetDb).coerceIn(-12f, 12f)
-        val bitPerfect = st.bitPerfectMode || st.usbExclusiveOutput
+        val bitPerfect = isBitPerfectActive
 
         // If Studio Master Clarity is active on a Kotlin-processed deck, fold the exact
         // Studio Master sub-warmth (+1.8 dB @ 63Hz) and air-presence (+2.4 dB @ 10kHz..16kHz)
@@ -372,9 +380,8 @@ class MasterAudioDspProcessor @Inject constructor() : BaseAudioProcessor() {
         if (remaining == 0) return
 
         val outputBuffer = replaceOutputBuffer(remaining).order(ByteOrder.nativeOrder())
-        val st = currentState
 
-        if (st.bitPerfectMode || st.usbExclusiveOutput) {
+        if (isBitPerfectActive) {
             outputBuffer.put(inputBuffer)
             outputBuffer.flip()
             return

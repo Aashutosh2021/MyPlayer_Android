@@ -15,7 +15,9 @@ import kotlin.math.abs
  *    to [crossmixProcessor] so sample-accurate transitions stay locked to the track's clock.
  * 2. Applies the exponential [VolumeCurve], track [ReplayGainTags], and Multi-Output Studio's
  *    independent app volume multiplier identically on both primary and crossfade decks.
- * 3. Deduplicates native `AudioTrack.setVolume` calls to prevent startup buffer jitter.
+ * 3. Bypasses digital ReplayGain & VolumeCurve attenuation when Bit-Perfect or USB Hardware Volume
+ *    mode is active so bit-exact PCM reaches the DAC.
+ * 4. Deduplicates native `AudioTrack.setVolume` calls to prevent startup buffer jitter.
  */
 @UnstableApi
 class MyPlayerVolumeSink(
@@ -30,6 +32,7 @@ class MyPlayerVolumeSink(
     private var appliedCurve: VolumeCurve? = null
     private var appliedReplayGain = 1f
     private var appliedIndependentVolume = 1f
+    private var appliedUnityBypass = false
     private var lastDispatchedGain = -1f
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
@@ -37,9 +40,11 @@ class MyPlayerVolumeSink(
             lastTimestampUs = presentationTimeUs
             crossmixProcessor?.onInputTimestamp(presentationTimeUs)
         }
+        val unityBypass = audioFx.bitPerfectBypass || audioFx.hardwareVolumeBypass
         val currentIndVol = AudioOutputRouterManager.currentIndependentVolumeMultiplier
         val currentRg = replayGainFactor()
-        if (audioFx.volumeCurve !== appliedCurve ||
+        if (unityBypass != appliedUnityBypass ||
+            audioFx.volumeCurve !== appliedCurve ||
             abs(currentRg - appliedReplayGain) > 0.0005f ||
             abs(currentIndVol - appliedIndependentVolume) > 0.0005f
         ) {
@@ -64,12 +69,21 @@ class MyPlayerVolumeSink(
     }
 
     private fun applyVolume() {
+        val unityBypass = audioFx.bitPerfectBypass || audioFx.hardwareVolumeBypass
+        appliedUnityBypass = unityBypass
         val curve = audioFx.volumeCurve
         appliedCurve = curve
         appliedReplayGain = replayGainFactor()
         appliedIndependentVolume = AudioOutputRouterManager.currentIndependentVolumeMultiplier
-        val userGain = curve.gain(appliedIndependentVolume.coerceIn(0f, 1f))
-        val targetGain = (requestedVolume.coerceIn(0f, 1f) * userGain * appliedReplayGain).coerceIn(0f, 2f)
+
+        val targetGain = if (unityBypass) {
+            // Preserve unity digital gain (or ExoPlayer focus ducking/crossfade volume) for USB DACs
+            requestedVolume.coerceIn(0f, 1f)
+        } else {
+            val userGain = curve.gain(appliedIndependentVolume.coerceIn(0f, 1f))
+            (requestedVolume.coerceIn(0f, 1f) * userGain * appliedReplayGain).coerceIn(0f, 2f)
+        }
+
         if (abs(targetGain - lastDispatchedGain) > 0.0004f) {
             lastDispatchedGain = targetGain
             super.setVolume(targetGain)

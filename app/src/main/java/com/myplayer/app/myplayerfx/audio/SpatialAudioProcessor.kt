@@ -87,6 +87,12 @@ class SpatialAudioProcessor(private val service: AudioFxService) : AudioProcesso
             inputBuffer.position(inputBuffer.limit())
             return
         }
+        if (service.bitPerfectBypass) {
+            val out = replaceOutputBuffer(bytes)
+            out.put(inputBuffer)
+            out.flip()
+            return
+        }
         val frames = bytes / (2 * inChannels)
         val params = service.spatial
         val scale = 1f / 32768f

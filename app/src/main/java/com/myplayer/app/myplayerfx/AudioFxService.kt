@@ -34,4 +34,19 @@ class AudioFxService @Inject constructor() {
     /** how much the loudness stage is pulling peaks down right now, in db (0 or less), for the meter */
     @Volatile
     var loudnessReductionDb: Float = 0f
+
+    /**
+     * When true (Bit-Perfect Mode or USB Exclusive Output), all MyPlayerFX DSP stages
+     * (Spatial, Reverb, Loudness) and digital ReplayGain/VolumeCurve attenuation are bypassed
+     * so bit-exact PCM reaches the USB DAC.
+     */
+    @Volatile
+    var bitPerfectBypass: Boolean = false
+
+    /**
+     * When true (USB DAC connected with Software Volume disabled), keeps digital sink gain at
+     * unity (1.0f) so the USB DAC handles volume in hardware.
+     */
+    @Volatile
+    var hardwareVolumeBypass: Boolean = false
 }

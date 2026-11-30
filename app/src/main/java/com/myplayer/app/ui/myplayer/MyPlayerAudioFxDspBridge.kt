@@ -94,6 +94,9 @@ object MyPlayerAudioFxDspBridge {
     private var audioFx: AudioFxService? = null
     private var masterDsp: MasterAudioDspProcessor? = null
 
+    val isBitPerfectBypassed: Boolean
+        get() = audioFx?.bitPerfectBypass == true
+
     /** Called once when the player is built; whatever the UI already set is pushed right away. */
     fun attach(fx: AudioFxService, dsp: MasterAudioDspProcessor? = null) {
         audioFx = fx

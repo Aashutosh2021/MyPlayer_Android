@@ -1542,7 +1542,7 @@ fun OpenTuneRecognizeDialog(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "OpenTune Shazam Audio Fingerprint Engine",
+                            text = "MyPlayer Shazam Audio Fingerprint Engine",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

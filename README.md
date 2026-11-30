@@ -3,7 +3,7 @@
 <div align="center">
 
 ![Platform](https://img.shields.io/badge/Platform-Android%20(API%2028--36)-3DDC84?style=for-the-badge&logo=android&logoColor=white)
-![Version](https://img.shields.io/badge/Version-v6.9%20Stable-D2F83A?style=for-the-badge&labelColor=1A2216&logoColor=black)
+![Version](https://img.shields.io/badge/Version-v7.0%20Stable-D2F83A?style=for-the-badge&labelColor=1A2216&logoColor=black)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.0+-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
 ![UI](https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)
 ![Architecture](https://img.shields.io/badge/Architecture-Clean%20%2B%20MVVM%20%2B%20UDF-FF6F00?style=for-the-badge)
@@ -15,10 +15,10 @@
 
 <p align="center">
   <a href="https://github.com/Aashutosh2021/MyPlayer_Android/releases/latest">
-    <img src="https://img.shields.io/badge/Download-Latest%20APK%20(v6.9)-D2F83A?style=for-the-badge&labelColor=12160E&logo=android&logoColor=white" alt="Download Latest Release" />
+    <img src="https://img.shields.io/badge/Download-Latest%20APK%20(v7.0)-D2F83A?style=for-the-badge&labelColor=12160E&logo=android&logoColor=white" alt="Download Latest Release" />
   </a>
   <a href="https://github.com/Aashutosh2021/Myplayer_Windows">
-    <img src="https://img.shields.io/badge/Windows%20Desktop-MyPlayer%20v6.6-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="MyPlayer for Windows" />
+    <img src="https://img.shields.io/badge/Windows%20Desktop-MyPlayer%20v7.0-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="MyPlayer for Windows" />
   </a>
 </p>
 
@@ -30,9 +30,17 @@
 
 ---
 
-## 🌟 What's New in v6.9
+## 🌟 What's New in v7.0
 
-- **🎨 Explore Moods & Genres Library + 50% User Taste Mix**: Added OpenTune-style Mood & Genre detail carousels and full playlist subscreens, fetched dedicated mood/genre cover art (fixing duplicate trending song posters on Explore tiles), and blended personalized User Taste + Bollywood/Indian shelves 50/50 with global YouTube Music playlists.
+- **🔌 Bit-Perfect USB DAC & USB Exclusive Routing Fix**: Queries actual DAC `AudioMixerAttributes` to dynamically match stream sample rates and PCM bit depths (`44.1 / 48 / 96 / 192 kHz`), handles USB DAC hot-plug/unplug, pins `ExoPlayer.setPreferredAudioDevice` when USB Exclusive is enabled, and cleanly bypasses all software DSP processors (EQ/Clarity DSP, Spatial, Reverb, Loudness, VolumeSink) and Android `LoudnessEnhancer`.
+- **🗂️ Separated Normal, YouTube & Spotify Playlists + Music-Only Filter**: Added Room v7 (`MIGRATION_6_7`) `source` & `externalId` columns to separate manually created playlists from YouTube Music and Spotify playlists (preventing custom playlists from disappearing during sync), and filtered out non-music YouTube video playlists on import.
+- **🔊 Audio Focus & Screen-Off Playback Fix**: Fixed audio focus handling and automatic `RenewingDataSource` / `PlaybackSourceResolver` renewal so streams survive screen-off and Doze transitions without stalling.
+- **🔍 Search History & Settings Song History**: Search now shows recent **Search History** with Clear All confirmation, while the 15-day played songs list moved into **Settings → Listening history & Replay → Song History** (with tap-to-play, per-item removal, and Clear All).
+- **🔔 Push Notifications & HTTP 429 Relief**: Switched Firestore notification queries to server-ordered `:runQuery`, split system notification / popup / read tracking state, deferred `seen` marking until permission & onboarding allow display, and eliminated HTTP 429 polling storms.
+
+### Previous v6.9 Highlights (Retained)
+
+- **🎨 Explore Moods & Genres Library + 50% User Taste Mix**: Added MyPlayer Mood & Genre detail carousels and full playlist subscreens, fetched dedicated mood/genre cover art (fixing duplicate trending song posters on Explore tiles), and blended personalized User Taste + Bollywood/Indian shelves 50/50 with global YouTube Music playlists.
 - **🔀 Automatic-Only Crossfade & Skip Stability Fixes**: Restricted dual-deck crossfade strictly to automatic end-of-track transitions so manual Next/Previous skips and song taps switch immediately without overlap; fixed duplicate `SkipToNextRequested` triggers, ignored premature `STATE_ENDED` during crossfade, and scoped single-item repeat interception.
 - **🖼️ Offline Artwork & Synced `.LRC` Lyrics Fixes**: Saved local `filesDir/artwork/<id>.jpg` posters and `filesDir/lyrics/<id>.lrc` + companion `.lrc` files for both downloads and MP3/M4A exports, added SAF custom-folder & Unicode `.lrc` lookup, backfilled missing artwork/lyrics for existing downloads, and fixed offline poster resolution across queue playback.
 - **🛡️ Clean Release Error Messages & Smaller APK**: Stripped native C++ developer logs and internal exception details from release UI errors, and removed unused code/assets/dependencies plus `x86_64` ABI bloat to slim the release APK down to ~18.2 MB.
