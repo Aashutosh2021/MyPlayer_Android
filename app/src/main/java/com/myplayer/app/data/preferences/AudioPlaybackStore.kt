@@ -180,12 +180,12 @@ class AudioPlaybackStore @Inject constructor(
         AudioPlaybackState(
             streamingQuality = runCatching { AudioQualityTier.valueOf(prefs[Keys.STREAM_QUALITY] ?: "DOLBY_ATMOS") }.getOrDefault(AudioQualityTier.DOLBY_ATMOS),
             downloadQuality = runCatching { AudioQualityTier.valueOf(prefs[Keys.DOWNLOAD_QUALITY] ?: "DOLBY_ATMOS") }.getOrDefault(AudioQualityTier.DOLBY_ATMOS),
-            bitPerfectMode = prefs[Keys.BIT_PERFECT] ?: false,
+            bitPerfectMode = (android.os.Build.VERSION.SDK_INT >= 34) && (prefs[Keys.BIT_PERFECT] ?: false),
             crossfadeEnabled = prefs[Keys.CROSSFADE] ?: false,
             crossfadeSeconds = (prefs[Keys.CROSSFADE_SECONDS] ?: 6).coerceIn(1, 12),
             keepScreenAwakeLyrics = prefs[Keys.KEEP_AWAKE_LYRICS] ?: false,
             downloadSyncedLyrics = prefs[Keys.DOWNLOAD_LRC] ?: true,
-            usbExclusiveOutput = prefs[Keys.USB_EXCLUSIVE] ?: false,
+            usbExclusiveOutput = (android.os.Build.VERSION.SDK_INT >= 34) && (prefs[Keys.USB_EXCLUSIVE] ?: false),
             internalDirectOutput = prefs[Keys.INTERNAL_DIRECT] ?: false,
             softwareVolumeUsb = prefs[Keys.SW_VOLUME_USB] ?: false,
             loudnessMode = runCatching { LoudnessMode.valueOf(prefs[Keys.LOUDNESS_MODE] ?: "OFF") }.getOrDefault(LoudnessMode.OFF),
@@ -211,8 +211,9 @@ class AudioPlaybackStore @Inject constructor(
     suspend fun setStreamingQuality(tier: AudioQualityTier) = update { it[Keys.STREAM_QUALITY] = tier.name }
     suspend fun setDownloadQuality(tier: AudioQualityTier) = update { it[Keys.DOWNLOAD_QUALITY] = tier.name }
     suspend fun setBitPerfect(enabled: Boolean) = update {
-        it[Keys.BIT_PERFECT] = enabled
-        if (!enabled) it[Keys.USB_EXCLUSIVE] = false
+        val allow = enabled && android.os.Build.VERSION.SDK_INT >= 34
+        it[Keys.BIT_PERFECT] = allow
+        if (!allow) it[Keys.USB_EXCLUSIVE] = false
     }
     suspend fun setCrossfade(enabled: Boolean) = update { it[Keys.CROSSFADE] = enabled }
     suspend fun setCrossfade(enabled: Boolean, seconds: Int) = update {
@@ -223,8 +224,9 @@ class AudioPlaybackStore @Inject constructor(
     suspend fun setKeepAwakeLyrics(enabled: Boolean) = update { it[Keys.KEEP_AWAKE_LYRICS] = enabled }
     suspend fun setDownloadSyncedLyrics(enabled: Boolean) = update { it[Keys.DOWNLOAD_LRC] = enabled }
     suspend fun setUsbExclusive(enabled: Boolean) = update {
-        it[Keys.USB_EXCLUSIVE] = enabled
-        if (enabled) it[Keys.BIT_PERFECT] = true
+        val allow = enabled && android.os.Build.VERSION.SDK_INT >= 34
+        it[Keys.USB_EXCLUSIVE] = allow
+        if (allow) it[Keys.BIT_PERFECT] = true
     }
     suspend fun setInternalDirect(enabled: Boolean) = update { it[Keys.INTERNAL_DIRECT] = enabled }
     suspend fun setSoftwareVolumeUsb(enabled: Boolean) = update { it[Keys.SW_VOLUME_USB] = enabled }

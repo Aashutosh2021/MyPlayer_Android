@@ -3,6 +3,7 @@ package com.myplayer.app.myplayerfx
 import com.myplayer.app.myplayerfx.audio.LoudnessParams
 import com.myplayer.app.myplayerfx.audio.ReplayGainParams
 import com.myplayer.app.myplayerfx.audio.ReverbParams
+import com.myplayer.app.myplayerfx.audio.SpatialImager8dParams
 import com.myplayer.app.myplayerfx.audio.SpatialParams
 import com.myplayer.app.myplayerfx.audio.VolumeCurve
 import javax.inject.Inject
@@ -19,6 +20,9 @@ class AudioFxService @Inject constructor() {
 
     @Volatile
     var spatial: SpatialParams = SpatialParams()
+
+    @Volatile
+    var imager8d: SpatialImager8dParams = SpatialImager8dParams()
 
     /** replaced, never mutated: the sink notices a new curve by identity */
     @Volatile

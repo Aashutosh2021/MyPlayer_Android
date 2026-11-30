@@ -92,8 +92,10 @@ fun SignalPathInspectorDialog(
                     subtitle = when {
                         usbStatus.bitPerfectActive ->
                             "Direct USB Bit-Perfect • ${usbStatus.activeBitDepth}-bit / ${usbStatus.activeSampleRateHz} Hz (OS Mixer Bypassed)"
+                        usbStatus.connected && usbStatus.requiresAndroid14 ->
+                            "USB DAC Connected • Android 14+ required for Direct High-Quality (OS Mixer Bypass)"
                         usbStatus.connected ->
-                            "Direct USB DAC Route • ${usbStatus.activeSampleRateHz.takeIf { it > 0 } ?: 48000} Hz (OS Mixer Bypass requires Android 14+ DAC)"
+                            "Direct USB DAC Route • ${usbStatus.activeSampleRateHz.takeIf { it > 0 } ?: 48000} Hz"
                         else -> "Standard Low-Latency AudioTrack"
                     }
                 )

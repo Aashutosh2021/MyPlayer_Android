@@ -30,7 +30,8 @@ data class UsbDacStatus(
     val deviceName: String? = null,
     val activeSampleRateHz: Int = 0,
     val bitPerfectActive: Boolean = false,
-    val activeBitDepth: Int = 16
+    val activeBitDepth: Int = 16,
+    val requiresAndroid14: Boolean = Build.VERSION.SDK_INT < 34
 )
 
 /**
@@ -55,6 +56,10 @@ class BitPerfectUsbController @Inject constructor(
     companion object {
         private const val TAG = "BitPerfectUsb"
         private const val DEFAULT_STREAM_SAMPLE_RATE_HZ = 48000
+        const val MIN_DIRECT_DAC_API = 34 // Android 14 (UPSIDE_DOWN_CAKE)
+        const val MAX_USB_DAC_SAMPLE_RATE_HZ = 96_000 // Supports up to 96 kHz Hi-Res USB DAC output
+
+        fun isAndroid14OrHigher(): Boolean = Build.VERSION.SDK_INT >= MIN_DIRECT_DAC_API
 
         /** True whenever a USB DAC is actively pinned via direct USB routing so AudioOutputRouterManager never clears it. */
         @Volatile
@@ -88,6 +93,11 @@ class BitPerfectUsbController @Inject constructor(
     /** Media3 PCM encoding negotiated with the USB DAC for MIXER_BEHAVIOR_BIT_PERFECT (read by UsbBitPerfectFormatProcessor). */
     @Volatile
     var activeMedia3PcmEncoding: Int = C.ENCODING_INVALID
+        private set
+
+    /** Target sample rate (capped at 96 kHz) negotiated with the USB DAC for MIXER_BEHAVIOR_BIT_PERFECT. */
+    @Volatile
+    var activeTargetSampleRateHz: Int = 0
         private set
 
     private val managedPlayers = Collections.newSetFromMap(
@@ -175,7 +185,8 @@ class BitPerfectUsbController @Inject constructor(
         sampleRateHz: Int,
         pcmEncoding: Int = lastPcmEncoding
     ): Boolean {
-        val effectiveRate = if (sampleRateHz > 0) sampleRateHz else DEFAULT_STREAM_SAMPLE_RATE_HZ
+        val effectiveRate = (if (sampleRateHz > 0) sampleRateHz else DEFAULT_STREAM_SAMPLE_RATE_HZ)
+            .coerceAtMost(MAX_USB_DAC_SAMPLE_RATE_HZ)
         lastStreamSampleRateHz = effectiveRate
         lastPcmEncoding = pcmEncoding
 
@@ -183,6 +194,7 @@ class BitPerfectUsbController @Inject constructor(
         if (dac == null) {
             lastAppliedMixerKey = null
             activeMedia3PcmEncoding = C.ENCODING_INVALID
+            activeTargetSampleRateHz = 0
             isDirectUsbRoutingActive = false
             _status.value = UsbDacStatus(
                 connected = false,
@@ -202,6 +214,7 @@ class BitPerfectUsbController @Inject constructor(
             // still pin ExoPlayer directly to the USB DAC via setPreferredAudioDevice(dac).
             lastAppliedMixerKey = null
             activeMedia3PcmEncoding = C.ENCODING_INVALID
+            activeTargetSampleRateHz = 0
             _status.value = UsbDacStatus(
                 connected = true,
                 deviceName = dac.productName?.toString(),
@@ -250,6 +263,7 @@ class BitPerfectUsbController @Inject constructor(
                     if (verified) {
                         lastAppliedMixerKey = mixerKey
                         activeMedia3PcmEncoding = mapAudioFormatToMedia3Encoding(matchedEnc)
+                        activeTargetSampleRateHz = matchedRate
                         val bits = encodingToBitDepth(matchedEnc)
                         Log.d(TAG, "Bit-perfect USB active (queried) on ${dac.productName} @ ${matchedRate}Hz ${bits}-bit enc=$matchedEnc")
                         _status.value = UsbDacStatus(
@@ -294,6 +308,7 @@ class BitPerfectUsbController @Inject constructor(
             if (applied) {
                 lastAppliedMixerKey = mixerKey
                 activeMedia3PcmEncoding = mapAudioFormatToMedia3Encoding(encoding)
+                activeTargetSampleRateHz = targetRate
                 val bits = encodingToBitDepth(encoding)
                 Log.d(TAG, "Bit-perfect USB active (fallback) on ${dac.productName} @ ${targetRate}Hz ${bits}-bit enc=$encoding")
                 _status.value = UsbDacStatus(
@@ -311,6 +326,7 @@ class BitPerfectUsbController @Inject constructor(
         // standard USB DAC audio output continues working without silence!
         lastAppliedMixerKey = null
         activeMedia3PcmEncoding = C.ENCODING_INVALID
+        activeTargetSampleRateHz = 0
         runCatching { audioManager.clearPreferredMixerAttributes(mediaAttributes, dac) }
         _status.value = UsbDacStatus(
             connected = true,
@@ -327,6 +343,7 @@ class BitPerfectUsbController @Inject constructor(
         if (dac == null) {
             lastAppliedMixerKey = null
             activeMedia3PcmEncoding = C.ENCODING_INVALID
+            activeTargetSampleRateHz = 0
             isDirectUsbRoutingActive = false
             _status.value = UsbDacStatus(
                 connected = false,
@@ -408,10 +425,15 @@ class BitPerfectUsbController @Inject constructor(
     }
 
     private fun pickBestSampleRate(supported: IntArray?, requestedHz: Int): Int {
-        if (supported == null || supported.isEmpty()) return requestedHz
-        if (requestedHz in supported) return requestedHz
-        supported.filter { it > 0 && it % requestedHz == 0 }.minOrNull()?.let { return it }
-        return supported.filter { it > 0 }.minByOrNull { abs(it - requestedHz) } ?: requestedHz
+        val cappedRequest = requestedHz.coerceAtMost(MAX_USB_DAC_SAMPLE_RATE_HZ)
+        if (supported == null || supported.isEmpty()) return cappedRequest
+        val validUpTo96k = supported.filter { it in 8_000..MAX_USB_DAC_SAMPLE_RATE_HZ }
+        val pool = validUpTo96k.ifEmpty { supported.filter { it > 0 } }
+        if (pool.isEmpty()) return cappedRequest
+        if (cappedRequest in pool) return cappedRequest
+        // Prefer clean integer multiple up to 96 kHz (e.g. 48 kHz -> 96 kHz, 44.1 kHz -> 88.2 kHz)
+        pool.filter { it % cappedRequest == 0 }.maxOrNull()?.let { return it }
+        return pool.minByOrNull { abs(it - cappedRequest) } ?: cappedRequest
     }
 
     private fun buildEncodingPriority(streamEncoding: Int): IntArray {
@@ -444,20 +466,25 @@ class BitPerfectUsbController @Inject constructor(
         encodingPriority: IntArray
     ): AudioMixerAttributes? {
         if (Build.VERSION.SDK_INT < 34 || candidates.isEmpty()) return null
+        val cappedRequest = requestedSampleRate.coerceAtMost(MAX_USB_DAC_SAMPLE_RATE_HZ)
         val stereoCandidates = candidates.filter {
             it.format.channelMask == AudioFormat.CHANNEL_OUT_STEREO || it.format.channelCount == 2
         }.ifEmpty { candidates }
+        // Cap USB DAC negotiation at 96 kHz (44.1 / 48 / 88.2 / 96 kHz) for wide DAC stability.
+        val upTo96k = stereoCandidates.filter {
+            it.format.sampleRate in 8_000..MAX_USB_DAC_SAMPLE_RATE_HZ
+        }.ifEmpty { stereoCandidates }
 
         for (enc in encodingPriority) {
-            val byEnc = stereoCandidates.filter { it.format.encoding == enc }
+            val byEnc = upTo96k.filter { it.format.encoding == enc }
             if (byEnc.isEmpty()) continue
-            byEnc.firstOrNull { it.format.sampleRate == requestedSampleRate }?.let { return it }
-            byEnc.filter { it.format.sampleRate > 0 && it.format.sampleRate % requestedSampleRate == 0 }
-                .minByOrNull { it.format.sampleRate }
+            byEnc.firstOrNull { it.format.sampleRate == cappedRequest }?.let { return it }
+            byEnc.filter { it.format.sampleRate > 0 && it.format.sampleRate % cappedRequest == 0 }
+                .maxByOrNull { it.format.sampleRate }
                 ?.let { return it }
-            byEnc.minByOrNull { abs(it.format.sampleRate - requestedSampleRate) }?.let { return it }
+            byEnc.minByOrNull { abs(it.format.sampleRate - cappedRequest) }?.let { return it }
         }
-        return stereoCandidates.minByOrNull { abs(it.format.sampleRate - requestedSampleRate) }
+        return upTo96k.minByOrNull { abs(it.format.sampleRate - cappedRequest) }
     }
 
     private fun mapMedia3EncodingToAudioFormat(media3Encoding: Int): Int {

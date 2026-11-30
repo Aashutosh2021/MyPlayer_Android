@@ -370,7 +370,7 @@ class SpatialAudioProcessor(private val service: AudioFxService) : AudioProcesso
         }
 
         companion object {
-            private const val DelaySize = 64
+            private const val DelaySize = 128 // supports full Woodworth ITD up to 96 kHz
             private const val HeadRadius = 0.0875
             private const val SpeedOfSound = 343.0
             private const val AlphaMin = 0.1

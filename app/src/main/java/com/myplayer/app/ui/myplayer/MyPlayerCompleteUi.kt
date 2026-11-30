@@ -17690,6 +17690,16 @@ fun MyPlayerAudioFxScreen(
 
 
     var speakerAngleDeg by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.speakerAngleDeg) }
+    var orbitMode by remember { mutableStateOf(MyPlayerAudioFxDspBridge.orbitMode) }
+    var orbitSpeedHz by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.orbitSpeedHz) }
+    var orbitDepth by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.orbitDepth) }
+    var stereoImagerEnabled by remember { mutableStateOf(MyPlayerAudioFxDspBridge.stereoImagerEnabled) }
+    var lowWidth by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.lowWidth) }
+    var midWidth by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.midWidth) }
+    var highWidth by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.highWidth) }
+    var lowCrossoverHz by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.lowCrossoverHz) }
+    var highCrossoverHz by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.highCrossoverHz) }
+    var headphoneSurroundPlus by remember { mutableStateOf(MyPlayerAudioFxDspBridge.headphoneSurroundPlus) }
 
 
 
@@ -17733,7 +17743,9 @@ fun MyPlayerAudioFxScreen(
 
 
 
-        myplayerState.preservePitch, myplayerState.pitchSemitones, myplayerState.exponentialVolume
+        myplayerState.preservePitch, myplayerState.pitchSemitones, myplayerState.exponentialVolume,
+        orbitMode, orbitSpeedHz, orbitDepth, stereoImagerEnabled,
+        lowWidth, midWidth, highWidth, lowCrossoverHz, highCrossoverHz, headphoneSurroundPlus
 
 
 
@@ -17766,6 +17778,16 @@ fun MyPlayerAudioFxScreen(
 
 
         MyPlayerAudioFxDspBridge.speakerAngleDeg = speakerAngleDeg
+        MyPlayerAudioFxDspBridge.orbitMode = orbitMode
+        MyPlayerAudioFxDspBridge.orbitSpeedHz = orbitSpeedHz
+        MyPlayerAudioFxDspBridge.orbitDepth = orbitDepth
+        MyPlayerAudioFxDspBridge.stereoImagerEnabled = stereoImagerEnabled
+        MyPlayerAudioFxDspBridge.lowWidth = lowWidth
+        MyPlayerAudioFxDspBridge.midWidth = midWidth
+        MyPlayerAudioFxDspBridge.highWidth = highWidth
+        MyPlayerAudioFxDspBridge.lowCrossoverHz = lowCrossoverHz
+        MyPlayerAudioFxDspBridge.highCrossoverHz = highCrossoverHz
+        MyPlayerAudioFxDspBridge.headphoneSurroundPlus = headphoneSurroundPlus
 
 
 
@@ -17801,7 +17823,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-        myplayerState.exponentialVolume
+        myplayerState.exponentialVolume, orbitMode, stereoImagerEnabled, headphoneSurroundPlus
 
 
 
@@ -17826,6 +17848,10 @@ fun MyPlayerAudioFxScreen(
 
 
             if (myplayerState.dolbyAtmosSurround) add("SURROUND")
+            if (orbitMode == com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.MODE_8D) add("8D AUDIO")
+            if (orbitMode == com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.MODE_16D) add("16D SPLIT")
+            if (stereoImagerEnabled) add("IMAGER")
+            if (headphoneSurroundPlus) add("SURROUND+")
 
 
 
@@ -18582,16 +18608,6 @@ fun MyPlayerAudioFxScreen(
 
 
                     )
-
-                    if (myplayerState.reverbEnabled && MyPlayerAudioFxDspBridge.isBitPerfectBypassed) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "Bit-Perfect USB DAC mode is active — audio effects are bypassed while connected to your USB DAC.",
-                            color = Color(0xFFFFB74D),
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp
-                        )
-                    }
 
 
 
@@ -20438,6 +20454,153 @@ fun MyPlayerAudioFxScreen(
 
 
 
+
+
+        // ── CARD 5B: 8D / 16D MULTI-BAND SPATIAL & 3-BAND STEREO IMAGER ──
+        item {
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = MyPlayerSurface,
+                border = BorderStroke(1.dp, MyPlayerCardBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "8D / 16D Spatial & Band Split",
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = when (orbitMode) {
+                                    com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.MODE_8D ->
+                                        "Full-mix 360° binaural orbit around your head (use headphones)"
+                                    com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.MODE_16D ->
+                                        "Bass anchored deep, Vocals orbiting clockwise, Highs counter-orbiting"
+                                    else ->
+                                        "Split Bass, Mid Vocals & Treble into independent 3D zones"
+                                },
+                                fontSize = 12.sp,
+                                color = MyPlayerTextSecondary
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+
+                    // Mode Selector Pills: Off | 8D Audio | 16D Split
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.entries.forEach { mode ->
+                            val selected = orbitMode == mode
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = if (selected) MyPlayerTextPrimary else MyPlayerSurfaceHigh,
+                                modifier = Modifier.clickable { orbitMode = mode }
+                            ) {
+                                Text(
+                                    text = mode.label,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (selected) Color.Black else Color.White,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(visible = orbitMode != com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.OFF) {
+                        Column {
+                            Spacer(Modifier.height(14.dp))
+                            MyPlayerLabeledSlider(
+                                label = "Rotation Speed",
+                                valueText = "${"%.2f".format(orbitSpeedHz)} Hz",
+                                value = orbitSpeedHz,
+                                valueRange = 0.04f..0.40f,
+                                onValueChange = { orbitSpeedHz = it }
+                            )
+                            MyPlayerLabeledSlider(
+                                label = "3D Orbit Depth",
+                                valueText = "${(orbitDepth * 100).roundToInt()}%",
+                                value = orbitDepth,
+                                valueRange = 0f..1f,
+                                onValueChange = { orbitDepth = it }
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+                    HorizontalDivider(color = MyPlayerCardBorder)
+                    Spacer(Modifier.height(14.dp))
+
+                    // 3-Band Stereo Imager Toggle (Low / Mid / High Width + Crossovers)
+                    MyPlayerSwitchRow(
+                        title = "Stereo Imager (3-Band Split)",
+                        subtitle = "Split Low (Bass), Mid (Voice) & High (Treble) stereo width independently",
+                        checked = stereoImagerEnabled,
+                        onCheckedChange = { stereoImagerEnabled = it }
+                    )
+
+                    AnimatedVisibility(visible = stereoImagerEnabled) {
+                        Column {
+                            Spacer(Modifier.height(12.dp))
+                            MyPlayerLabeledSlider(
+                                label = "Low Width (Bass)",
+                                valueText = "${(lowWidth * 100).roundToInt()}%",
+                                value = lowWidth,
+                                valueRange = 0f..2f,
+                                onValueChange = { lowWidth = it }
+                            )
+                            MyPlayerLabeledSlider(
+                                label = "Mid Width (Vocals)",
+                                valueText = "${(midWidth * 100).roundToInt()}%",
+                                value = midWidth,
+                                valueRange = 0f..2f,
+                                onValueChange = { midWidth = it }
+                            )
+                            MyPlayerLabeledSlider(
+                                label = "High Width (Treble)",
+                                valueText = "${(highWidth * 100).roundToInt()}%",
+                                value = highWidth,
+                                valueRange = 0f..2f,
+                                onValueChange = { highWidth = it }
+                            )
+                            MyPlayerLabeledSlider(
+                                label = "Low Crossover",
+                                valueText = "${lowCrossoverHz.roundToInt()} Hz",
+                                value = lowCrossoverHz,
+                                valueRange = 60f..500f,
+                                onValueChange = { lowCrossoverHz = it }
+                            )
+                            MyPlayerLabeledSlider(
+                                label = "High Crossover",
+                                valueText = "${highCrossoverHz.roundToInt()} Hz",
+                                value = highCrossoverHz,
+                                valueRange = 1500f..10000f,
+                                onValueChange = { highCrossoverHz = it }
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+                    HorizontalDivider(color = MyPlayerCardBorder)
+                    Spacer(Modifier.height(12.dp))
+
+                    // Headphone Surround+ Toggle
+                    MyPlayerSwitchRow(
+                        title = "Headphone Surround+",
+                        subtitle = "Adds binaural early-reflection widening for an expansive out-of-head soundstage",
+                        checked = headphoneSurroundPlus,
+                        onCheckedChange = { headphoneSurroundPlus = it }
+                    )
+                }
+            }
+        }
 
         // ── CARD 6: PLAYBACK SPEED (NORMAL | SLOWED | SLOWED + REVERB | NIGHTCORE - 00:46 - 00:56) ──
 

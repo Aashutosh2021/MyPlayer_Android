@@ -65,6 +65,10 @@ fun AudioAndPlaybackScreen(
     var showLoudnessDialog by remember { mutableStateOf(false) }
     var showClarityPresetDialog by remember { mutableStateOf(false) }
     var showSpatialDialog by remember { mutableStateOf(false) }
+    var showAndroid14DacDialog by remember { mutableStateOf(false) }
+    val supportsDirectUsbDac = remember {
+        com.myplayer.app.playback.BitPerfectUsbController.isAndroid14OrHigher()
+    }
     var isBatteryUnrestricted by remember { mutableStateOf(featureManagers.isBatteryUnrestricted()) }
 
     androidx.activity.compose.BackHandler(enabled = currentSubScreen != SubScreen.MAIN) {
@@ -210,14 +214,24 @@ fun AudioAndPlaybackScreen(
                 )
             }
 
-            // 3. Bit-Perfect Mode
+            // 3. Bit-Perfect Mode (Android 14+ required for Direct High-Quality USB DAC)
             item {
                 SettingsRowToggle(
                     icon = Icons.Default.Tune,
                     title = "Bit-Perfect Mode (Direct DAC)",
-                    subtitle = "Bypass DSP for bit-exact hardware output",
-                    checked = state.bitPerfectMode,
-                    onCheckedChange = { scope.launch { store.setBitPerfect(it) } }
+                    subtitle = if (!supportsDirectUsbDac) {
+                        "Android 14+ required for direct high-quality USB DAC output"
+                    } else {
+                        "Bypass DSP & OS mixer for bit-exact USB DAC output (up to 96 kHz)"
+                    },
+                    checked = supportsDirectUsbDac && state.bitPerfectMode,
+                    onCheckedChange = { enabled ->
+                        if (enabled && !supportsDirectUsbDac) {
+                            showAndroid14DacDialog = true
+                        } else {
+                            scope.launch { store.setBitPerfect(enabled) }
+                        }
+                    }
                 )
             }
 
@@ -266,15 +280,24 @@ fun AudioAndPlaybackScreen(
                 )
             }
 
-            // 8. USB Exclusive Output
+            // 8. USB Exclusive Output (Android 14+ required)
             item {
                 SettingsRowToggle(
                     icon = Icons.Default.Usb,
                     title = "USB Exclusive Output",
-                    subtitle = if (state.usbExclusiveOutput) "On • Direct Bit-Perfect USB active"
-                    else "Off • Needs a USB DAC and Bit-Perfect mode",
-                    checked = state.usbExclusiveOutput,
-                    onCheckedChange = { scope.launch { store.setUsbExclusive(it) } }
+                    subtitle = when {
+                        !supportsDirectUsbDac -> "Requires Android 14+ for direct high-quality USB DAC"
+                        state.usbExclusiveOutput -> "On • Direct Bit-Perfect USB active (up to 96 kHz, OS Mixer Bypassed)"
+                        else -> "Off • Needs a USB DAC and Android 14+"
+                    },
+                    checked = supportsDirectUsbDac && state.usbExclusiveOutput,
+                    onCheckedChange = { enabled ->
+                        if (enabled && !supportsDirectUsbDac) {
+                            showAndroid14DacDialog = true
+                        } else {
+                            scope.launch { store.setUsbExclusive(enabled) }
+                        }
+                    }
                 )
             }
 
@@ -404,6 +427,47 @@ fun AudioAndPlaybackScreen(
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
                     ) {
                         Text("Done", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+
+    // ANDROID 14+ REQUIRED DIALOG FOR DIRECT USB DAC
+    if (showAndroid14DacDialog) {
+        Dialog(onDismissRequest = { showAndroid14DacDialog = false }) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 6.dp
+            ) {
+                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Usb,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            "Android 14+ Required",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+                    Text(
+                        "Direct high-quality USB DAC output (Bit-Perfect / OS Mixer Bypass) requires Android 14 or higher. " +
+                            "Your device is currently running Android ${android.os.Build.VERSION.RELEASE}.\n\n" +
+                            "Standard USB DAC audio playback will still work through the Android audio system.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    TextButton(
+                        onClick = { showAndroid14DacDialog = false },
+                        modifier = Modifier.align(Alignment.End),
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
+                    ) {
+                        Text("Got it", fontWeight = FontWeight.Bold)
                     }
                 }
             }

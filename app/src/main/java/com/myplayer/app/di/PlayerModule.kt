@@ -355,6 +355,7 @@ class MyPlayerDeckFactory @Inject constructor(
         val effectiveLastWaveDsp = if (isPrimary) lastWaveDspProcessor else lastWaveDspProcessor.createDeckProcessor()
 
         val myplayerFx = arrayOf<androidx.media3.common.audio.AudioProcessor>(
+            com.myplayer.app.myplayerfx.audio.Multiband8d16dAudioProcessor(audioFx),
             com.myplayer.app.myplayerfx.audio.SpatialAudioProcessor(audioFx),
             com.myplayer.app.myplayerfx.audio.ReverbAudioProcessor(audioFx),
             com.myplayer.app.myplayerfx.audio.LoudnessAudioProcessor(audioFx),

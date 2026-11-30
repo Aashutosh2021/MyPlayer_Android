@@ -8,6 +8,8 @@ import com.myplayer.app.myplayerfx.audio.ReplayGainParams
 import com.myplayer.app.myplayerfx.audio.ReverbParams
 import com.myplayer.app.myplayerfx.audio.VolumeCurve
 import com.myplayer.app.myplayerfx.audio.SpatialMode
+import com.myplayer.app.myplayerfx.audio.SpatialImager8dParams
+import com.myplayer.app.myplayerfx.audio.SpatialOrbitMode
 import com.myplayer.app.myplayerfx.audio.SpatialParams
 import com.myplayer.app.playback.dsp.MasterAudioDspProcessor
 import com.myplayer.app.playback.dsp.MyPlayerCrossmixStyle
@@ -55,6 +57,18 @@ object MyPlayerAudioFxDspBridge {
     @Volatile var monoEnabled: Boolean = false
     @Volatile var dolbySurroundEnabled: Boolean = false
 
+    // ---- 3b. 8D / 16D Multi-Band Spatial Orbit + 3-Band Stereo Imager + Headphone Surround+ ----
+    @Volatile var orbitMode: SpatialOrbitMode = SpatialOrbitMode.OFF
+    @Volatile var orbitSpeedHz: Float = 0.12f
+    @Volatile var orbitDepth: Float = 0.85f
+    @Volatile var stereoImagerEnabled: Boolean = false
+    @Volatile var lowWidth: Float = 0.0f
+    @Volatile var midWidth: Float = 1.0f
+    @Volatile var highWidth: Float = 1.0f
+    @Volatile var lowCrossoverHz: Float = 160f
+    @Volatile var highCrossoverHz: Float = 3565f
+    @Volatile var headphoneSurroundPlus: Boolean = false
+
     /** MyPlayer volume curve (power 2), applied by MyPlayerVolumeSink. */
     @Volatile var exponentialVolumeEnabled: Boolean = false
 
@@ -94,9 +108,6 @@ object MyPlayerAudioFxDspBridge {
 
     private var audioFx: AudioFxService? = null
     private var masterDsp: MasterAudioDspProcessor? = null
-
-    val isBitPerfectBypassed: Boolean
-        get() = audioFx?.bitPerfectBypass == true
 
     /** Called once when the player is built; whatever the UI already set is pushed right away. */
     fun attach(fx: AudioFxService, dsp: MasterAudioDspProcessor? = null) {
@@ -197,6 +208,16 @@ object MyPlayerAudioFxDspBridge {
             .putString("fx_loud_preset", loudnessPresetName)
             .putFloat("fx_speaker_angle", speakerAngleDeg)
             .putString("fx_myplayer_crossmix_style", crossmixStyle.name)
+            .putString("fx_orbit_mode", orbitMode.name)
+            .putFloat("fx_orbit_speed", orbitSpeedHz)
+            .putFloat("fx_orbit_depth", orbitDepth)
+            .putBoolean("fx_imager_on", stereoImagerEnabled)
+            .putFloat("fx_imager_low_w", lowWidth)
+            .putFloat("fx_imager_mid_w", midWidth)
+            .putFloat("fx_imager_high_w", highWidth)
+            .putFloat("fx_imager_low_xover", lowCrossoverHz)
+            .putFloat("fx_imager_high_xover", highCrossoverHz)
+            .putBoolean("fx_hp_surround_plus", headphoneSurroundPlus)
             .apply()
     }
 
@@ -218,6 +239,18 @@ object MyPlayerAudioFxDspBridge {
         if (!savedStyle.isNullOrBlank()) {
             runCatching { MyPlayerCrossmixStyle.valueOf(savedStyle) }.getOrNull()?.let { crossmixStyle = it }
         }
+        p.getString("fx_orbit_mode", null)?.let { modeName ->
+            runCatching { SpatialOrbitMode.valueOf(modeName) }.getOrNull()?.let { orbitMode = it }
+        }
+        orbitSpeedHz = p.getFloat("fx_orbit_speed", orbitSpeedHz).coerceIn(0.04f, 0.40f)
+        orbitDepth = p.getFloat("fx_orbit_depth", orbitDepth).coerceIn(0f, 1f)
+        stereoImagerEnabled = p.getBoolean("fx_imager_on", stereoImagerEnabled)
+        lowWidth = p.getFloat("fx_imager_low_w", lowWidth).coerceIn(0f, 2f)
+        midWidth = p.getFloat("fx_imager_mid_w", midWidth).coerceIn(0f, 2f)
+        highWidth = p.getFloat("fx_imager_high_w", highWidth).coerceIn(0f, 2f)
+        lowCrossoverHz = p.getFloat("fx_imager_low_xover", lowCrossoverHz).coerceIn(60f, 500f)
+        highCrossoverHz = p.getFloat("fx_imager_high_xover", highCrossoverHz).coerceIn(1500f, 10_000f)
+        headphoneSurroundPlus = p.getBoolean("fx_hp_surround_plus", headphoneSurroundPlus)
         pushFx()
         pushEqToMasterDsp()
     }
@@ -238,6 +271,18 @@ object MyPlayerAudioFxDspBridge {
             amount = spatialAmount,
             surround = dolbySurroundEnabled,
             mono = monoEnabled,
+        )
+        fx.imager8d = SpatialImager8dParams(
+            orbitMode = orbitMode,
+            orbitSpeedHz = orbitSpeedHz,
+            orbitDepth = orbitDepth,
+            imagerEnabled = stereoImagerEnabled,
+            lowWidth = lowWidth,
+            midWidth = midWidth,
+            highWidth = highWidth,
+            lowCrossoverHz = lowCrossoverHz,
+            highCrossoverHz = highCrossoverHz,
+            headphoneSurroundPlus = headphoneSurroundPlus,
         )
         fx.normalize = evenOutSongs
         fx.replayGain = ReplayGainParams(ReplayGainMode.Track, replayGainPreampDb)
