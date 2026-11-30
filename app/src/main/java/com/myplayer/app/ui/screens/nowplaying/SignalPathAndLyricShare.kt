@@ -89,7 +89,13 @@ fun SignalPathInspectorDialog(
                 SignalNodeRow(
                     step = "4. Hardware Output",
                     title = if (usbStatus.connected) (usbStatus.deviceName ?: "USB-C External DAC") else "System AudioTrack Sink",
-                    subtitle = if (usbStatus.bitPerfectActive) "MIXER_BEHAVIOR_BIT_PERFECT (${usbStatus.activeSampleRateHz} Hz)" else "Standard Low-Latency AudioTrack"
+                    subtitle = when {
+                        usbStatus.bitPerfectActive ->
+                            "Direct USB Bit-Perfect • ${usbStatus.activeBitDepth}-bit / ${usbStatus.activeSampleRateHz} Hz (OS Mixer Bypassed)"
+                        usbStatus.connected ->
+                            "Direct USB DAC Route • ${usbStatus.activeSampleRateHz.takeIf { it > 0 } ?: 48000} Hz (OS Mixer Bypass requires Android 14+ DAC)"
+                        else -> "Standard Low-Latency AudioTrack"
+                    }
                 )
             }
         },

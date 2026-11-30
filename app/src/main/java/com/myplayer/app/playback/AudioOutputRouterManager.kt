@@ -336,7 +336,9 @@ class AudioOutputRouterManager @Inject constructor(
                 runCatching {
                     player.setAudioAttributes(attributes, /* handleAudioFocus = */ true)
                     player.setHandleAudioBecomingNoisy(true)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                        !BitPerfectUsbController.isDirectUsbRoutingActive
+                    ) {
                         player.setPreferredAudioDevice(null)
                     }
                     lastAppliedPlayer = player
@@ -365,7 +367,9 @@ class AudioOutputRouterManager @Inject constructor(
             mainHandler.post {
                 runCatching {
                     auxPlayer.setHandleAudioBecomingNoisy(true)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                        !BitPerfectUsbController.isDirectUsbRoutingActive
+                    ) {
                         auxPlayer.setPreferredAudioDevice(null)
                     }
                 }

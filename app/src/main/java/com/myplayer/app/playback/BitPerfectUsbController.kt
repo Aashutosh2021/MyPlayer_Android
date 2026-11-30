@@ -29,7 +29,8 @@ data class UsbDacStatus(
     val connected: Boolean = false,
     val deviceName: String? = null,
     val activeSampleRateHz: Int = 0,
-    val bitPerfectActive: Boolean = false
+    val bitPerfectActive: Boolean = false,
+    val activeBitDepth: Int = 16
 )
 
 /**
@@ -54,6 +55,11 @@ class BitPerfectUsbController @Inject constructor(
     companion object {
         private const val TAG = "BitPerfectUsb"
         private const val DEFAULT_STREAM_SAMPLE_RATE_HZ = 48000
+
+        /** True whenever a USB DAC is actively pinned via direct USB routing so AudioOutputRouterManager never clears it. */
+        @Volatile
+        var isDirectUsbRoutingActive: Boolean = false
+            private set
     }
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -79,6 +85,11 @@ class BitPerfectUsbController @Inject constructor(
     @Volatile
     private var lastAppliedMixerKey: String? = null
 
+    /** Media3 PCM encoding negotiated with the USB DAC for MIXER_BEHAVIOR_BIT_PERFECT (read by UsbBitPerfectFormatProcessor). */
+    @Volatile
+    var activeMedia3PcmEncoding: Int = C.ENCODING_INVALID
+        private set
+
     private val managedPlayers = Collections.newSetFromMap(
         Collections.synchronizedMap(WeakHashMap<ExoPlayer, Boolean>())
     )
@@ -102,7 +113,7 @@ class BitPerfectUsbController @Inject constructor(
         runCatching {
             audioManager.registerAudioDeviceCallback(deviceCallback, mainHandler)
         }
-        refreshUsbState()
+        handleDeviceTopologyChanged()
     }
 
     fun registerPlayer(player: ExoPlayer?) {
@@ -126,12 +137,18 @@ class BitPerfectUsbController @Inject constructor(
         if (streamSampleRateHz > 0) {
             lastStreamSampleRateHz = streamSampleRateHz
         }
-        if (!enabled) {
+        // Always engage direct USB DAC mixer bypass whenever a USB DAC is plugged in
+        // (even if the user hasn't manually toggled Settings yet).
+        val dac = findConnectedUsbDac()
+        if (dac != null) {
+            val rebindNeeded = applyBitPerfectForRate(lastStreamSampleRateHz, lastPcmEncoding)
+            applyPreferredUsbRouteToAllPlayers(rebindAudioTrack = rebindNeeded)
+        } else if (!enabled) {
             clearBitPerfectMixer()
+            applyPreferredUsbRouteToAllPlayers(rebindAudioTrack = false)
         } else {
-            applyBitPerfectForRate(lastStreamSampleRateHz, lastPcmEncoding)
+            applyPreferredUsbRouteToAllPlayers(rebindAudioTrack = false)
         }
-        applyPreferredUsbRouteToAllPlayers()
     }
 
     /**
@@ -145,8 +162,12 @@ class BitPerfectUsbController @Inject constructor(
         lastStreamSampleRateHz = validRate
         lastPcmEncoding = androidEncoding
 
-        if (isEnabled && (changed || !_status.value.bitPerfectActive)) {
-            applyBitPerfectForRate(validRate, androidEncoding)
+        val dac = findConnectedUsbDac()
+        if (dac != null && (changed || !_status.value.bitPerfectActive)) {
+            val switched = applyBitPerfectForRate(validRate, androidEncoding)
+            if (switched) {
+                applyPreferredUsbRouteToAllPlayers(rebindAudioTrack = true)
+            }
         }
     }
 
@@ -159,28 +180,34 @@ class BitPerfectUsbController @Inject constructor(
         lastPcmEncoding = pcmEncoding
 
         val dac = findConnectedUsbDac()
-        if (dac == null || !isEnabled) {
+        if (dac == null) {
             lastAppliedMixerKey = null
+            activeMedia3PcmEncoding = C.ENCODING_INVALID
+            isDirectUsbRoutingActive = false
             _status.value = UsbDacStatus(
-                connected = dac != null,
-                deviceName = dac?.productName?.toString(),
+                connected = false,
+                deviceName = null,
                 activeSampleRateHz = 0,
-                bitPerfectActive = false
+                bitPerfectActive = false,
+                activeBitDepth = 16
             )
             return false
         }
+        isDirectUsbRoutingActive = true
 
         val targetRate = pickBestSampleRate(dac.sampleRates, effectiveRate)
 
         if (Build.VERSION.SDK_INT < 34) {
-            // Android 9–13 does not have MIXER_BEHAVIOR_BIT_PERFECT API; still report connected DAC
-            // and let DSP bypass + preferred USB routing deliver clean direct output.
+            // Android 9–13 does not expose MIXER_BEHAVIOR_BIT_PERFECT in AudioManager;
+            // still pin ExoPlayer directly to the USB DAC via setPreferredAudioDevice(dac).
             lastAppliedMixerKey = null
+            activeMedia3PcmEncoding = C.ENCODING_INVALID
             _status.value = UsbDacStatus(
                 connected = true,
                 deviceName = dac.productName?.toString(),
                 activeSampleRateHz = targetRate,
-                bitPerfectActive = false
+                bitPerfectActive = false,
+                activeBitDepth = 16
             )
             return false
         }
@@ -216,15 +243,24 @@ class BitPerfectUsbController @Inject constructor(
                     audioManager.setPreferredMixerAttributes(mediaAttributes, dac, bestMatch)
                 }.getOrDefault(false)
                 if (applied) {
-                    lastAppliedMixerKey = mixerKey
-                    Log.d(TAG, "Bit-perfect USB active (queried) on ${dac.productName} @ ${matchedRate}Hz enc=$matchedEnc")
-                    _status.value = UsbDacStatus(
-                        connected = true,
-                        deviceName = dac.productName?.toString(),
-                        activeSampleRateHz = matchedRate,
-                        bitPerfectActive = true
-                    )
-                    return true
+                    val verified = runCatching {
+                        audioManager.getPreferredMixerAttributes(mediaAttributes, dac)
+                            ?.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT
+                    }.getOrDefault(true)
+                    if (verified) {
+                        lastAppliedMixerKey = mixerKey
+                        activeMedia3PcmEncoding = mapAudioFormatToMedia3Encoding(matchedEnc)
+                        val bits = encodingToBitDepth(matchedEnc)
+                        Log.d(TAG, "Bit-perfect USB active (queried) on ${dac.productName} @ ${matchedRate}Hz ${bits}-bit enc=$matchedEnc")
+                        _status.value = UsbDacStatus(
+                            connected = true,
+                            deviceName = dac.productName?.toString(),
+                            activeSampleRateHz = matchedRate,
+                            bitPerfectActive = true,
+                            activeBitDepth = bits
+                        )
+                        return true
+                    }
                 }
             }
         }
@@ -257,12 +293,15 @@ class BitPerfectUsbController @Inject constructor(
 
             if (applied) {
                 lastAppliedMixerKey = mixerKey
-                Log.d(TAG, "Bit-perfect USB active (fallback) on ${dac.productName} @ ${targetRate}Hz enc=$encoding")
+                activeMedia3PcmEncoding = mapAudioFormatToMedia3Encoding(encoding)
+                val bits = encodingToBitDepth(encoding)
+                Log.d(TAG, "Bit-perfect USB active (fallback) on ${dac.productName} @ ${targetRate}Hz ${bits}-bit enc=$encoding")
                 _status.value = UsbDacStatus(
                     connected = true,
                     deviceName = dac.productName?.toString(),
                     activeSampleRateHz = targetRate,
-                    bitPerfectActive = true
+                    bitPerfectActive = true,
+                    activeBitDepth = bits
                 )
                 return true
             }
@@ -271,12 +310,14 @@ class BitPerfectUsbController @Inject constructor(
         // Bit-perfect mixer rejected by DAC/OEM HAL — clear any stale preferred attributes so
         // standard USB DAC audio output continues working without silence!
         lastAppliedMixerKey = null
+        activeMedia3PcmEncoding = C.ENCODING_INVALID
         runCatching { audioManager.clearPreferredMixerAttributes(mediaAttributes, dac) }
         _status.value = UsbDacStatus(
             connected = true,
             deviceName = dac.productName?.toString(),
             activeSampleRateHz = targetRate,
-            bitPerfectActive = false
+            bitPerfectActive = false,
+            activeBitDepth = 16
         )
         return false
     }
@@ -285,37 +326,49 @@ class BitPerfectUsbController @Inject constructor(
         val dac = findConnectedUsbDac()
         if (dac == null) {
             lastAppliedMixerKey = null
+            activeMedia3PcmEncoding = C.ENCODING_INVALID
+            isDirectUsbRoutingActive = false
             _status.value = UsbDacStatus(
                 connected = false,
                 deviceName = null,
                 activeSampleRateHz = 0,
-                bitPerfectActive = false
+                bitPerfectActive = false,
+                activeBitDepth = 16
             )
-            applyPreferredUsbRouteToAllPlayers()
+            applyPreferredUsbRouteToAllPlayers(rebindAudioTrack = false)
             return
         }
 
-        if (isEnabled) {
-            applyBitPerfectForRate(lastStreamSampleRateHz, lastPcmEncoding)
-        } else {
-            refreshUsbState()
-        }
-        applyPreferredUsbRouteToAllPlayers()
+        // Automatically negotiate direct USB DAC mixer bypass on hot-plug so audio
+        // routes directly from the app to the USB DAC without going through the Android OS mixer.
+        val bitPerfectChanged = applyBitPerfectForRate(lastStreamSampleRateHz, lastPcmEncoding)
+        applyPreferredUsbRouteToAllPlayers(rebindAudioTrack = bitPerfectChanged)
     }
 
-    private fun applyPreferredUsbRouteToAllPlayers() {
+    private fun applyPreferredUsbRouteToAllPlayers(rebindAudioTrack: Boolean = false) {
         val snapshot = synchronized(managedPlayers) { managedPlayers.toList() }
         for (player in snapshot) {
-            applyPreferredUsbRouteToPlayer(player)
+            applyPreferredUsbRouteToPlayer(player, rebindAudioTrack)
         }
     }
 
-    private fun applyPreferredUsbRouteToPlayer(player: ExoPlayer) {
+    private fun applyPreferredUsbRouteToPlayer(player: ExoPlayer, rebindAudioTrack: Boolean = false) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
-        val targetDac = if (isUsbExclusiveEnabled) findConnectedUsbDac() else null
+        val targetDac = findConnectedUsbDac()
+        isDirectUsbRoutingActive = (targetDac != null)
         mainHandler.post {
             runCatching {
                 player.setPreferredAudioDevice(targetDac)
+                // On Android 14+, an already-open AudioTrack stays bound to the OS mixer until
+                // flushed/recreated. A zero-offset re-seek cleanly recreates the AudioTrack with
+                // the newly negotiated MIXER_BEHAVIOR_BIT_PERFECT format & UsbBitPerfectFormatProcessor!
+                if (rebindAudioTrack && targetDac != null &&
+                    player.playbackState == androidx.media3.common.Player.STATE_READY &&
+                    player.currentMediaItem != null
+                ) {
+                    val pos = player.currentPosition.coerceAtLeast(0L)
+                    player.seekTo(pos)
+                }
             }.onFailure { e ->
                 Log.w(TAG, "Failed to setPreferredAudioDevice(usb=$targetDac): ${e.message}")
             }
@@ -412,6 +465,22 @@ class BitPerfectUsbController @Inject constructor(
             C.ENCODING_PCM_24BIT, C.ENCODING_PCM_24BIT_BIG_ENDIAN -> AudioFormat.ENCODING_PCM_24BIT_PACKED
             C.ENCODING_PCM_32BIT, C.ENCODING_PCM_32BIT_BIG_ENDIAN -> AudioFormat.ENCODING_PCM_32BIT
             else -> AudioFormat.ENCODING_PCM_16BIT
+        }
+    }
+
+    private fun mapAudioFormatToMedia3Encoding(androidEncoding: Int): Int {
+        return when (androidEncoding) {
+            AudioFormat.ENCODING_PCM_24BIT_PACKED -> C.ENCODING_PCM_24BIT
+            AudioFormat.ENCODING_PCM_32BIT -> C.ENCODING_PCM_32BIT
+            else -> C.ENCODING_PCM_16BIT
+        }
+    }
+
+    private fun encodingToBitDepth(androidEncoding: Int): Int {
+        return when (androidEncoding) {
+            AudioFormat.ENCODING_PCM_24BIT_PACKED -> 24
+            AudioFormat.ENCODING_PCM_32BIT -> 32
+            else -> 16
         }
     }
 }

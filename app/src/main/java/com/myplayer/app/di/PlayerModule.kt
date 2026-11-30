@@ -22,7 +22,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.RendererCapabilities
 import androidx.media3.exoplayer.analytics.AnalyticsListener
-import androidx.media3.exoplayer.audio.AudioCapabilities
 import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
@@ -450,16 +449,19 @@ class MyPlayerDeckFactory @Inject constructor(
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): AudioSink {
+                // Omit static AudioCapabilities snapshot so DefaultAudioSink dynamically tracks
+                // hot-plugged USB DACs (24-bit/32-bit, 96/192 kHz), and append UsbBitPerfectFormatProcessor
+                // so AudioTrack encoding matches Android 14+ MIXER_BEHAVIOR_BIT_PERFECT exactly.
                 val sink = DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(false)
                     .setEnableAudioTrackPlaybackParams(false)
-                    .setAudioCapabilities(AudioCapabilities.getCapabilities(context))
                     .setAudioProcessors(
                         arrayOf(
                             effectiveMasterDsp,
                             effectiveLastWaveDsp,
                             *myplayerFx,
-                            crossmixProcessor
+                            crossmixProcessor,
+                            com.myplayer.app.playback.dsp.UsbBitPerfectFormatProcessor(bitPerfectUsbController)
                         )
                     )
                     .build()
