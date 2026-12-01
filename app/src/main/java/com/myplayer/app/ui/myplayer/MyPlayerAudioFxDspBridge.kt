@@ -93,6 +93,15 @@ object MyPlayerAudioFxDspBridge {
     @Volatile var orbitMode: SpatialOrbitMode = SpatialOrbitMode.OFF
     @Volatile var orbitSpeedHz: Float = 0.12f
     @Volatile var orbitDepth: Float = 0.85f
+    @Volatile var lowOrbitDepth: Float = 0.22f
+    @Volatile var lowOrbitSpeedHz: Float = 0.06f
+    @Volatile var lowOrbitAngleDeg: Float = 0f
+    @Volatile var midOrbitDepth: Float = 0.85f
+    @Volatile var midOrbitSpeedHz: Float = 0.12f
+    @Volatile var midOrbitAngleDeg: Float = 0f
+    @Volatile var highOrbitDepth: Float = 0.85f
+    @Volatile var highOrbitSpeedHz: Float = -0.16f
+    @Volatile var highOrbitAngleDeg: Float = 120f
     @Volatile var stereoImagerEnabled: Boolean = false
     @Volatile var lowWidth: Float = 0.0f
     @Volatile var midWidth: Float = 1.0f
@@ -511,6 +520,15 @@ object MyPlayerAudioFxDspBridge {
             putString("fx_orbit_mode", orbitMode.name)
             putFloat("fx_orbit_speed", orbitSpeedHz)
             putFloat("fx_orbit_depth", orbitDepth)
+            putFloat("fx_16d_low_depth", lowOrbitDepth)
+            putFloat("fx_16d_low_speed", lowOrbitSpeedHz)
+            putFloat("fx_16d_low_angle", lowOrbitAngleDeg)
+            putFloat("fx_16d_mid_depth", midOrbitDepth)
+            putFloat("fx_16d_mid_speed", midOrbitSpeedHz)
+            putFloat("fx_16d_mid_angle", midOrbitAngleDeg)
+            putFloat("fx_16d_high_depth", highOrbitDepth)
+            putFloat("fx_16d_high_speed", highOrbitSpeedHz)
+            putFloat("fx_16d_high_angle", highOrbitAngleDeg)
             putBoolean("fx_imager_on", stereoImagerEnabled)
             putFloat("fx_imager_low_w", lowWidth)
             putFloat("fx_imager_mid_w", midWidth)
@@ -557,6 +575,15 @@ object MyPlayerAudioFxDspBridge {
         }
         orbitSpeedHz = p.getFloat("fx_orbit_speed", orbitSpeedHz).coerceIn(0.04f, 0.40f)
         orbitDepth = p.getFloat("fx_orbit_depth", orbitDepth).coerceIn(0f, 1f)
+        lowOrbitDepth = p.getFloat("fx_16d_low_depth", lowOrbitDepth).coerceIn(0f, 1f)
+        lowOrbitSpeedHz = p.getFloat("fx_16d_low_speed", lowOrbitSpeedHz).coerceIn(-0.40f, 0.40f)
+        lowOrbitAngleDeg = p.getFloat("fx_16d_low_angle", lowOrbitAngleDeg).coerceIn(-180f, 180f)
+        midOrbitDepth = p.getFloat("fx_16d_mid_depth", midOrbitDepth).coerceIn(0f, 1f)
+        midOrbitSpeedHz = p.getFloat("fx_16d_mid_speed", midOrbitSpeedHz).coerceIn(-0.40f, 0.40f)
+        midOrbitAngleDeg = p.getFloat("fx_16d_mid_angle", midOrbitAngleDeg).coerceIn(-180f, 180f)
+        highOrbitDepth = p.getFloat("fx_16d_high_depth", highOrbitDepth).coerceIn(0f, 1f)
+        highOrbitSpeedHz = p.getFloat("fx_16d_high_speed", highOrbitSpeedHz).coerceIn(-0.40f, 0.40f)
+        highOrbitAngleDeg = p.getFloat("fx_16d_high_angle", highOrbitAngleDeg).coerceIn(-180f, 180f)
         stereoImagerEnabled = p.getBoolean("fx_imager_on", stereoImagerEnabled)
         lowWidth = p.getFloat("fx_imager_low_w", lowWidth).coerceIn(0f, 2f)
         midWidth = p.getFloat("fx_imager_mid_w", midWidth).coerceIn(0f, 2f)
@@ -628,6 +655,15 @@ object MyPlayerAudioFxDspBridge {
             orbitMode = orbitMode,
             orbitSpeedHz = orbitSpeedHz,
             orbitDepth = orbitDepth,
+            lowOrbitDepth = lowOrbitDepth,
+            lowOrbitSpeedHz = lowOrbitSpeedHz,
+            lowOrbitAngleDeg = lowOrbitAngleDeg,
+            midOrbitDepth = midOrbitDepth,
+            midOrbitSpeedHz = midOrbitSpeedHz,
+            midOrbitAngleDeg = midOrbitAngleDeg,
+            highOrbitDepth = highOrbitDepth,
+            highOrbitSpeedHz = highOrbitSpeedHz,
+            highOrbitAngleDeg = highOrbitAngleDeg,
             imagerEnabled = stereoImagerEnabled,
             lowWidth = lowWidth,
             midWidth = midWidth,

@@ -81,8 +81,8 @@ class OnlineSearchViewModel @Inject constructor(
     @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
     val searchResults: Flow<PagingData<OnlineSong>> = _query
         .debounce(500)
-        .filter { it.length >= 2 }
-        .flatMapLatest { q -> searchRepository.search(q) }
+        .filter { it.trim().length >= 2 }
+        .flatMapLatest { q -> searchRepository.search(q.trim()) }
         .cachedIn(viewModelScope)
 
     val recentSearches = searchRepository.getRecentSearches()
@@ -95,18 +95,37 @@ class OnlineSearchViewModel @Inject constructor(
                 _downloadedIds.value = downloads.map { it.id }.toSet()
             }
         }
+        // Save settled search queries automatically even if the user doesn't press the keyboard Search key
+        @OptIn(FlowPreview::class)
+        viewModelScope.launch(Dispatchers.IO) {
+            _query
+                .map { it.trim() }
+                .debounce(1800)
+                .distinctUntilChanged()
+                .filter { it.length >= 2 }
+                .collect { settled ->
+                    runCatching { searchRepository.saveSearch(settled) }
+                }
+        }
     }
 
     fun onQueryChange(q: String) {
         _query.value = q
     }
 
-    fun onSearch(q: String) {
-        if (q.isBlank()) return
-        _query.value = q
-        viewModelScope.launch {
-            searchRepository.saveSearch(q)
+    private fun persistCurrentQueryIfNeeded(explicitQuery: String? = null) {
+        val q = (explicitQuery ?: _query.value).trim()
+        if (q.length < 2) return
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { searchRepository.saveSearch(q) }
         }
+    }
+
+    fun onSearch(q: String) {
+        val trimmed = q.trim()
+        if (trimmed.isBlank()) return
+        _query.value = trimmed
+        persistCurrentQueryIfNeeded(trimmed)
     }
 
     fun deleteRecentSearch(query: String) {
@@ -126,6 +145,7 @@ class OnlineSearchViewModel @Inject constructor(
      * queueing remaining search results so playback advances continuously.
      */
     fun playSongFromSearch(song: OnlineSong, contextSongs: List<OnlineSong> = emptyList()) {
+        persistCurrentQueryIfNeeded()
         viewModelScope.launch {
             _isLoadingStream.value = song.videoId
             try {
@@ -200,6 +220,7 @@ class OnlineSearchViewModel @Inject constructor(
      * Resolves the stream URL and then queues a download.
      */
     fun downloadSong(song: OnlineSong) {
+        persistCurrentQueryIfNeeded()
         viewModelScope.launch {
             Log.i("DOWNLOAD_DEBUG", "DOWNLOAD BUTTON CLICKED for: ${song.title} (${song.videoId})")
             if (downloadRepository.isDownloaded(song.videoId)) {

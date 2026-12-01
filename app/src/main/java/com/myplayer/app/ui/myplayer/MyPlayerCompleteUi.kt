@@ -17636,7 +17636,7 @@ enum class MyPlayerLoudnessPreset(val label: String, val boostDb: Float, val com
 @Composable
 fun MyPlayerAudioLabHubScreen(
     myplayerState: MyPlayerUiStateHolder,
-    onOpenEqualizer: () -> Unit = {},
+    onOpenEqualizer: (() -> Unit)? = null,
     onBack: () -> Unit
 ) {
     MyPlayerAudioFxScreen(
@@ -17651,6 +17651,7 @@ private const val MaxSpeed = 8.00f
 
 private sealed interface AudioFxSubScreen {
     object Main : AudioFxSubScreen
+    object Equalizer10 : AudioFxSubScreen
     object Stage3D : AudioFxSubScreen
     object MixerRack : AudioFxSubScreen
     data class MixerBus(val busId: Int) : AudioFxSubScreen
@@ -17659,7 +17660,7 @@ private sealed interface AudioFxSubScreen {
 
 private fun AudioFxSubScreen.depth(): Int = when (this) {
     AudioFxSubScreen.Main -> 0
-    AudioFxSubScreen.Stage3D, AudioFxSubScreen.MixerRack -> 1
+    AudioFxSubScreen.Equalizer10, AudioFxSubScreen.Stage3D, AudioFxSubScreen.MixerRack -> 1
     is AudioFxSubScreen.MixerBus -> 2
     is AudioFxSubScreen.Liveprog -> 3
 }
@@ -17667,7 +17668,7 @@ private fun AudioFxSubScreen.depth(): Int = when (this) {
 @Composable
 fun MyPlayerAudioFxScreen(
     myplayerState: MyPlayerUiStateHolder,
-    onOpenEqualizer: () -> Unit = {},
+    onOpenEqualizer: (() -> Unit)? = null,
     onBack: () -> Unit
 ) {
     var subScreen by remember { mutableStateOf<AudioFxSubScreen>(AudioFxSubScreen.Main) }
@@ -17679,7 +17680,7 @@ fun MyPlayerAudioFxScreen(
             is AudioFxSubScreen.Liveprog ->
                 if (liveprogFromRack) AudioFxSubScreen.MixerRack else AudioFxSubScreen.MixerBus(lastBusId)
             is AudioFxSubScreen.MixerBus -> AudioFxSubScreen.MixerRack
-            AudioFxSubScreen.Stage3D, AudioFxSubScreen.MixerRack -> AudioFxSubScreen.Main
+            AudioFxSubScreen.Equalizer10, AudioFxSubScreen.Stage3D, AudioFxSubScreen.MixerRack -> AudioFxSubScreen.Main
             AudioFxSubScreen.Main -> AudioFxSubScreen.Main
         }
     }
@@ -17719,6 +17720,15 @@ fun MyPlayerAudioFxScreen(
     var orbitMode by remember { mutableStateOf(MyPlayerAudioFxDspBridge.orbitMode) }
     var orbitSpeedHz by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.orbitSpeedHz) }
     var orbitDepth by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.orbitDepth) }
+    var lowOrbitDepth by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.lowOrbitDepth) }
+    var lowOrbitSpeedHz by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.lowOrbitSpeedHz) }
+    var lowOrbitAngleDeg by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.lowOrbitAngleDeg) }
+    var midOrbitDepth by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.midOrbitDepth) }
+    var midOrbitSpeedHz by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.midOrbitSpeedHz) }
+    var midOrbitAngleDeg by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.midOrbitAngleDeg) }
+    var highOrbitDepth by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.highOrbitDepth) }
+    var highOrbitSpeedHz by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.highOrbitSpeedHz) }
+    var highOrbitAngleDeg by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.highOrbitAngleDeg) }
     var stereoImagerEnabled by remember { mutableStateOf(MyPlayerAudioFxDspBridge.stereoImagerEnabled) }
     var lowWidth by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.lowWidth) }
     var midWidth by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.midWidth) }
@@ -17743,7 +17753,11 @@ fun MyPlayerAudioFxScreen(
         myplayerState.crossfeedDb, speakerAngleDeg, myplayerState.spatialAmount,
         myplayerState.monoAudio, myplayerState.dolbyAtmosSurround, myplayerState.playbackSpeed,
         myplayerState.preservePitch, myplayerState.pitchSemitones, myplayerState.exponentialVolume,
-        orbitMode, orbitSpeedHz, orbitDepth, stereoImagerEnabled,
+        orbitMode, orbitSpeedHz, orbitDepth,
+        lowOrbitDepth, lowOrbitSpeedHz, lowOrbitAngleDeg,
+        midOrbitDepth, midOrbitSpeedHz, midOrbitAngleDeg,
+        highOrbitDepth, highOrbitSpeedHz, highOrbitAngleDeg,
+        stereoImagerEnabled,
         lowWidth, midWidth, highWidth, lowCrossoverHz, highCrossoverHz, headphoneSurroundPlus,
         eightDEnabled, eightDRotationSpeedHz, eightDDepth, eightDReverbLevel,
         volumeExponent, volumeLimit
@@ -17758,6 +17772,15 @@ fun MyPlayerAudioFxScreen(
         MyPlayerAudioFxDspBridge.orbitMode = orbitMode
         MyPlayerAudioFxDspBridge.orbitSpeedHz = orbitSpeedHz
         MyPlayerAudioFxDspBridge.orbitDepth = orbitDepth
+        MyPlayerAudioFxDspBridge.lowOrbitDepth = lowOrbitDepth
+        MyPlayerAudioFxDspBridge.lowOrbitSpeedHz = lowOrbitSpeedHz
+        MyPlayerAudioFxDspBridge.lowOrbitAngleDeg = lowOrbitAngleDeg
+        MyPlayerAudioFxDspBridge.midOrbitDepth = midOrbitDepth
+        MyPlayerAudioFxDspBridge.midOrbitSpeedHz = midOrbitSpeedHz
+        MyPlayerAudioFxDspBridge.midOrbitAngleDeg = midOrbitAngleDeg
+        MyPlayerAudioFxDspBridge.highOrbitDepth = highOrbitDepth
+        MyPlayerAudioFxDspBridge.highOrbitSpeedHz = highOrbitSpeedHz
+        MyPlayerAudioFxDspBridge.highOrbitAngleDeg = highOrbitAngleDeg
         MyPlayerAudioFxDspBridge.stereoImagerEnabled = stereoImagerEnabled
         MyPlayerAudioFxDspBridge.lowWidth = lowWidth
         MyPlayerAudioFxDspBridge.midWidth = midWidth
@@ -17838,6 +17861,15 @@ fun MyPlayerAudioFxScreen(
         label = "audioFxNav",
     ) { screen ->
         when (screen) {
+            AudioFxSubScreen.Equalizer10 -> {
+                MyPlayerEqualizerScreen(
+                    myplayerState = myplayerState,
+                    onApplyGainsToEngine = { enabled, gains, preamp ->
+                        MyPlayerAudioFxDspBridge.setEq(enabled, gains, preamp)
+                    },
+                    onBack = { subScreen = AudioFxSubScreen.Main },
+                )
+            }
             AudioFxSubScreen.Stage3D -> {
                 StageScreen(
                     stage = stageState,
@@ -17940,14 +17972,13 @@ fun MyPlayerAudioFxScreen(
                     )
                     Spacer(Modifier.height(24.dp))
 
-                    // Quick jump to 10-Band Rainbow ISO Equalizer & AutoEQ (wires previously-unused onOpenEqualizer)
+                    // Quick jump to 10-Band Rainbow ISO Equalizer & AutoEQ
                     Surface(
+                        onClick = { onOpenEqualizer?.invoke() ?: run { subScreen = AudioFxSubScreen.Equalizer10 } },
                         shape = RoundedCornerShape(24.dp),
                         color = MyPlayerSurface,
                         border = BorderStroke(1.dp, if (myplayerState.eqEnabled) MyPlayerAccentGreen.copy(alpha = 0.65f) else MyPlayerCardBorder),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpenEqualizer() }
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier
@@ -18657,6 +18688,15 @@ fun MyPlayerAudioFxScreen(
                             orbitMode = com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.OFF
                             orbitSpeedHz = 0.12f
                             orbitDepth = 0.85f
+                            lowOrbitDepth = 0.22f
+                            lowOrbitSpeedHz = 0.06f
+                            lowOrbitAngleDeg = 0f
+                            midOrbitDepth = 0.85f
+                            midOrbitSpeedHz = 0.12f
+                            midOrbitAngleDeg = 0f
+                            highOrbitDepth = 0.85f
+                            highOrbitSpeedHz = -0.16f
+                            highOrbitAngleDeg = 120f
                             eightDEnabled = false
                             eightDRotationSpeedHz = 0.12f
                             eightDDepth = 0.85f
@@ -18775,6 +18815,101 @@ fun MyPlayerAudioFxScreen(
                             valueRange = 0f..1f,
                             onValueChange = { eightDReverbLevel = it }
                         )
+
+                        if (orbitMode == com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.MODE_16D) {
+                            Spacer(Modifier.height(12.dp))
+                            HorizontalDivider(color = MyPlayerCardBorder)
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                text = "16D Per-Frequency Depth, Rotation & Angle",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Spacer(Modifier.height(8.dp))
+
+                            @Composable
+                            fun bandOrbitSection(
+                                title: String,
+                                bandDepth: Float,
+                                onDepthChange: (Float) -> Unit,
+                                bandSpeed: Float,
+                                onSpeedChange: (Float) -> Unit,
+                                bandAngle: Float,
+                                onAngleChange: (Float) -> Unit
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MyPlayerSurfaceHigh.copy(alpha = 0.55f),
+                                    border = BorderStroke(1.dp, MyPlayerCardBorder),
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp)) {
+                                        Text(
+                                            text = title,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MyPlayerAccentGreen
+                                        )
+                                        Spacer(Modifier.height(6.dp))
+                                        MyPlayerLabeledSlider(
+                                            label = "Depth",
+                                            valueText = "${(bandDepth * 100).roundToInt()}%",
+                                            value = bandDepth,
+                                            valueRange = 0f..1f,
+                                            onValueChange = onDepthChange
+                                        )
+                                        val dirLabel = when {
+                                            bandSpeed > 0.01f -> "CW"
+                                            bandSpeed < -0.01f -> "CCW"
+                                            else -> "Fixed"
+                                        }
+                                        MyPlayerLabeledSlider(
+                                            label = "Rotation Speed",
+                                            valueText = "${"%.2f".format(bandSpeed)} Hz ($dirLabel)",
+                                            value = bandSpeed,
+                                            valueRange = -0.40f..0.40f,
+                                            onValueChange = onSpeedChange
+                                        )
+                                        MyPlayerLabeledSlider(
+                                            label = "Angle Position",
+                                            valueText = "${bandAngle.roundToInt()}°",
+                                            value = bandAngle,
+                                            valueRange = -180f..180f,
+                                            onValueChange = onAngleChange
+                                        )
+                                    }
+                                }
+                            }
+
+                            bandOrbitSection(
+                                title = "Low Frequency (Bass)",
+                                bandDepth = lowOrbitDepth,
+                                onDepthChange = { lowOrbitDepth = it },
+                                bandSpeed = lowOrbitSpeedHz,
+                                onSpeedChange = { lowOrbitSpeedHz = it },
+                                bandAngle = lowOrbitAngleDeg,
+                                onAngleChange = { lowOrbitAngleDeg = it }
+                            )
+                            bandOrbitSection(
+                                title = "Mid Frequency (Vocals)",
+                                bandDepth = midOrbitDepth,
+                                onDepthChange = { midOrbitDepth = it },
+                                bandSpeed = midOrbitSpeedHz,
+                                onSpeedChange = { midOrbitSpeedHz = it },
+                                bandAngle = midOrbitAngleDeg,
+                                onAngleChange = { midOrbitAngleDeg = it }
+                            )
+                            bandOrbitSection(
+                                title = "High Frequency (Treble)",
+                                bandDepth = highOrbitDepth,
+                                onDepthChange = { highOrbitDepth = it },
+                                bandSpeed = highOrbitSpeedHz,
+                                onSpeedChange = { highOrbitSpeedHz = it },
+                                bandAngle = highOrbitAngleDeg,
+                                onAngleChange = { highOrbitAngleDeg = it }
+                            )
+                        }
                     }
                 }
 

@@ -38,6 +38,15 @@ data class SpatialImager8dParams(
     val orbitMode: SpatialOrbitMode = SpatialOrbitMode.OFF,
     val orbitSpeedHz: Float = 0.12f,
     val orbitDepth: Float = 0.85f,
+    val lowOrbitDepth: Float = 0.22f,
+    val lowOrbitSpeedHz: Float = 0.06f,
+    val lowOrbitAngleDeg: Float = 0f,
+    val midOrbitDepth: Float = 0.85f,
+    val midOrbitSpeedHz: Float = 0.12f,
+    val midOrbitAngleDeg: Float = 0f,
+    val highOrbitDepth: Float = 0.85f,
+    val highOrbitSpeedHz: Float = -0.16f,
+    val highOrbitAngleDeg: Float = 120f,
     val imagerEnabled: Boolean = false,
     val lowWidth: Float = 0.0f,
     val midWidth: Float = 1.0f,
@@ -67,8 +76,11 @@ class Multiband8d16dAudioProcessor(
     // Smooth wet/dry blend to avoid clicks on toggle
     private var wetMix = 0f
 
-    // Orbit oscillator phase [0..2*PI)
+    // Orbit oscillator phases [0..2*PI)
     private var orbitPhase = 0.0
+    private var lowOrbitPhase = 0.0
+    private var midOrbitPhase = 0.0
+    private var highOrbitPhase = 0.0
 
     // Cached crossover frequencies
     private var cachedLowHz = -1f
@@ -150,7 +162,16 @@ class Multiband8d16dAudioProcessor(
 
         val orbitSpeed = params.orbitSpeedHz.coerceIn(0.04f, 0.40f).toDouble()
         val phaseInc = (2.0 * PI * orbitSpeed) / sampleRate.toDouble()
+        val lowPhaseInc = (2.0 * PI * params.lowOrbitSpeedHz.coerceIn(-0.40f, 0.40f).toDouble()) / sampleRate.toDouble()
+        val midPhaseInc = (2.0 * PI * params.midOrbitSpeedHz.coerceIn(-0.40f, 0.40f).toDouble()) / sampleRate.toDouble()
+        val highPhaseInc = (2.0 * PI * params.highOrbitSpeedHz.coerceIn(-0.40f, 0.40f).toDouble()) / sampleRate.toDouble()
         val depth = params.orbitDepth.coerceIn(0f, 1f)
+        val lowDepth = params.lowOrbitDepth.coerceIn(0f, 1f)
+        val midDepth = params.midOrbitDepth.coerceIn(0f, 1f)
+        val highDepth = params.highOrbitDepth.coerceIn(0f, 1f)
+        val lowAngleOffsetRad = Math.toRadians(params.lowOrbitAngleDeg.coerceIn(-180f, 180f).toDouble())
+        val midAngleOffsetRad = Math.toRadians(params.midOrbitAngleDeg.coerceIn(-180f, 180f).toDouble())
+        val highAngleOffsetRad = Math.toRadians(params.highOrbitAngleDeg.coerceIn(-180f, 180f).toDouble())
         val maxItdSamples = (0.00062f * sampleRate).coerceIn(2f, (ITD_RING_SIZE - 4).toFloat())
         val shadowAlpha = exp(-2.0 * PI * 2800.0 / sampleRate).toFloat()
 
@@ -196,18 +217,19 @@ class Multiband8d16dAudioProcessor(
 
                 when (params.orbitMode) {
                     SpatialOrbitMode.MODE_16D -> {
-                        // 16D Multi-Band Independent 3D Placement:
-                        // 1. BASS/LOW: Grounded deep center with gentle +-18 deg breathing
-                        val bassPan = (sin(orbitPhase * 0.5) * 0.22 * depth).toFloat()
+                        // 16D Multi-Band Independent 3D Placement (per-band depth, speed/direction, angle):
+                        // 1. BASS/LOW: Independent depth, speed & angle position
+                        val bassAngle = lowOrbitPhase + lowAngleOffsetRad
+                        val bassPan = (sin(bassAngle) * lowDepth).toFloat().coerceIn(-0.92f, 0.92f)
                         val bassGainL = sqrt(((1f - bassPan) * 0.5f).coerceIn(0.05f, 1f)) * 1.414f
                         val bassGainR = sqrt(((1f + bassPan) * 0.5f).coerceIn(0.05f, 1f)) * 1.414f
                         val outLoL = loL * bassGainL
                         val outLoR = loR * bassGainR
 
-                        // 2. VOCALS/MID: Smooth 360-deg clockwise binaural orbit with ITD + head shadow
-                        val midAngle = orbitPhase
-                        val midPan = (sin(midAngle) * depth).toFloat().coerceIn(-0.92f, 0.92f)
-                        val midRear = ((1.0 - cos(midAngle)) * 0.5 * depth).toFloat()
+                        // 2. VOCALS/MID: Independent 360-deg binaural orbit with ITD + head shadow
+                        val midAngle = midOrbitPhase + midAngleOffsetRad
+                        val midPan = (sin(midAngle) * midDepth).toFloat().coerceIn(-0.92f, 0.92f)
+                        val midRear = ((1.0 - cos(midAngle)) * 0.5 * midDepth).toFloat()
                         val mSrcL: Float
                         val mSrcR: Float
                         if (params.imagerEnabled) {
@@ -237,9 +259,10 @@ class Multiband8d16dAudioProcessor(
                         val outMidL = (mDelL + (shadowMidL - mDelL) * mShadeL) * mGainL
                         val outMidR = (mDelR + (shadowMidR - mDelR) * mShadeR) * mGainR
 
-                        // 3. TREBLE/HIGH: Counter-rotating (+120 deg offset, 1.35x speed) 3D airy orbit
-                        val hiAngle = -orbitPhase * 1.35 + (2.0 * PI / 3.0)
-                        val hiPan = (sin(hiAngle) * depth).toFloat().coerceIn(-0.95f, 0.95f)
+                        // 3. TREBLE/HIGH: Independent 3D airy orbit with per-band depth, speed & angle
+                        val hiAngle = highOrbitPhase + highAngleOffsetRad
+                        val hiPan = (sin(hiAngle) * highDepth).toFloat().coerceIn(-0.95f, 0.95f)
+                        val hiRear = ((1.0 - cos(hiAngle)) * 0.5 * highDepth).toFloat()
                         itdHighL[itdWrite] = hiL
                         itdHighR[itdWrite] = hiR
                         val hiDelayL = if (hiPan > 0f) hiPan * maxItdSamples else 0f
@@ -249,8 +272,8 @@ class Multiband8d16dAudioProcessor(
 
                         shadowHighL = (1f - shadowAlpha) * hDelL + shadowAlpha * shadowHighL
                         shadowHighR = (1f - shadowAlpha) * hDelR + shadowAlpha * shadowHighR
-                        val hShadeL = (maxOf(0f, hiPan) * 0.40f).coerceIn(0f, 0.6f)
-                        val hShadeR = (maxOf(0f, -hiPan) * 0.40f).coerceIn(0f, 0.6f)
+                        val hShadeL = (maxOf(0f, hiPan) * 0.40f + hiRear * 0.20f).coerceIn(0f, 0.65f)
+                        val hShadeR = (maxOf(0f, -hiPan) * 0.40f + hiRear * 0.20f).coerceIn(0f, 0.65f)
 
                         val hGainL = cos((hiPan + 1f) * 0.25f * PI.toFloat()) * 1.35f
                         val hGainR = sin((hiPan + 1f) * 0.25f * PI.toFloat()) * 1.35f
@@ -304,8 +327,10 @@ class Multiband8d16dAudioProcessor(
 
             itdWrite = (itdWrite + 1) and (ITD_RING_SIZE - 1)
             if (params.orbitMode != SpatialOrbitMode.OFF) {
-                orbitPhase += phaseInc
-                if (orbitPhase >= 2.0 * PI) orbitPhase -= 2.0 * PI
+                orbitPhase = wrapPhase(orbitPhase + phaseInc)
+                lowOrbitPhase = wrapPhase(lowOrbitPhase + lowPhaseInc)
+                midOrbitPhase = wrapPhase(midOrbitPhase + midPhaseInc)
+                highOrbitPhase = wrapPhase(highOrbitPhase + highPhaseInc)
             }
 
             val finalL = dryL + (procL - dryL) * wetMix
@@ -345,6 +370,12 @@ class Multiband8d16dAudioProcessor(
         val outL = (delL + (shadowMidL - delL) * shadeL) * gainL
         val outR = (delR + (shadowMidR - delR) * shadeR) * gainR
         return outL to outR
+    }
+
+    private fun wrapPhase(p: Double): Double {
+        var res = p % (2.0 * PI)
+        if (res < 0.0) res += 2.0 * PI
+        return res
     }
 
     private fun readRingLinear(ring: FloatArray, writeIdx: Int, delaySamples: Float, size: Int): Float {
@@ -417,6 +448,9 @@ class Multiband8d16dAudioProcessor(
         sampleRate = 0
         channels = 0
         orbitPhase = 0.0
+        lowOrbitPhase = 0.0
+        midOrbitPhase = 0.0
+        highOrbitPhase = 0.0
     }
 
     private fun clearFilterStates() {
