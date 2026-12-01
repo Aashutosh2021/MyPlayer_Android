@@ -547,6 +547,14 @@ class MyPlayerDeckFactory @Inject constructor(
                 }
                 bitPerfectUsbController.registerPlayer(this)
                 addListener(object : Player.Listener {
+                    override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                        val uriStr = mediaItem?.localConfiguration?.uri?.toString()
+                        val isOnline = uriStr?.startsWith("http://", ignoreCase = true) == true ||
+                            uriStr?.startsWith("https://", ignoreCase = true) == true ||
+                            uriStr?.startsWith("online://", ignoreCase = true) == true
+                        bitPerfectUsbController.setCurrentTrackIsOnline(isOnline)
+                    }
+
                     override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                         replayGain.update(tracks)
                     }
@@ -556,6 +564,11 @@ class MyPlayerDeckFactory @Inject constructor(
                         eventTime: AnalyticsListener.EventTime,
                         format: Format,
                     ) {
+                        val uriStr = currentMediaItem?.localConfiguration?.uri?.toString()
+                        val isOnline = uriStr?.startsWith("http://", ignoreCase = true) == true ||
+                            uriStr?.startsWith("https://", ignoreCase = true) == true ||
+                            uriStr?.startsWith("online://", ignoreCase = true) == true
+                        bitPerfectUsbController.setCurrentTrackIsOnline(isOnline)
                         effectiveMasterDsp.setTrackFormat(format)
                         usbDirectSink?.setSourceFormat(format)
                         bitPerfectUsbController.onStreamFormatChanged(

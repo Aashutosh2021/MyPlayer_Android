@@ -26,7 +26,7 @@ constexpr double kEqQ = 1.4142135623730951;
 constexpr float kOutputCeiling = 0.944060876F;
 // -1.5 dBFS soft-knee threshold: perfectly linear below this.
 constexpr float kSoftKneeThreshold = 0.841395141F;
-constexpr float kEqualizerPreLimiterBoostDb = 1.0F;
+constexpr float kEqualizerPreLimiterBoostDb = 0.0F;
 constexpr float kClarityMakeupGain = 1.04F;
 constexpr float kClarityStereoWidth = 1.22F;
 constexpr float kAirExciterAmount = 0.18F;

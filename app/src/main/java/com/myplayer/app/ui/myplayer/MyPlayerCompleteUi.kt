@@ -528,87 +528,19 @@ val Eq10Frequencies = listOf("31", "62", "125", "250", "500", "1.0k", "2.0k", "4
 
 
 enum class MyPlayerEqPreset(val label: String, val gains: FloatArray) {
-
-
-
-    STUDIO_MASTER("Studio Master", floatArrayOf(2.6f, 2.8f, 2.2f, 0.6f, -1.8f, -2.6f, 1.2f, 2.4f, 4.0f, 4.8f)),
-
-    CUSTOM("Custom", floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 7f, 12f, 0f)),
-
-
-
+    STUDIO_MASTER("Studio Master", floatArrayOf(2.6f, 2.2f, 0.0f, -2.6f, -0.6f, 1.2f, 3.0f, 4.0f, 4.4f, 4.8f)),
+    CUSTOM("Custom", floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)),
     FLAT("Flat", floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)),
-
-
-
-    ACOUSTIC("Acoustic", floatArrayOf(4.5f, 4.5f, 3.5f, 1f, 1.5f, 1.5f, 3f, 3.5f, 3f, 1.5f)),
-
-
-
-    BASS_BOOSTER("Bass Booster", floatArrayOf(5.5f, 4.5f, 3.5f, 2f, 0.5f, 0f, 0f, 0f, 0f, 0f)),
-
-
-
-    BASS_REDUCER("Bass Reducer", floatArrayOf(-5f, -4f, -3f, -2f, -0.5f, 0f, 0f, 0.5f, 1f, 1.5f)),
-
-
-
-    CLASSICAL("Classical", floatArrayOf(4.5f, 3.5f, 3f, 2.5f, -1.5f, -1.5f, 0f, 2f, 3f, 3.5f)),
-
-
-
-    DANCE("Dance", floatArrayOf(3.5f, 6.5f, 5f, 0f, 2f, 3.5f, 5f, 4.5f, 3.5f, 0f)),
-
-
-
-    DEEP("Deep", floatArrayOf(5f, 4f, 2f, 1f, 1.5f, 1f, 0.5f, -1.5f, -3f, -4f)),
-
-
-
-    ELECTRONIC("Electronic", floatArrayOf(4.5f, 4f, 1.5f, 0f, -2f, 2f, 1f, 1.5f, 4f, 4.5f)),
-
-
-
-    HIP_HOP("Hip-Hop", floatArrayOf(5f, 4.5f, 1.5f, 3f, -1f, -1f, 1.5f, -0.5f, 2f, 3f)),
-
-
-
-    JAZZ("Jazz", floatArrayOf(4f, 3f, 1.5f, 2f, -1.5f, -1.5f, 0f, 1.5f, 3f, 4f)),
-
-
-
-    LOUDNESS("Loudness", floatArrayOf(5.5f, 4f, 0f, 0f, -2f, 0f, -0.5f, -4.5f, 5f, 1f)),
-
-
-
-    LOUNGE("Lounge", floatArrayOf(-3f, -1.5f, -0.5f, 1.5f, 4f, 2.5f, 0f, -1.5f, 2f, 1f)),
-
-
-
-    PIANO("Piano", floatArrayOf(3f, 2f, 0f, 2.5f, 3f, 1.5f, 3.5f, 4.5f, 3f, 3.5f)),
-
-
-
-    POP("Pop", floatArrayOf(-1.5f, -1f, 0f, 2f, 4.5f, 4.5f, 2f, 0f, -1f, -1.5f)),
-
-
-
-    RNB("R&B", floatArrayOf(3f, 6.5f, 5.5f, 1.5f, -2f, -1.5f, 2.5f, 3f, 3f, 4f)),
-
-
-
-    ROCK("Rock", floatArrayOf(5f, 3f, -3f, -4.5f, -2f, 2f, 5.5f, 6.5f, 6.5f, 6.5f)),
-
-
-
-    TREBLE_BOOSTER("Treble Booster", floatArrayOf(0f, 0f, 0f, 0f, 0f, 1f, 2.5f, 4f, 5f, 6f)),
-
-
-
-    VOCAL_BOOSTER("Vocal Booster", floatArrayOf(-1.5f, -3f, -3f, 1.5f, 4f, 4f, 3f, 1.5f, 0f, -1.5f))
-
-
-
+    ACOUSTIC("Acoustic", floatArrayOf(2.8f, 2.0f, 1.0f, 1.0f, 1.8f, 2.0f, 1.2f, 1.0f, 1.3f, 1.5f)),
+    VOCAL_CLARITY("Vocal Clarity", floatArrayOf(-1.2f, -0.5f, 0.2f, 1.0f, 2.5f, 3.5f, 2.7f, 2.0f, 1.5f, 1.0f)),
+    CLASSICAL("Classical", floatArrayOf(2.8f, 2.0f, 1.0f, 0.0f, 0.0f, 0.5f, 1.2f, 2.0f, 2.8f, 3.0f)),
+    JAZZ("Jazz", floatArrayOf(2.2f, 1.5f, 0.5f, -0.5f, 0.2f, 1.0f, 1.8f, 2.0f, 2.5f, 2.5f)),
+    ROCK("Rock", floatArrayOf(3.8f, 3.0f, 0.8f, -1.0f, -0.8f, 0.5f, 2.0f, 3.0f, 3.8f, 4.0f)),
+    POP("Pop", floatArrayOf(-0.8f, 0.0f, 1.2f, 2.0f, 1.8f, 1.0f, 0.5f, 1.0f, 1.8f, 2.5f)),
+    TREBLE_AIR("Treble Air", floatArrayOf(0.0f, 0.0f, -0.5f, -0.5f, 0.2f, 1.0f, 1.8f, 3.0f, 4.0f, 5.0f)),
+    DEEP_BASS_CLEAN("Deep Bass Clean", floatArrayOf(4.8f, 3.5f, 1.8f, 0.0f, -0.5f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f)),
+    ELECTRONIC("Electronic", floatArrayOf(4.2f, 3.0f, 1.2f, -0.5f, 0.5f, 2.0f, 2.5f, 2.5f, 3.3f, 4.0f)),
+    RNB("R&B", floatArrayOf(4.8f, 3.5f, 1.5f, -0.5f, -0.8f, 0.5f, 1.8f, 2.5f, 3.0f, 3.0f))
 }
 
 
@@ -8272,6 +8204,7 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
     onOpenCustomizeStyles: () -> Unit = {},
+    onOpenQueue: () -> Unit = {},
 
 
 
@@ -8706,6 +8639,11 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
                 ) {
+                    DropdownMenuItem(
+                        text = { Text("Up Next / Queue", color = onBg) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, null, tint = onBg) },
+                        onClick = { showOptionsMenu = false; onOpenQueue() }
+                    )
 
 
 
@@ -9552,6 +9490,22 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
                             onClick = { if (isDownloaded) showRemoveConfirm = true else onDownloadClick() }
+
+
+
+                        )
+
+
+
+                        MyPlayerCircleIconButton(
+
+
+
+                            icon = Icons.AutoMirrored.Filled.QueueMusic,
+
+
+
+                            onClick = onOpenQueue
 
 
 
@@ -11424,6 +11378,22 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
+                            icon = Icons.AutoMirrored.Filled.QueueMusic,
+
+
+
+                            onClick = onOpenQueue
+
+
+
+                        )
+
+
+
+                        MyPlayerCircleIconButton(
+
+
+
                             icon = Icons.Default.MoreVert,
 
 
@@ -11993,6 +11963,22 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
                     ) {
+
+
+
+                        MyPlayerCircleIconButton(
+
+
+
+                            icon = Icons.AutoMirrored.Filled.QueueMusic,
+
+
+
+                            onClick = onOpenQueue
+
+
+
+                        )
 
 
 
@@ -15391,7 +15377,12 @@ fun MyPlayerEqualizerScreen(
 
 
 
-                                onCheckedChange = { myplayerState.autoPreamp = it }
+                                onCheckedChange = {
+                                    myplayerState.autoPreamp = it
+                                    MyPlayerAudioFxDspBridge.syncFromUiState(myplayerState)
+                                    onApplyGainsToEngine(myplayerState.eqEnabled, myplayerState.eqBands, myplayerState.preampDb)
+                                    myplayerState.saveAudioLabToPrefs()
+                                }
 
 
 
