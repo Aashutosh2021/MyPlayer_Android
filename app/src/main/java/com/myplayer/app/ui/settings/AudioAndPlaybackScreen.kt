@@ -145,25 +145,6 @@ fun AudioAndPlaybackScreen(
         ) {
             item {
                 Text(
-                    "15-Band Hardware Equalizer",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp, start = 4.dp)
-                )
-            }
-
-            // 1. Equalizer (15-band hardware acoustic tuning; Studio Audio FX Lab lives directly in Sound & Quality)
-            item {
-                SettingsRowNav(
-                    icon = Icons.Default.Equalizer,
-                    title = "15-Band Equalizer",
-                    subtitle = "${if (state.eqEnabled) "On" else "Off"} • ${state.eqPreset.label} • 15-band hardware acoustic tuning",
-                    onClick = { currentSubScreen = SubScreen.EQUALIZER_15 }
-                )
-            }
-
-            item {
-                Text(
                     "Audio & Streaming",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.primary,

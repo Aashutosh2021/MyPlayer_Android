@@ -236,6 +236,31 @@ class BitPerfectUsbController @Inject constructor(
     var activeTargetSampleRateHz: Int = 0
         private set
 
+    @Volatile
+    var isCurrentTrackOnline: Boolean = false
+        private set
+
+    fun setCurrentTrackIsOnline(online: Boolean) {
+        isCurrentTrackOnline = online
+    }
+
+    /**
+     * Resolves the target DAC sample rate for [inputSampleRateHz].
+     * Online streams (typically 44.1/48 kHz) are upsampled to 96 kHz when a connected USB DAC
+     * supports 96 kHz, matching local 96 kHz FLAC playback.
+     */
+    fun resolveTargetSampleRateHz(inputSampleRateHz: Int): Int {
+        val baseRate = (if (inputSampleRateHz > 0) inputSampleRateHz else DEFAULT_STREAM_SAMPLE_RATE_HZ)
+            .coerceAtMost(MAX_USB_DAC_SAMPLE_RATE_HZ)
+        if (!isCurrentTrackOnline || baseRate >= 96_000) return baseRate
+        val dac = findConnectedUsbDac()
+        val dacRates = dac?.sampleRates?.filter { it in 8_000..MAX_USB_DAC_SAMPLE_RATE_HZ }.orEmpty()
+        if (96_000 in dacRates) return 96_000
+        if (dacRates.any { it >= 96_000 }) return pickBestSampleRate(dacRates.toIntArray(), 96_000)
+        if (dacRates.isEmpty() && (dac != null || findUsbAudioDevice() != null)) return 96_000
+        return baseRate
+    }
+
     private val managedPlayers = Collections.newSetFromMap(
         Collections.synchronizedMap(WeakHashMap<ExoPlayer, Boolean>())
     )
@@ -539,6 +564,14 @@ class BitPerfectUsbController @Inject constructor(
                 }
             )
             activeNativeTransportRef = transport
+            activeTargetSampleRateHz = chosenPlan.rate
+            activeMedia3PcmEncoding = mapAudioFormatToMedia3Encoding(
+                when {
+                    sourceBits >= 32 -> AudioFormat.ENCODING_PCM_32BIT
+                    sourceBits >= 24 -> AudioFormat.ENCODING_PCM_24BIT_PACKED
+                    else -> AudioFormat.ENCODING_PCM_16BIT
+                }
+            )
             _status.value = UsbDacStatus(
                 connected = true,
                 deviceName = device.productName ?: findConnectedUsbDac()?.productName?.toString() ?: "USB-C External DAC",
@@ -610,6 +643,14 @@ class BitPerfectUsbController @Inject constructor(
                 }
             )
             activeNativeTransportRef = transport
+            activeTargetSampleRateHz = rate
+            activeMedia3PcmEncoding = mapAudioFormatToMedia3Encoding(
+                when {
+                    wireBits >= 32 -> AudioFormat.ENCODING_PCM_32BIT
+                    wireBits >= 24 -> AudioFormat.ENCODING_PCM_24BIT_PACKED
+                    else -> AudioFormat.ENCODING_PCM_16BIT
+                }
+            )
             _status.value = UsbDacStatus(
                 connected = isUsbDev || findConnectedUsbDac() != null,
                 deviceName = targetDevice?.productName?.toString() ?: "Exclusive Audio Output",
@@ -704,7 +745,8 @@ class BitPerfectUsbController @Inject constructor(
         }
         isDirectUsbRoutingActive = true
 
-        val targetRate = pickBestSampleRate(dac.sampleRates, effectiveRate)
+        val requestedTargetRate = resolveTargetSampleRateHz(effectiveRate)
+        val targetRate = pickBestSampleRate(dac.sampleRates, requestedTargetRate)
         if (Build.VERSION.SDK_INT < 34) {
             lastAppliedMixerKey = null
             activeMedia3PcmEncoding = C.ENCODING_INVALID
@@ -722,7 +764,7 @@ class BitPerfectUsbController @Inject constructor(
         if (supportedBitPerfect.isNotEmpty()) {
             val bestMatch = selectBestSupportedMixerAttributes(
                 candidates = supportedBitPerfect,
-                requestedSampleRate = effectiveRate,
+                requestedSampleRate = requestedTargetRate,
                 requestedChannels = lastChannelCount,
                 encodingPriority = encodingPriority,
             )

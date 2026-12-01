@@ -340,11 +340,11 @@ class MasterAudioDspProcessor @Inject constructor() : BaseAudioProcessor() {
 
         val maxBoost = if (kotlinActive) (kotlinGains.maxOrNull() ?: 0f).coerceAtLeast(0f) else 0f
         val autoHeadroomDb = if (kotlinActive && audioLabAutoPreamp) {
-            -maxOf(0f, maxBoost - 1.0f)
+            -maxBoost
         } else {
             0f
         }
-        val kotlinPreampDb = totalLoudnessAndPreampDb + autoHeadroomDb + if (kotlinActive) 1.0f else 0.0f
+        val kotlinPreampDb = (totalLoudnessAndPreampDb + autoHeadroomDb).coerceIn(-18f, 6f)
         synchronized(eqLock) { kotlinEq.configure(sr, kotlinGains, kotlinActive, kotlinPreampDb) }
 
         if (!isSecondaryDeckInstance && nativeReady) {
@@ -356,7 +356,7 @@ class MasterAudioDspProcessor @Inject constructor() : BaseAudioProcessor() {
                     eqGains = gains,
                     studioClarity = effectiveClarity,
                     clarityPresetOrd = st.clarityOutputPreset.ordinal,
-                    loudnessGainDb = totalLoudnessAndPreampDb
+                    loudnessGainDb = (totalLoudnessAndPreampDb + autoHeadroomDb).coerceIn(-18f, 6f)
                 )
             } catch (t: Throwable) {
                 nativeReady = false

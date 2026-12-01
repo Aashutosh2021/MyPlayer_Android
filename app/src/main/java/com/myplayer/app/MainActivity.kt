@@ -10,12 +10,34 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -46,6 +68,7 @@ class MainActivity : ComponentActivity() {
 
     private var launchUpdateAvailable by mutableStateOf<UpdateInfo?>(null)
     private var showWhatsNew by mutableStateOf(false)
+    private var showStartupSplash by mutableStateOf(true)
 
     private val requestNotificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
@@ -138,6 +161,71 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                 }
+
+                if (showStartupSplash) {
+                    MyPlayerStartupSplash(
+                        onFinished = { showStartupSplash = false }
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun MyPlayerStartupSplash(onFinished: () -> Unit) {
+        val badgeScale = remember { Animatable(0.72f) }
+        val badgeAlpha = remember { Animatable(0f) }
+        val ringScale = remember { Animatable(1f) }
+        val ringAlpha = remember { Animatable(0f) }
+        val overlayAlpha = remember { Animatable(1f) }
+
+        LaunchedEffect(Unit) {
+            launch {
+                badgeAlpha.animateTo(1f, tween(durationMillis = 260, easing = FastOutSlowInEasing))
+            }
+            badgeScale.animateTo(1f, tween(durationMillis = 360, easing = FastOutSlowInEasing))
+
+            delay(40L)
+            launch {
+                ringAlpha.snapTo(0.55f)
+                ringAlpha.animateTo(0f, tween(durationMillis = 620, easing = FastOutSlowInEasing))
+            }
+            ringScale.animateTo(2.15f, tween(durationMillis = 620, easing = FastOutSlowInEasing))
+
+            delay(140L)
+            overlayAlpha.animateTo(0f, tween(durationMillis = 260, easing = FastOutSlowInEasing))
+            onFinished()
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .alpha(overlayAlpha.value)
+                .background(Color.Black),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(88.dp)
+                    .scale(ringScale.value)
+                    .alpha(ringAlpha.value)
+                    .border(width = 1.5.dp, color = Color.White, shape = CircleShape)
+            )
+            Box(
+                modifier = Modifier
+                    .size(88.dp)
+                    .scale(badgeScale.value)
+                    .alpha(badgeAlpha.value)
+                    .clip(CircleShape)
+                    .background(Color.White),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.inside_logo),
+                    contentDescription = "MyPlayer",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(54.dp)
+                )
             }
         }
     }

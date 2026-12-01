@@ -55,6 +55,8 @@ class UsbDirectAudioSink(
     private var pendingOut: ByteBuffer? = null
     private var pendingSource: ByteBuffer? = null
     private var scratch: ByteBuffer? = null
+    private var nativeResampler: com.myplayer.app.playback.dsp.UsbBitPerfectFormatProcessor? = null
+    private var nativeResamplerActive: Boolean = false
 
     private var currentVolume: Float = 1f
     private var savedSkipSilence: Boolean = false
@@ -91,8 +93,9 @@ class UsbDirectAudioSink(
         pendingSource = null
         draining = false
 
+        val desiredNativeRate = controller.resolveTargetSampleRateHz(inputFormat.sampleRate)
         val canStayOpen = nativeTransport?.let { t ->
-            t.sampleRate == inputFormat.sampleRate &&
+            t.sampleRate == desiredNativeRate &&
                 t.sourceChannels == inputFormat.channelCount &&
                 t.wireBits >= bits &&
                 ((controller.isUsbExclusiveEnabled && t.tier == UsbOutputTier.USB_DIRECT) ||
@@ -107,7 +110,7 @@ class UsbDirectAudioSink(
                 inputFormat.channelCount in 1..8
             ) {
                 nativeTransport = controller.openNativeTransportIfEligible(
-                    sampleRate = inputFormat.sampleRate,
+                    sampleRate = desiredNativeRate,
                     channels = inputFormat.channelCount,
                     sourceBits = bits,
                 )
@@ -116,8 +119,27 @@ class UsbDirectAudioSink(
 
         val activeNative = nativeTransport
         if (activeNative != null) {
+            if (activeNative.sampleRate != inputFormat.sampleRate) {
+                val resampler = nativeResampler ?: com.myplayer.app.playback.dsp.UsbBitPerfectFormatProcessor(controller).also {
+                    nativeResampler = it
+                }
+                val procIn = androidx.media3.common.audio.AudioProcessor.AudioFormat(
+                    inputFormat.sampleRate,
+                    inputFormat.channelCount,
+                    inputFormat.pcmEncoding,
+                )
+                val procOut = resampler.configure(procIn)
+                resampler.flush()
+                nativeResamplerActive = procOut != androidx.media3.common.audio.AudioProcessor.AudioFormat.NOT_SET &&
+                    procOut.sampleRate == activeNative.sampleRate
+            } else {
+                nativeResampler?.reset()
+                nativeResamplerActive = false
+            }
             return
         }
+        nativeResampler?.reset()
+        nativeResamplerActive = false
 
         // Wait briefly for kernel snd-usb-audio rebind if a previous Direct USB stream just released.
         controller.waitForUsbHandbackIfNeeded()
@@ -159,7 +181,7 @@ class UsbDirectAudioSink(
         if (startUs == C.TIME_UNSET) {
             startUs = presentationTimeUs
         } else if (pendingOut == null) {
-            val expected = startUs + framesToUs(queuedFrames, format.sampleRate)
+            val expected = startUs + framesToUs(queuedFrames, transport.sampleRate)
             if (abs(presentationTimeUs - expected) > 200_000L) {
                 startUs += presentationTimeUs - expected
                 listener?.onPositionDiscontinuity()
@@ -168,7 +190,19 @@ class UsbDirectAudioSink(
 
         val out = try {
             if (pendingOut == null || pendingSource !== buffer) {
-                convertBuffer(buffer, format, transport).also {
+                val pcmInput = if (nativeResamplerActive && nativeResampler != null) {
+                    val resampler = nativeResampler!!
+                    resampler.queueInput(buffer.duplicate())
+                    resampler.output
+                } else {
+                    buffer
+                }
+                val pcmFormat = if (nativeResamplerActive && nativeResampler != null) {
+                    format.buildUpon().setSampleRate(transport.sampleRate).build()
+                } else {
+                    format
+                }
+                convertBuffer(pcmInput, pcmFormat, transport).also {
                     pendingOut = it
                     pendingSource = buffer
                 }
@@ -254,7 +288,7 @@ class UsbDirectAudioSink(
         val format = configuredFormat ?: return AudioSink.CURRENT_POSITION_NOT_SET
         if (startUs == C.TIME_UNSET) return AudioSink.CURRENT_POSITION_NOT_SET
         val played = runCatching { transport.playedFrames() }.getOrDefault(writtenFrames)
-        return startUs + framesToUs(minOf(played, writtenFrames), format.sampleRate)
+        return startUs + framesToUs(minOf(played, writtenFrames), transport.sampleRate)
     }
 
     override fun playToEndOfStream() {
@@ -324,6 +358,7 @@ class UsbDirectAudioSink(
         lastAnalyzedBuffer = null
         lastAnalyzedPos = -1
         hapticsAnalyzer?.flush()
+        nativeResampler?.flush()
         nativeTransport?.let {
             runCatching { it.flush() }
             nativePlaying = false
@@ -341,6 +376,8 @@ class UsbDirectAudioSink(
         lastAnalyzedBuffer = null
         lastAnalyzedPos = -1
         hapticsAnalyzer?.reset()
+        nativeResampler?.reset()
+        nativeResamplerActive = false
         closeNativeTransport(waitHandback = false)
         configuredFormat = null
         super.reset()
