@@ -60,3 +60,46 @@ target_link_libraries(
     log
     m
 )
+
+# ── Target 3: 3D Sims Spatializer Stage (myplayerstage) ───────────────────────
+add_library(myplayerstage SHARED
+    stage/splitter.cpp
+    stage/hrtf.cpp
+    stage/tail.cpp
+    stage/engine.cpp
+    stage/stage_jni.cpp
+)
+set_target_properties(myplayerstage PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+target_compile_options(myplayerstage PRIVATE -O3 -ffp-contract=fast -Wall -fvisibility=hidden)
+target_link_options(myplayerstage PRIVATE "-Wl,-z,max-page-size=16384")
+
+# ── Target 4: JamesDSP EEL2 Script Engine (jamesdsp_eel2) ─────────────────────
+file(GLOB_RECURSE EEL2_SOURCES CONFIGURE_DEPENDS third_party/jamesdsp_eel2/*.c)
+add_library(jamesdsp_eel2 STATIC ${EEL2_SOURCES})
+target_include_directories(jamesdsp_eel2 PUBLIC third_party/jamesdsp_eel2)
+target_compile_definitions(jamesdsp_eel2 PUBLIC CUSTOM_CMD MOCHY_EEL_SANDBOX)
+target_compile_options(jamesdsp_eel2 PRIVATE
+    -std=gnu11 -O2 -w -fPIC -fvisibility=hidden
+    -Wno-error=implicit-function-declaration
+    -Wno-error=int-conversion
+    -Wno-error=incompatible-pointer-types
+    -Wno-error=implicit-int
+)
+
+# ── Target 5: Mixer DSP Engine (myplayerfx) ───────────────────────────────────
+add_library(myplayerfx SHARED
+    fx/engine.cpp
+    fx/engine_build.cpp
+    fx/model.cpp
+    fx/liveprog.cpp
+    fx/native_plugin.cpp
+    fx/tail.cpp
+    fx/fx_jni.cpp
+    fx/plugins/builtin.cpp
+    fx/reverb/progenitor.cpp
+)
+set_target_properties(myplayerfx PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+target_include_directories(myplayerfx PRIVATE fx)
+target_compile_options(myplayerfx PRIVATE -O3 -ffp-contract=fast -Wall -fvisibility=hidden)
+target_link_libraries(myplayerfx jamesdsp_eel2 log dl)
+target_link_options(myplayerfx PRIVATE "-Wl,-z,max-page-size=16384")

@@ -320,6 +320,7 @@ class MyPlayerDeckFactory @Inject constructor(
     private val lastWaveDspProcessor: LastWaveDspAudioProcessor,
     private val masterAudioDspProcessor: MasterAudioDspProcessor,
     private val audioFx: com.myplayer.app.myplayerfx.AudioFxService,
+    private val mixerStore: com.myplayer.app.myplayerfx.mixer.MixerStore,
     private val audioOutputRouterManager: AudioOutputRouterManager,
     private val bitPerfectUsbController: BitPerfectUsbController
 ) {
@@ -333,7 +334,12 @@ class MyPlayerDeckFactory @Inject constructor(
     private val deckResourcesMap = Collections.synchronizedMap(WeakHashMap<Player, DeckResources>())
 
     init {
-        com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.attach(audioFx, masterAudioDspProcessor)
+        com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.attach(
+            audioFx,
+            masterAudioDspProcessor,
+            mixerStore,
+            context
+        )
     }
 
     fun crossmixProcessorFor(player: Player?): MyPlayerCrossmixAudioProcessor? {
@@ -355,9 +361,12 @@ class MyPlayerDeckFactory @Inject constructor(
         val effectiveLastWaveDsp = if (isPrimary) lastWaveDspProcessor else lastWaveDspProcessor.createDeckProcessor()
 
         val myplayerFx = arrayOf<androidx.media3.common.audio.AudioProcessor>(
+            com.myplayer.app.myplayerfx.mixer.MixerAudioProcessor(mixerStore, audioFx),
+            com.myplayer.app.myplayerfx.audio.StageAudioProcessor(audioFx, context),
             com.myplayer.app.myplayerfx.audio.Multiband8d16dAudioProcessor(audioFx),
             com.myplayer.app.myplayerfx.audio.SpatialAudioProcessor(audioFx),
             com.myplayer.app.myplayerfx.audio.ReverbAudioProcessor(audioFx),
+            com.myplayer.app.myplayerfx.audio.EightDAudioProcessor(audioFx),
             com.myplayer.app.myplayerfx.audio.LoudnessAudioProcessor(audioFx),
         )
 

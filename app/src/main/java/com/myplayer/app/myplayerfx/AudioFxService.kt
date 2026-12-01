@@ -1,17 +1,23 @@
 package com.myplayer.app.myplayerfx
 
+import com.myplayer.app.myplayerfx.audio.EightDParams
 import com.myplayer.app.myplayerfx.audio.LoudnessParams
 import com.myplayer.app.myplayerfx.audio.ReplayGainParams
 import com.myplayer.app.myplayerfx.audio.ReverbParams
 import com.myplayer.app.myplayerfx.audio.SpatialImager8dParams
 import com.myplayer.app.myplayerfx.audio.SpatialParams
 import com.myplayer.app.myplayerfx.audio.VolumeCurve
+import com.myplayer.app.myplayerfx.stage.StageNative
+import com.myplayer.app.myplayerfx.stage.StageParams
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /** the audio fx settings every player's effects read at the start of each buffer */
 @Singleton
 class AudioFxService @Inject constructor() {
+    @Volatile
+    var eightD: EightDParams = EightDParams()
+
     @Volatile
     var reverb: ReverbParams = ReverbParams()
 
@@ -20,6 +26,13 @@ class AudioFxService @Inject constructor() {
 
     @Volatile
     var spatial: SpatialParams = SpatialParams()
+
+    /** 3d sims as the native room reads it; while it plays, spatial's own stereo modes step aside */
+    @Volatile
+    var stage: StageParams = StageParams.Off
+
+    /** how loud each kind of sound in the room is right now (0..1, StageSource order), written by the playback thread for the room's dots */
+    val stageLevels = FloatArray(StageNative.Kinds)
 
     @Volatile
     var imager8d: SpatialImager8dParams = SpatialImager8dParams()

@@ -80,6 +80,16 @@ class SpatialAudioProcessor(private val service: AudioFxService) : AudioProcesso
 
     override fun isActive(): Boolean = pendingFormat != AudioProcessor.AudioFormat.NOT_SET
 
+    // skips copying through spatial audio when stereo crossfeed, speakers, and mono fold-down are all off or bit-perfect bypass is active
+    fun canBypass(): Boolean {
+        if (service.bitPerfectBypass) return true
+        if (surround || inChannels == 0) return false
+        val params = service.spatial
+        if (inChannels == 2 && params.surround) return false
+        val target = if (params.enabled && !service.stage.enabled) params.amount.coerceIn(0f, 1f) else 0f
+        return target == 0f && amount == 0f && !params.mono && monoAmount == 0f
+    }
+
     override fun queueInput(inputBuffer: ByteBuffer) {
         val bytes = inputBuffer.remaining()
         if (bytes == 0) return
@@ -113,7 +123,8 @@ class SpatialAudioProcessor(private val service: AudioFxService) : AudioProcesso
             return
         }
 
-        val target = if (params.enabled) params.amount.coerceIn(0f, 1f) else 0f
+        // 3d sims already places the song for two ears; crossfeed/speakers on top would smear it
+        val target = if (params.enabled && !service.stage.enabled) params.amount.coerceIn(0f, 1f) else 0f
         val monoTarget = if (params.mono) 1f else 0f
         val out = replaceOutputBuffer(bytes)
         if (target == 0f && amount == 0f && monoTarget == 0f && monoAmount == 0f) {
@@ -211,7 +222,7 @@ class SpatialAudioProcessor(private val service: AudioFxService) : AudioProcesso
         crossfeed?.clear()
         head?.clear()
         val params = service.spatial
-        amount = if (params.enabled) params.amount.coerceIn(0f, 1f) else 0f
+        amount = if (params.enabled && !service.stage.enabled) params.amount.coerceIn(0f, 1f) else 0f
         monoAmount = if (params.mono) 1f else 0f
     }
 

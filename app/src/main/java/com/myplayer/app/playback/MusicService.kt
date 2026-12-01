@@ -89,10 +89,17 @@ class MusicService : MediaSessionService() {
         audioFeatureManagers.toggleSystemAudioEffects(player.audioSessionId, allowSystemFx)
         if (isBitPerfect) {
             updateLoudnessEnhancer(enabled = false, gainMb = 0)
-        } else if (loudnessConfig != null) {
-            updateLoudnessEnhancer(
-                enabled = loudnessConfig.loudnessNormalize && !audioOutputRouterManager.isSplitRoutingActive,
-                gainMb = loudnessConfig.loudnessGainMb
+            releaseEightDReverb()
+        } else {
+            if (loudnessConfig != null) {
+                updateLoudnessEnhancer(
+                    enabled = loudnessConfig.loudnessNormalize && !audioOutputRouterManager.isSplitRoutingActive,
+                    gainMb = loudnessConfig.loudnessGainMb
+                )
+            }
+            updateEightDReverb(
+                enabled = com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.eightDEnabled,
+                reverbLevel = com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.eightDReverbLevel
             )
         }
     }
@@ -102,6 +109,8 @@ class MusicService : MediaSessionService() {
     // Ported from MyPlayer: keeps the outgoing song's LoudnessEnhancer alive on its own
     // audioSessionId until the crossfade finishes so the outgoing track never drops loudness mid-fade!
     private var fadingLoudnessEnhancer: android.media.audiofx.LoudnessEnhancer? = null
+    private var eightDReverb: android.media.audiofx.PresetReverb? = null
+    private var eightDReverbSessionId: Int = C.AUDIO_SESSION_ID_UNSET
 
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
@@ -127,6 +136,10 @@ class MusicService : MediaSessionService() {
             if (active) {
                 acquireLocks()
             }
+            updateEightDReverb(
+                enabled = com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.eightDEnabled,
+                reverbLevel = com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.eightDReverbLevel
+            )
         }
 
         override fun onRepeatModeChanged(repeatMode: Int) {
@@ -152,6 +165,10 @@ class MusicService : MediaSessionService() {
                 !audioOutputRouterManager.isSplitRoutingActive &&
                 !isBitPerfect
             audioFeatureManagers.toggleSystemAudioEffects(audioSessionId, allowSystemFx)
+            updateEightDReverb(
+                enabled = com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.eightDEnabled,
+                reverbLevel = com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.eightDReverbLevel
+            )
             serviceScope.launch {
                 val config = audioSettingsRepository.configFlow.firstOrNull()
                 if (config != null) {
@@ -207,6 +224,10 @@ class MusicService : MediaSessionService() {
             if (incoming.audioSessionId != C.AUDIO_SESSION_ID_UNSET && incoming.audioSessionId > 0) {
                 audioFeatureManagers.toggleSystemAudioEffects(incoming.audioSessionId, allowSystemFx)
             }
+            updateEightDReverb(
+                enabled = com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.eightDEnabled,
+                reverbLevel = com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.eightDReverbLevel
+            )
             serviceScope.launch {
                 val config = audioSettingsRepository.configFlow.firstOrNull()
                 if (config != null) {
@@ -527,12 +548,20 @@ class MusicService : MediaSessionService() {
         com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.onUpdatePlaybackSpeedPitch = { speed, pitch ->
             serviceScope.launch(Dispatchers.Main.immediate) {
                 try {
-                    val params = androidx.media3.common.PlaybackParameters(speed, pitch)
+                    val params = androidx.media3.common.PlaybackParameters(
+                        speed.coerceIn(0.1f, 8.0f),
+                        pitch.coerceIn(0.1f, 8.0f)
+                    )
                     player.playbackParameters = params
                     audioFeatureManagers.fadingOutgoingPlayer?.playbackParameters = params
                 } catch (e: Exception) {
                     android.util.Log.w("MusicService", "Failed to set playbackParameters", e)
                 }
+            }
+        }
+        com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.onUpdateEightDReverb = { en, lvl ->
+            serviceScope.launch(Dispatchers.Main.immediate) {
+                updateEightDReverb(en, lvl)
             }
         }
 
@@ -597,6 +626,57 @@ class MusicService : MediaSessionService() {
                 android.util.Log.w("MusicService", "Failed to update LoudnessEnhancer", e)
             }
         }
+    }
+
+    private fun updateEightDReverb(enabled: Boolean, reverbLevel: Float) {
+        val isBitPerfect = (currentAudioPlaybackState.bitPerfectMode || currentAudioPlaybackState.usbExclusiveOutput) &&
+            bitPerfectUsbController.status.value.connected
+        val sessionId = if (::player.isInitialized) player.audioSessionId else C.AUDIO_SESSION_ID_UNSET
+        val playbackState = if (::player.isInitialized) player.playbackState else Player.STATE_IDLE
+        if (!enabled ||
+            reverbLevel <= 0f ||
+            isBitPerfect ||
+            audioOutputRouterManager.isSplitRoutingActive ||
+            playbackState == Player.STATE_IDLE ||
+            playbackState == Player.STATE_ENDED ||
+            sessionId <= 0 ||
+            sessionId == C.AUDIO_SESSION_ID_UNSET
+        ) {
+            releaseEightDReverb()
+            return
+        }
+        try {
+            if (eightDReverb != null && eightDReverbSessionId != sessionId) {
+                releaseEightDReverb()
+            }
+            val reverb = eightDReverb ?: android.media.audiofx.PresetReverb(0, sessionId).also {
+                eightDReverb = it
+                eightDReverbSessionId = sessionId
+            }
+            val targetPreset = when {
+                reverbLevel < 0.4f -> android.media.audiofx.PresetReverb.PRESET_SMALLROOM
+                reverbLevel < 0.75f -> android.media.audiofx.PresetReverb.PRESET_MEDIUMROOM
+                else -> android.media.audiofx.PresetReverb.PRESET_LARGEHALL
+            }
+            if (reverb.preset != targetPreset) {
+                reverb.preset = targetPreset
+            }
+            if (!reverb.enabled) {
+                reverb.enabled = true
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("MusicService", "Failed to update 8D PresetReverb", e)
+            releaseEightDReverb()
+        }
+    }
+
+    private fun releaseEightDReverb() {
+        runCatching {
+            eightDReverb?.enabled = false
+            eightDReverb?.release()
+        }
+        eightDReverb = null
+        eightDReverbSessionId = C.AUDIO_SESSION_ID_UNSET
     }
 
     private fun isTransitionOrRecoveryState(state: PlaybackMachineState): Boolean {
@@ -667,6 +747,8 @@ class MusicService : MediaSessionService() {
     override fun onDestroy() {
         com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.onUpdatePlaybackSpeedPitch = null
         com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.onUpdateCrossfadeConfig = null
+        com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.onUpdateEightDReverb = null
+        releaseEightDReverb()
         releaseLocks()
         try {
             fadingLoudnessEnhancer?.release()
