@@ -2,13 +2,20 @@ package com.myplayer.app.ui.screens.library
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.myplayer.app.data.local.dao.PlaylistDao
+import com.myplayer.app.data.local.dao.PlaylistTransitionDao
 import com.myplayer.app.data.local.entity.PlaylistEntity
+import com.myplayer.app.data.local.entity.PlaylistTransitionEntity
 import com.myplayer.app.data.online.InnertubeApi
 import com.myplayer.app.data.online.model.OnlineSong
 import com.myplayer.app.data.repository.DownloadRepository
 import com.myplayer.app.data.repository.HybridLibraryRepository
 import com.myplayer.app.data.repository.MusicRepository
 import com.myplayer.app.data.repository.PlayableSong
+import com.myplayer.app.playback.AudioFeatureManagers
+import com.myplayer.app.playback.MediaItemFactory
+import com.myplayer.app.playback.automix.CrossmixAnalysisRepository
+import com.myplayer.app.playback.automix.TrackAnalysis
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -61,7 +68,12 @@ class PlaylistDetailViewModel @Inject constructor(
     private val repository: MusicRepository,
     private val hybridLibraryRepository: HybridLibraryRepository,
     private val downloadRepository: DownloadRepository,
-    private val innertubeApi: InnertubeApi
+    private val innertubeApi: InnertubeApi,
+    private val playlistDao: PlaylistDao,
+    private val playlistTransitionDao: PlaylistTransitionDao,
+    private val analysisRepository: CrossmixAnalysisRepository,
+    private val mediaItemFactory: MediaItemFactory,
+    private val audioFeatureManagers: AudioFeatureManagers,
 ) : ViewModel() {
 
     private val _playlistId = MutableStateFlow(-1L)
@@ -91,6 +103,79 @@ class PlaylistDetailViewModel @Inject constructor(
         downloadRepository.playlistBatchStatus
     ) { id, statusMap -> statusMap[id] }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val transitions: StateFlow<Map<Pair<String, String>, PlaylistTransitionEntity>> = _playlistId.flatMapLatest { id ->
+        if (id <= 0L) flowOf(emptyMap())
+        else playlistTransitionDao.getTransitionsForPlaylist(id).map { list ->
+            list.associateBy { it.fromSongId to it.toSongId }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    private val _trackBpms = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val trackBpms: StateFlow<Map<String, Int>> = _trackBpms.asStateFlow()
+
+    fun toggleMixItEnabled(enabled: Boolean) {
+        val pid = _playlistId.value
+        if (pid <= 0L) return
+        viewModelScope.launch(Dispatchers.IO) {
+            playlistDao.setPlaylistMixItEnabled(pid, enabled)
+            audioFeatureManagers.setPlaylistMixContext(pid, enabled)
+        }
+    }
+
+    fun activateMixContextForPlayback() {
+        val p = playlist.value
+        audioFeatureManagers.setPlaylistMixContext(p?.id, p?.mixItEnabled == true)
+    }
+
+    fun refreshCachedBpms(songList: List<PlayableSong>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val map = HashMap<String, Int>(songList.size)
+            for (s in songList) {
+                analysisRepository.cachedReliableBpm(s.id)?.let { map[s.id] = it }
+            }
+            _trackBpms.value = map
+        }
+    }
+
+    suspend fun analyzeSongForMixIt(song: PlayableSong): TrackAnalysis? = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        val path = when (song) {
+            is PlayableSong.Downloaded -> song.entity.localPath
+            is PlayableSong.Local -> song.entity.path.takeIf { !it.startsWith("online://") }
+            else -> null
+        } ?: run {
+            val rawId = song.id.removePrefix("online://").removePrefix("spotify:").trim()
+            if (youtubeIdRegex.matches(rawId)) innertubeApi.getCachedStreamUrl(rawId) ?: innertubeApi.getStreamUrl(rawId)
+            else null
+        } ?: return@withContext null
+
+        val item = mediaItemFactory.createMediaItem(
+            songId = song.id,
+            path = path,
+            title = song.title,
+            artist = song.artist,
+            albumArt = song.thumbnailUrl
+        )
+        val res = runCatching { analysisRepository.analyze(item, wholeTrack = true) }.getOrNull()
+        res?.takeIf { it.isBeatReliable }?.bpm?.let { bpm ->
+            _trackBpms.value = _trackBpms.value + (song.id to kotlin.math.round(bpm).toInt())
+        }
+        res
+    }
+
+    fun saveTransition(entity: PlaylistTransitionEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            playlistTransitionDao.upsert(entity)
+        }
+    }
+
+    fun deleteTransition(fromSongId: String, toSongId: String) {
+        val pid = _playlistId.value
+        if (pid <= 0L) return
+        viewModelScope.launch(Dispatchers.IO) {
+            playlistTransitionDao.deleteTransition(pid, fromSongId, toSongId)
+        }
+    }
 
     fun toggleDownloadRemainingSongs() {
         val pid = _playlistId.value

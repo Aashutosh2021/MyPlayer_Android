@@ -15,7 +15,22 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.ExoPlayer
+import com.myplayer.app.data.local.dao.CachedLyricsDao
+import com.myplayer.app.data.local.dao.PlaylistTransitionDao
 import com.myplayer.app.di.MyPlayerDeckFactory
+import com.myplayer.app.mixit.MixItPlanner
+import com.myplayer.app.playback.automix.AutoMixCamelotClassifier
+import com.myplayer.app.playback.automix.AutoMixPhase
+import com.myplayer.app.playback.automix.AutoMixTelemetry
+import com.myplayer.app.playback.automix.CamelotKey
+import com.myplayer.app.playback.automix.CrossmixAnalysisRepository
+import com.myplayer.app.playback.automix.CrossmixPlan
+import com.myplayer.app.playback.automix.CrossmixPlanner
+import com.myplayer.app.playback.automix.CrossmixRole
+import com.myplayer.app.playback.automix.CrossmixSettings
+import com.myplayer.app.playback.automix.CrossmixTrackInput
+import com.myplayer.app.playback.automix.TrackAnalysis
+import com.myplayer.app.playback.dsp.MyPlayerCrossmixAudioProcessor
 import com.myplayer.app.playback.dsp.MyPlayerCrossmixRole
 import com.myplayer.app.playback.dsp.MyPlayerCrossmixStyle
 import com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge
@@ -25,12 +40,16 @@ import java.net.URLEncoder
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -55,11 +74,43 @@ interface MyPlayerCrossfadeHost {
 class AudioFeatureManagers @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val okHttpClient: OkHttpClient,
-    private val deckFactory: MyPlayerDeckFactory
+    private val deckFactory: MyPlayerDeckFactory,
+    private val analysisRepository: CrossmixAnalysisRepository,
+    private val playlistTransitionDao: PlaylistTransitionDao,
+    private val cachedLyricsDao: CachedLyricsDao,
 ) {
     private var crossfadeMonitorJob: Job? = null
     private var activeRampJob: Job? = null
     private var onlineInterceptTimeoutJob: Job? = null
+    private var preparePlanJob: Job? = null
+    private var telemetryClearJob: Job? = null
+
+    private val _automixTelemetry = MutableStateFlow(AutoMixTelemetry())
+    val automixTelemetry: StateFlow<AutoMixTelemetry> = _automixTelemetry.asStateFlow()
+
+    @Volatile var activePlaylistId: Long? = null
+        private set
+    @Volatile var activePlaylistMixItEnabled: Boolean = false
+        private set
+    @Volatile var autoMixProEnabled: Boolean = true
+
+    fun setPlaylistMixContext(playlistId: Long?, mixItEnabled: Boolean) {
+        activePlaylistId = playlistId
+        activePlaylistMixItEnabled = mixItEnabled
+    }
+
+    private data class PreparedTransition(
+        val key: String,
+        val plan: CrossmixPlan,
+        val outAnalysis: TrackAnalysis?,
+        val inAnalysis: TrackAnalysis?,
+        val keyPairLabel: String?,
+        val harmonicTier: com.myplayer.app.playback.automix.HarmonicCompatibilityTier?,
+        val isCustomMixIt: Boolean,
+    )
+
+    @Volatile private var preparedTransition: PreparedTransition? = null
+    @Volatile private var preparingKey: String? = null
 
     @Volatile var fadingOutgoingPlayer: ExoPlayer? = null
         private set
@@ -147,6 +198,11 @@ class AudioFeatureManagers @Inject constructor(
         rebindListenerToActivePlayer(host.activePlayer, crossfadeSecondsProvider)
 
         fun isCrossfadeActive(): Boolean {
+            if (BitPerfectUsbController.isDirectUsbRoutingActive ||
+                BitPerfectUsbController.liveStatus.value.bitPerfectActive
+            ) {
+                return false
+            }
             val player = host.activePlayer
             return (isEnabled() || MyPlayerAudioFxDspBridge.crossfadeEnabled) &&
                 player.repeatMode != Player.REPEAT_MODE_ONE
@@ -196,17 +252,50 @@ class AudioFeatureManagers @Inject constructor(
                 val currentMediaId = currentItem.mediaId
                 val outgoingKey = "$transitionEpoch:$currentMediaId"
 
-                if (duration > 14_000L && position > 2_000L && outgoingKey != handledOutgoingKey) {
-                    val fadeWindowMs = resolveFadeWindowMs(duration)
-                    val remainingMs = duration - position
+                val remainingMs = if (duration > 0L) duration - position else Long.MAX_VALUE
+                if ((autoMixProEnabled || activePlaylistMixItEnabled) &&
+                    duration > 14_000L &&
+                    position > 1_500L &&
+                    remainingMs in 1_500L..42_000L &&
+                    preparedTransition?.key != outgoingKey &&
+                    preparingKey != outgoingKey &&
+                    outgoingKey != handledOutgoingKey &&
+                    player.mediaItemCount > 1 &&
+                    player.hasNextMediaItem()
+                ) {
+                    val nextIndex = player.nextMediaItemIndex
+                    if (nextIndex != C.INDEX_UNSET) {
+                        val nextItem = player.getMediaItemAt(nextIndex)
+                        prepareAutoMixOrMixItAsync(
+                            scope = scope,
+                            outgoingKey = outgoingKey,
+                            outgoingItem = currentItem,
+                            outgoingDurationMs = duration,
+                            incomingItem = nextItem,
+                        )
+                    }
+                }
 
-                    // Trigger slightly ahead so incoming deck can pre-buffer while outgoing song
-                    // continues playing untouched at 1.0f volume!
+                if (duration > 14_000L && position > 2_000L && outgoingKey != handledOutgoingKey) {
+                    val prepared = preparedTransition?.takeIf { it.key == outgoingKey }
+                    val fadeWindowMs = prepared?.let {
+                        (it.plan.effectiveLengthBeats * it.plan.outBeatMs).toLong().coerceIn(1_500L, 28_000L)
+                    } ?: resolveFadeWindowMs(duration)
+
                     val prewarmLeadMs = if (player.mediaItemCount > 1 && player.hasNextMediaItem()) 600L else 1_200L
-                    if (remainingMs in 500L..(fadeWindowMs + prewarmLeadMs)) {
-                        // Optional gapless album check (from MyPlayer): if consecutive tracks
-                        // are on the same album and keepGaplessAlbums is enabled, let them play gapless
-                        if (MyPlayerAudioFxDspBridge.keepGaplessAlbums && isNextItemSameGaplessAlbum(player)) {
+                    val shouldTrigger = if (prepared != null) {
+                        val targetStart = prepared.plan.outStartMs.coerceIn(2_000L, (duration - 800L).coerceAtLeast(2_000L))
+                        position in (targetStart - prewarmLeadMs)..(duration - 400L)
+                    } else {
+                        remainingMs in 500L..(fadeWindowMs + prewarmLeadMs)
+                    }
+
+                    if (shouldTrigger) {
+                        // Optional gapless album check (skip only when not a custom MixIt playlist pair)
+                        if (prepared?.isCustomMixIt != true &&
+                            MyPlayerAudioFxDspBridge.keepGaplessAlbums &&
+                            isNextItemSameGaplessAlbum(player)
+                        ) {
                             handledOutgoingKey = outgoingKey
                             continue
                         }
@@ -222,13 +311,11 @@ class AudioFeatureManagers @Inject constructor(
                                     host = host,
                                     outgoingPlayer = player,
                                     targetNextIndex = nextIndex,
-                                    fadeDurationMs = fadeWindowMs
+                                    fadeDurationMs = fadeWindowMs,
+                                    prepared = prepared,
                                 )
                             }
                         } else {
-                            // Single-item online queue managed by MusicController._songQueue:
-                            // Arm the online crossfade intercept in MusicService and ask MusicController
-                            // to resolve & send the next track. Outgoing player stays at 1.0f untouched!
                             awaitingOnlineCrossfadeNext = true
                             onlineInterceptTimeoutJob?.cancel()
                             onlineInterceptTimeoutJob = scope.launch(Dispatchers.Main) {
@@ -417,12 +504,114 @@ class AudioFeatureManagers @Inject constructor(
      * Pre-buffers [targetNextIndex] on a new full-DSP [incomingPlayer] deck while [outgoingPlayer]
      * keeps playing untouched at 1.0f, then promotes and runs the MyPlayer crossfade ramp once ready.
      */
+    private fun prepareAutoMixOrMixItAsync(
+        scope: CoroutineScope,
+        outgoingKey: String,
+        outgoingItem: MediaItem,
+        outgoingDurationMs: Long,
+        incomingItem: MediaItem,
+    ) {
+        preparingKey = outgoingKey
+        preparePlanJob?.cancel()
+        preparePlanJob = scope.launch(Dispatchers.IO) {
+            try {
+                val outId = outgoingItem.mediaId
+                val inId = incomingItem.mediaId
+                val customTransition = activePlaylistId?.takeIf { activePlaylistMixItEnabled }?.let { pid ->
+                    runCatching { playlistTransitionDao.getTransitionSync(pid, outId, inId) }.getOrNull()
+                }
+                val outAnalysis = runCatching { analysisRepository.analyze(outgoingItem, wholeTrack = true) }.getOrNull()
+                val inAnalysis = runCatching { analysisRepository.analyze(incomingItem, wholeTrack = customTransition != null) }.getOrNull()
+
+                val outTitle = outgoingItem.mediaMetadata.title?.toString().orEmpty()
+                val outArtist = outgoingItem.mediaMetadata.artist?.toString().orEmpty()
+                val inTitle = incomingItem.mediaMetadata.title?.toString().orEmpty()
+                val inArtist = incomingItem.mediaMetadata.artist?.toString().orEmpty()
+
+                val outLyrics = runCatching {
+                    cachedLyricsDao.getLyricsForSongOrMetadata(outId, outTitle, outArtist)?.syncedLyrics
+                }.getOrNull()
+                val inLyrics = runCatching {
+                    cachedLyricsDao.getLyricsForSongOrMetadata(inId, inTitle, inArtist)?.syncedLyrics
+                }.getOrNull()
+
+                val plan = when {
+                    customTransition != null -> MixItPlanner.buildPlan(
+                        transition = customTransition,
+                        outDurationMs = outgoingDurationMs,
+                        inDurationMs = (inAnalysis?.analyzedMs ?: 180_000L),
+                        outAnalysis = outAnalysis,
+                        inAnalysis = inAnalysis,
+                    )
+                    autoMixProEnabled -> CrossmixPlanner.plan(
+                        outgoing = CrossmixTrackInput(outId, outgoingDurationMs, outAnalysis, outLyrics),
+                        incoming = CrossmixTrackInput(inId, inAnalysis?.analyzedMs ?: 180_000L, inAnalysis, inLyrics),
+                        settings = CrossmixSettings.Default,
+                    )
+                    else -> null
+                } ?: return@launch
+
+                val keyOut = outAnalysis?.let {
+                    if (it.key != null) AutoMixCamelotClassifier.parseToCamelotKey(it.key) else CamelotKey.UNKNOWN
+                } ?: CamelotKey.UNKNOWN
+                val keyIn = inAnalysis?.let {
+                    if (it.key != null) AutoMixCamelotClassifier.parseToCamelotKey(it.key) else CamelotKey.UNKNOWN
+                } ?: CamelotKey.UNKNOWN
+                val harmonic = if (keyOut.isValid && keyIn.isValid) {
+                    AutoMixCamelotClassifier.evaluateCompatibility(keyOut, keyIn)
+                } else null
+
+                val prepared = PreparedTransition(
+                    key = outgoingKey,
+                    plan = plan,
+                    outAnalysis = outAnalysis,
+                    inAnalysis = inAnalysis,
+                    keyPairLabel = harmonic?.keyPairLabel,
+                    harmonicTier = harmonic?.tier,
+                    isCustomMixIt = customTransition != null,
+                )
+                preparedTransition = prepared
+
+                val durMs = (plan.effectiveLengthBeats * plan.outBeatMs).toLong().coerceIn(1_500L, 28_000L)
+                _automixTelemetry.value = AutoMixTelemetry(
+                    phase = AutoMixPhase.ARMED,
+                    styleLabel = plan.displayLabel,
+                    syncedBpm = outAnalysis?.bpm?.toDouble(),
+                    outgoingBpm = outAnalysis?.bpm?.toDouble(),
+                    incomingBpm = inAnalysis?.bpm?.toDouble(),
+                    keyPairLabel = harmonic?.keyPairLabel,
+                    harmonicTier = harmonic?.tier,
+                    isVocalProtected = plan.yieldAmount > 0.01f,
+                    isCustomMixIt = customTransition != null,
+                    bars = (plan.lengthBeats / 4).takeIf { it >= 1 },
+                    blendProgress = 0f,
+                    transitionDurationMs = durMs,
+                    cueOutMs = plan.outStartMs,
+                    cueInMs = plan.inStartMs,
+                    outgoingTitle = outTitle.ifBlank { "Track 1" },
+                    outgoingArtist = outArtist,
+                    outgoingArtUri = outgoingItem.mediaMetadata.artworkUri?.toString(),
+                    outgoingDurationMs = outgoingDurationMs,
+                    outgoingWaveform = outAnalysis?.waveform ?: FloatArray(0),
+                    incomingTitle = inTitle.ifBlank { "Track 2" },
+                    incomingArtist = inArtist,
+                    incomingArtUri = incomingItem.mediaMetadata.artworkUri?.toString(),
+                    incomingDurationMs = inAnalysis?.analyzedMs ?: 0L,
+                    incomingWaveform = inAnalysis?.waveform ?: FloatArray(0),
+                )
+            } finally {
+                if (preparingKey == outgoingKey) preparingKey = null
+            }
+        }
+    }
+
     private fun startMultiItemDeckCrossfade(
         scope: CoroutineScope,
         host: MyPlayerCrossfadeHost,
         outgoingPlayer: ExoPlayer,
         targetNextIndex: Int,
-        fadeDurationMs: Long
+        fadeDurationMs: Long,
+        prepared: PreparedTransition? = null,
     ) {
         if (isCrossfading) return
         isCrossfading = true
@@ -432,18 +621,43 @@ class AudioFeatureManagers @Inject constructor(
             pendingIncomingPlayer = null
         }
 
+        val plan = prepared?.plan
         val style = MyPlayerAudioFxDspBridge.crossmixStyle
         val items = (0 until outgoingPlayer.mediaItemCount).map { outgoingPlayer.getMediaItemAt(it) }
         val incomingPlayer = deckFactory.createExoPlayerDeck(isPrimary = false)
         val inProcessor = deckFactory.crossmixProcessorFor(incomingPlayer)
 
-        incomingPlayer.playbackParameters = outgoingPlayer.playbackParameters
+        val inStartMs = plan?.inStartMs ?: 0L
+        val targetInSpeed = if (plan != null && plan.beatMatched) plan.inSpeed else outgoingPlayer.playbackParameters.speed
+        incomingPlayer.playbackParameters = androidx.media3.common.PlaybackParameters(targetInSpeed.coerceIn(0.85f, 1.18f), 1f)
         incomingPlayer.repeatMode = outgoingPlayer.repeatMode
         incomingPlayer.shuffleModeEnabled = outgoingPlayer.shuffleModeEnabled
-        incomingPlayer.volume = 0.0f
-        inProcessor?.arm(MyPlayerCrossmixRole.Incoming, style, initialProgress = 0f)
 
-        incomingPlayer.setMediaItems(items, targetNextIndex, 0L)
+        if (plan != null && inProcessor != null) {
+            incomingPlayer.volume = 1.0f
+            inProcessor.arm(
+                MyPlayerCrossmixAudioProcessor.Script(
+                    role = CrossmixRole.Incoming,
+                    style = plan.style,
+                    variation = plan.variation,
+                    lengthBeats = plan.effectiveLengthBeats,
+                    anchorMs = plan.inMediaAt(0f),
+                    mediaPerBeatMs = plan.inMediaPerBeat,
+                    musicalBeatMs = plan.inMediaPerBeat,
+                    endBeat = plan.inSettledBeat,
+                    calibrationMs = inStartMs.toDouble(),
+                    calibrationNanos = System.nanoTime(),
+                    yieldAmount = plan.yieldAmount,
+                    swapBeat = plan.effectiveSwapBeat,
+                    mixIt = plan.mixIt,
+                )
+            )
+        } else {
+            incomingPlayer.volume = 0.0f
+            inProcessor?.arm(MyPlayerCrossmixRole.Incoming, style, initialProgress = 0f)
+        }
+
+        incomingPlayer.setMediaItems(items, targetNextIndex, inStartMs)
         incomingPlayer.prepare()
         incomingPlayer.playWhenReady = true
         incomingPlayer.play()
@@ -459,25 +673,19 @@ class AudioFeatureManagers @Inject constructor(
                 outgoingPlayer = outgoingPlayer,
                 incomingPlayer = incomingPlayer,
                 requestedDurationMs = fadeDurationMs,
-                style = style
+                style = style,
+                prepared = prepared,
             )
         }
     }
 
-    /**
-     * MyPlayer frame-locked (`16ms`, `heardMs`) dual-deck crossfade ramp:
-     * 1. Keeps [outgoingPlayer] active and untouched until [incomingPlayer] is `STATE_READY`,
-     *    `isPlaying`, and actively advancing frames (`> 0`).
-     * 2. Only then promotes [incomingPlayer], arms [outProcessor] once, and steps every 16ms by
-     *    actual media time played (`movedMs`) while driving both hardware player volumes (`cos`/`sin`)
-     *    and [MyPlayerCrossmixAudioProcessor] filter sweeps.
-     */
     private suspend fun runMyPlayerDualDeckRamp(
         host: MyPlayerCrossfadeHost,
         outgoingPlayer: ExoPlayer,
         incomingPlayer: ExoPlayer,
         requestedDurationMs: Long,
-        style: MyPlayerCrossmixStyle
+        style: MyPlayerCrossmixStyle,
+        prepared: PreparedTransition? = null,
     ) {
         val outProcessor = deckFactory.crossmixProcessorFor(outgoingPlayer)
         val inProcessor = deckFactory.crossmixProcessorFor(incomingPlayer)
@@ -546,14 +754,65 @@ class AudioFeatureManagers @Inject constructor(
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = syncPlayPause()
             }.also { incomingPlayer.addListener(it) }
 
+            val plan = prepared?.plan
             val outRemMs = if (outgoingPlayer.duration > 0L) {
                 (outgoingPlayer.duration - outgoingPlayer.currentPosition).coerceAtLeast(800L)
             } else {
                 requestedDurationMs
             }
             val effectiveDurationMs = minOf(requestedDurationMs, outRemMs).coerceAtLeast(800L)
+            val scripted = plan != null && outProcessor != null && inProcessor != null
 
-            outProcessor?.arm(MyPlayerCrossmixRole.Outgoing, style, initialProgress = 0f)
+            if (scripted && plan != null && outProcessor != null && inProcessor != null) {
+                val outPos = outgoingPlayer.currentPosition.coerceAtLeast(0L)
+                val effectiveOutSpeed = if (plan.beatMatched) plan.outSpeed.coerceIn(0.88f, 1.15f) else outgoingPlayer.playbackParameters.speed
+                outgoingPlayer.playbackParameters = androidx.media3.common.PlaybackParameters(effectiveOutSpeed, 1f)
+                outProcessor.arm(
+                    MyPlayerCrossmixAudioProcessor.Script(
+                        role = CrossmixRole.Outgoing,
+                        style = plan.style,
+                        variation = plan.variation,
+                        lengthBeats = plan.effectiveLengthBeats,
+                        anchorMs = outPos.toDouble(),
+                        mediaPerBeatMs = plan.outBeatMs,
+                        musicalBeatMs = plan.outBeatMs,
+                        endBeat = plan.effectiveLengthBeats + plan.effectiveTailBeats,
+                        calibrationMs = outPos.toDouble(),
+                        calibrationNanos = System.nanoTime(),
+                        yieldAmount = plan.yieldAmount,
+                        swapBeat = plan.effectiveSwapBeat,
+                        mixIt = plan.mixIt,
+                    )
+                )
+                outgoingPlayer.volume = 1.0f
+                incomingPlayer.volume = 1.0f
+            } else {
+                outProcessor?.arm(MyPlayerCrossmixRole.Outgoing, style, initialProgress = 0f)
+            }
+
+            telemetryClearJob?.cancel()
+            val baseTelemetry = _automixTelemetry.value.takeIf { it.phase == AutoMixPhase.ARMED }
+                ?: AutoMixTelemetry(
+                    phase = AutoMixPhase.BLENDING,
+                    styleLabel = plan?.displayLabel ?: style.label,
+                    syncedBpm = prepared?.outAnalysis?.bpm?.toDouble(),
+                    outgoingBpm = prepared?.outAnalysis?.bpm?.toDouble(),
+                    incomingBpm = prepared?.inAnalysis?.bpm?.toDouble(),
+                    keyPairLabel = prepared?.keyPairLabel,
+                    harmonicTier = prepared?.harmonicTier,
+                    isVocalProtected = (plan?.yieldAmount ?: 0f) > 0.01f,
+                    isCustomMixIt = prepared?.isCustomMixIt == true,
+                    transitionDurationMs = effectiveDurationMs,
+                    outgoingTitle = outgoingPlayer.currentMediaItem?.mediaMetadata?.title?.toString() ?: "Track 1",
+                    outgoingArtist = outgoingPlayer.currentMediaItem?.mediaMetadata?.artist?.toString().orEmpty(),
+                    outgoingArtUri = outgoingPlayer.currentMediaItem?.mediaMetadata?.artworkUri?.toString(),
+                    outgoingDurationMs = outgoingPlayer.duration.coerceAtLeast(0L),
+                    incomingTitle = incomingPlayer.currentMediaItem?.mediaMetadata?.title?.toString() ?: "Track 2",
+                    incomingArtist = incomingPlayer.currentMediaItem?.mediaMetadata?.artist?.toString().orEmpty(),
+                    incomingArtUri = incomingPlayer.currentMediaItem?.mediaMetadata?.artworkUri?.toString(),
+                    incomingDurationMs = incomingPlayer.duration.coerceAtLeast(0L),
+                )
+            _automixTelemetry.value = baseTelemetry.copy(phase = AutoMixPhase.BLENDING, blendProgress = 0f)
 
             var heardMs = 0L
             var lastClock = SystemClock.elapsedRealtime()
@@ -579,16 +838,42 @@ class AudioFeatureManagers @Inject constructor(
                 lastPosition = position
 
                 val progress = (heardMs.toFloat() / effectiveDurationMs.toFloat()).coerceIn(0f, 1f)
-                outProcessor?.updateProgress(progress)
-                inProcessor?.updateProgress(progress)
+                _automixTelemetry.value = _automixTelemetry.value.copy(blendProgress = progress)
 
-                val (outGain, inGain) = equalPowerGains(progress)
-                outgoingPlayer.volume = (startOutgoingVolume * outGain).coerceIn(0f, 1f)
-                incomingPlayer.volume = inGain.coerceIn(0f, 1f)
+                if (scripted) {
+                    // Beat-lock fine phase compensation when beat grid differs subtly from player clock
+                    if (plan != null && !outProcessor!!.currentBeat.isNaN() && !inProcessor!!.currentBeat.isNaN()) {
+                        val beatDelta = (inProcessor.currentBeat - outProcessor.currentBeat).toDouble()
+                        val errMs = beatDelta * plan.inMediaPerBeat
+                        if (errMs in -350.0..350.0) {
+                            inProcessor.setBeatLockDelay(maxOf(0.0, errMs))
+                        }
+                    }
+                } else {
+                    outProcessor?.updateProgress(progress)
+                    inProcessor?.updateProgress(progress)
+
+                    val (outGain, inGain) = equalPowerGains(progress)
+                    outgoingPlayer.volume = (startOutgoingVolume * outGain).coerceIn(0f, 1f)
+                    incomingPlayer.volume = inGain.coerceIn(0f, 1f)
+                }
             }
 
             inProcessor?.finish()
             incomingPlayer.volume = 1.0f
+            if (plan != null && abs(incomingPlayer.playbackParameters.speed - 1.0f) > 0.002f) {
+                incomingPlayer.playbackParameters = androidx.media3.common.PlaybackParameters.DEFAULT
+            }
+            _automixTelemetry.value = _automixTelemetry.value.copy(
+                phase = AutoMixPhase.MIX_COMPLETED,
+                blendProgress = 1f,
+            )
+            telemetryClearJob = CoroutineScope(Dispatchers.Main).launch {
+                delay(3_200L)
+                if (_automixTelemetry.value.phase == AutoMixPhase.MIX_COMPLETED) {
+                    _automixTelemetry.value = AutoMixTelemetry()
+                }
+            }
         } finally {
             followListener?.let { runCatching { incomingPlayer.removeListener(it) } }
             pendingIncomingPlayer = null
@@ -706,7 +991,13 @@ class AudioFeatureManagers @Inject constructor(
     fun release() {
         crossfadeMonitorJob?.cancel()
         crossfadeMonitorJob = null
+        preparePlanJob?.cancel()
+        preparePlanJob = null
+        telemetryClearJob?.cancel()
+        telemetryClearJob = null
+        _automixTelemetry.value = AutoMixTelemetry()
         abortActiveCrossfade(null)
+        runCatching { analysisRepository.release() }
         transitionListener?.let { oldListener ->
             runCatching { attachedPlayer?.removeListener(oldListener) }
         }

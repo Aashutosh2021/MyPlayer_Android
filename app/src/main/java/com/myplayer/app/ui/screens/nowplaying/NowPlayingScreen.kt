@@ -73,6 +73,7 @@ fun NowPlayingScreen(
     onRemoveDownloadClick: () -> Unit = {},
     onExportAudioFileClick: (String) -> Unit = {},
     audioQuality: AudioQualityInfo = AudioQualityInfo(),
+    automixTelemetry: com.myplayer.app.playback.automix.AutoMixTelemetry = com.myplayer.app.playback.automix.AutoMixTelemetry(),
     lyricsViewModel: LyricsViewModel = hiltViewModel(),
     queue: List<com.myplayer.app.data.local.entity.SongEntity> = emptyList(),
     onPlayQueueIndex: (Int) -> Unit = {},
@@ -154,8 +155,12 @@ fun NowPlayingScreen(
     }
 
     if (showQualityDetails) {
+        val liveUsbStatus by com.myplayer.app.playback.BitPerfectUsbController.liveStatus.collectAsState()
         SignalPathInspectorDialog(
             qualityInfo = audioQuality,
+            eqEnabled = myplayerState.eqEnabled,
+            spatialEnabled = myplayerState.spatialAudioEnabled,
+            usbStatus = liveUsbStatus,
             onDismiss = { showQualityDetails = false }
         )
     }
@@ -286,6 +291,7 @@ fun NowPlayingScreen(
                 onRemoveDownloadClick = onRemoveDownloadClick,
                 onExportAudioFileClick = onExportAudioFileClick,
                 audioQuality = audioQuality,
+                automixTelemetry = automixTelemetry,
                 lyricsViewModel = lyricsViewModel,
                 onOpenCustomizeStyles = onOpenCustomizeStyles
             )

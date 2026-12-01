@@ -48,7 +48,7 @@ import com.myplayer.app.ui.components.ClayIconButton
 import com.myplayer.app.ui.theme.*
 import kotlinx.coroutines.launch
 
-private enum class SubScreen { MAIN, STREAMING_QUALITY, DOWNLOAD_QUALITY, EQUALIZER_15, AUDIO_LAB }
+private enum class SubScreen { MAIN, STREAMING_QUALITY, DOWNLOAD_QUALITY, EQUALIZER_15 }
 
 @Composable
 fun AudioAndPlaybackScreen(
@@ -62,13 +62,8 @@ fun AudioAndPlaybackScreen(
     val context = LocalContext.current
 
     var currentSubScreen by remember { mutableStateOf(SubScreen.MAIN) }
-    var showLoudnessDialog by remember { mutableStateOf(false) }
     var showClarityPresetDialog by remember { mutableStateOf(false) }
-    var showSpatialDialog by remember { mutableStateOf(false) }
-    var showAndroid14DacDialog by remember { mutableStateOf(false) }
-    val supportsDirectUsbDac = remember {
-        com.myplayer.app.playback.BitPerfectUsbController.isAndroid14OrHigher()
-    }
+    val usbStatus by com.myplayer.app.playback.BitPerfectUsbController.liveStatus.collectAsState()
     var isBatteryUnrestricted by remember { mutableStateOf(featureManagers.isBatteryUnrestricted()) }
 
     androidx.activity.compose.BackHandler(enabled = currentSubScreen != SubScreen.MAIN) {
@@ -105,14 +100,6 @@ fun AudioAndPlaybackScreen(
                 onSelectPreset = { scope.launch { store.setEqPreset(it) } },
                 onBandChange = { idx, db -> scope.launch { store.setEqBandGain(idx, db, state.eqBandGains) } },
                 onReset = { scope.launch { store.setEqPreset(Eq15Preset.DEFAULT) } },
-                onBack = { currentSubScreen = SubScreen.MAIN }
-            )
-            return
-        }
-        SubScreen.AUDIO_LAB -> {
-            val stateHolder = myplayerState ?: com.myplayer.app.ui.myplayer.rememberMyPlayerUiStateHolder()
-            com.myplayer.app.ui.myplayer.MyPlayerAudioFxScreen(
-                myplayerState = stateHolder,
                 onBack = { currentSubScreen = SubScreen.MAIN }
             )
             return
@@ -158,30 +145,20 @@ fun AudioAndPlaybackScreen(
         ) {
             item {
                 Text(
-                    "Equalizer & Audio Lab FX",
+                    "15-Band Hardware Equalizer",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(top = 8.dp, bottom = 4.dp, start = 4.dp)
                 )
             }
 
-            // 1. Equalizer (15-band hardware acoustic tuning)
+            // 1. Equalizer (15-band hardware acoustic tuning; Studio Audio FX Lab lives directly in Sound & Quality)
             item {
                 SettingsRowNav(
                     icon = Icons.Default.Equalizer,
-                    title = "Equalizer",
+                    title = "15-Band Equalizer",
                     subtitle = "${if (state.eqEnabled) "On" else "Off"} • ${state.eqPreset.label} • 15-band hardware acoustic tuning",
                     onClick = { currentSubScreen = SubScreen.EQUALIZER_15 }
-                )
-            }
-
-            // 2. Audio FX Lab (Apple Crossfade, Reverb, Spatial, Loudness, Speed/Pitch)
-            item {
-                SettingsRowNav(
-                    icon = Icons.Default.Tune,
-                    title = "Audio FX Lab",
-                    subtitle = "Apple Crossfade, Reverb, 3D Spatial, Loudness Boost, Speed & Pitch",
-                    onClick = { currentSubScreen = SubScreen.AUDIO_LAB }
                 )
             }
 
@@ -214,23 +191,19 @@ fun AudioAndPlaybackScreen(
                 )
             }
 
-            // 3. Bit-Perfect Mode (Android 14+ required for Direct High-Quality USB DAC)
+            // 3. Bit-Perfect Mode (Direct USB Audio / AAudio Exclusive / Android 14+ Bit-Perfect Mixer)
             item {
                 SettingsRowToggle(
                     icon = Icons.Default.Tune,
                     title = "Bit-Perfect Mode (Direct DAC)",
-                    subtitle = if (!supportsDirectUsbDac) {
-                        "Android 14+ required for direct high-quality USB DAC output"
+                    subtitle = if (usbStatus.bitPerfectActive) {
+                        "On • ${usbStatus.activeTier.label} (${usbStatus.activeBitDepth}-bit / ${usbStatus.activeSampleRateHz} Hz)"
                     } else {
-                        "Bypass DSP & OS mixer for bit-exact USB DAC output (up to 96 kHz)"
+                        "Direct usbdevfs / AAudio / Bit-Perfect Mixer (up to 384 kHz)"
                     },
-                    checked = supportsDirectUsbDac && state.bitPerfectMode,
+                    checked = state.bitPerfectMode,
                     onCheckedChange = { enabled ->
-                        if (enabled && !supportsDirectUsbDac) {
-                            showAndroid14DacDialog = true
-                        } else {
-                            scope.launch { store.setBitPerfect(enabled) }
-                        }
+                        scope.launch { store.setBitPerfect(enabled) }
                     }
                 )
             }
@@ -280,25 +253,100 @@ fun AudioAndPlaybackScreen(
                 )
             }
 
-            // 8. USB Exclusive Output (Android 14+ required)
+            // 8. USB Exclusive Output (Direct usbdevfs / AAudio / Bit-Perfect Mixer)
             item {
                 SettingsRowToggle(
                     icon = Icons.Default.Usb,
                     title = "USB Exclusive Output",
                     subtitle = when {
-                        !supportsDirectUsbDac -> "Requires Android 14+ for direct high-quality USB DAC"
-                        state.usbExclusiveOutput -> "On • Direct Bit-Perfect USB active (up to 96 kHz, OS Mixer Bypassed)"
-                        else -> "Off • Needs a USB DAC and Android 14+"
+                        usbStatus.bitPerfectActive ->
+                            "On • ${usbStatus.activeTier.label} (${usbStatus.activeBitDepth}-bit / ${usbStatus.activeSampleRateHz} Hz)"
+                        state.usbExclusiveOutput ->
+                            "On • Direct usbdevfs / AAudio / Bit-Perfect Mixer (up to 384 kHz)"
+                        else ->
+                            "Direct usbdevfs / AAudio / Bit-Perfect Mixer (up to 384 kHz)"
                     },
-                    checked = supportsDirectUsbDac && state.usbExclusiveOutput,
+                    checked = state.usbExclusiveOutput,
                     onCheckedChange = { enabled ->
-                        if (enabled && !supportsDirectUsbDac) {
-                            showAndroid14DacDialog = true
-                        } else {
-                            scope.launch { store.setUsbExclusive(enabled) }
-                        }
+                        scope.launch { store.setUsbExclusive(enabled) }
                     }
                 )
+            }
+
+            if (usbStatus.permissionRequired) {
+                item {
+                    SettingsRowNav(
+                        icon = Icons.Default.Usb,
+                        title = "Grant USB DAC Permission",
+                        subtitle = "Allow direct usbdevfs access for ${usbStatus.deviceName ?: "USB DAC"}",
+                        onClick = { com.myplayer.app.playback.BitPerfectUsbController.requestUsbPermission() }
+                    )
+                }
+            }
+
+            // 8b. PassBlockers Diagnostic & 1-Tap Bypass / Restore
+            item {
+                val activeBlockers = remember(state) {
+                    com.myplayer.app.playback.usb.detectPassBlockers(state)
+                }
+                if ((state.bitPerfectMode || state.usbExclusiveOutput || usbStatus.connected) &&
+                    (activeBlockers.isNotEmpty() || state.hasPassBlockersSnapshot)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.VerifiedUser,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (activeBlockers.isNotEmpty()) {
+                                        "Active DSP: ${activeBlockers.joinToString(", ") { it.label }}"
+                                    } else {
+                                        "Direct Signal Path Clear"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (activeBlockers.isNotEmpty()) {
+                                        "Bypass active FX for strict bit-exact output"
+                                    } else {
+                                        "Previous FX preset saved & ready to restore"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            if (activeBlockers.isNotEmpty()) {
+                                TextButton(onClick = { scope.launch { store.bypassPassBlockers(state) } }) {
+                                    Text("Bypass All", fontWeight = FontWeight.Bold)
+                                }
+                            } else if (state.hasPassBlockersSnapshot) {
+                                TextButton(onClick = { scope.launch { store.restorePassBlockers() } }) {
+                                    Text("Restore FX", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // 9. Internal Direct Output
@@ -306,7 +354,7 @@ fun AudioAndPlaybackScreen(
                 SettingsRowToggle(
                     icon = Icons.Default.Memory,
                     title = "Internal Direct Output",
-                    subtitle = "Direct hardware path without OS resampling",
+                    subtitle = "AAudio Exclusive path bypassing OS mixer when supported",
                     checked = state.internalDirectOutput,
                     onCheckedChange = { scope.launch { store.setInternalDirect(it) } }
                 )
@@ -317,7 +365,13 @@ fun AudioAndPlaybackScreen(
                 SettingsRowToggle(
                     icon = Icons.AutoMirrored.Filled.VolumeUp,
                     title = "Software Volume (USB DAC)",
-                    subtitle = "Use DAC hardware volume when available",
+                    subtitle = if (state.softwareVolumeUsb) {
+                        "Digital player volume active (software attenuation)"
+                    } else if (usbStatus.hardwareVolumeSupported) {
+                        "DAC Hardware Volume (${String.format(java.util.Locale.US, "%.1f dB", usbStatus.hardwareVolumeDb ?: 0.0)})"
+                    } else {
+                        "Use DAC hardware volume when available"
+                    },
                     checked = state.softwareVolumeUsb,
                     onCheckedChange = { scope.launch { store.setSoftwareVolumeUsb(it) } }
                 )
@@ -367,107 +421,80 @@ fun AudioAndPlaybackScreen(
                     onCheckedChange = { scope.launch { store.setClaritySpatialBypass(it) } }
                 )
             }
-        }
-    }
 
-    // LOUDNESS NORMALIZATION DIALOG
-    if (showLoudnessDialog) {
-        Dialog(onDismissRequest = { showLoudnessDialog = false }) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 6.dp
-            ) {
-                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Text(
-                        "Loudness\nNormalization",
-                        color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                    )
-                    Text(
-                        "Evens out volume jumps between tracks. Bypassed in Bit-Perfect and USB exclusive modes.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    LoudnessMode.entries.forEach { mode ->
+            item {
+                Text(
+                    "DJ AutoMix Pro & Haptics",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 14.dp, bottom = 4.dp, start = 4.dp)
+                )
+            }
+
+            // 17. AutoMix Pro (BPM + Camelot Key + Vocal-Gap Cues)
+            item {
+                SettingsRowToggle(
+                    icon = Icons.Default.QueueMusic,
+                    title = "Pro DJ AutoMix (BPM & Harmonic Key)",
+                    subtitle = if (state.autoMixProEnabled) {
+                        "Analyzes BPM, downbeats, Camelot key & vocal gaps during crossfade"
+                    } else {
+                        "Fixed-curve crossfade ramp"
+                    },
+                    checked = state.autoMixProEnabled,
+                    onCheckedChange = { scope.launch { store.setAutoMixProEnabled(it) } }
+                )
+            }
+
+            // 18. Music Haptics (Audio-Synced Vibration)
+            item {
+                SettingsRowToggle(
+                    icon = Icons.Default.Vibration,
+                    title = "Music Haptics",
+                    subtitle = if (state.musicHapticsEnabled) {
+                        "On • ${state.musicHapticsMode.label} (${state.musicHapticsIntensity.label})"
+                    } else {
+                        "Real-time beat & bass vibration feedback (auto-bypassed on USB DAC)"
+                    },
+                    checked = state.musicHapticsEnabled,
+                    onCheckedChange = { scope.launch { store.setMusicHapticsEnabled(it) } }
+                )
+            }
+
+            if (state.musicHapticsEnabled) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { scope.launch { store.setLoudnessMode(mode) } }
-                                .padding(vertical = 8.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            RadioButton(
-                                selected = state.loudnessMode == mode,
-                                onClick = { scope.launch { store.setLoudnessMode(mode) } },
-                                colors = RadioButtonDefaults.colors(
-                                    selectedColor = MaterialTheme.colorScheme.primary,
-                                    unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Column {
-                                Text(
-                                    mode.title,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
-                                )
-                                Text(
-                                    mode.description,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodySmall
+                            com.myplayer.app.playback.haptics.MusicHapticsMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = state.musicHapticsMode == mode,
+                                    onClick = { scope.launch { store.setMusicHapticsMode(mode) } },
+                                    label = { Text(mode.label, maxLines = 1, fontSize = 12.sp) },
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
                         }
-                    }
-                    TextButton(
-                        onClick = { showLoudnessDialog = false },
-                        modifier = Modifier.align(Alignment.End),
-                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
-                    ) {
-                        Text("Done", fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-    }
-
-    // ANDROID 14+ REQUIRED DIALOG FOR DIRECT USB DAC
-    if (showAndroid14DacDialog) {
-        Dialog(onDismissRequest = { showAndroid14DacDialog = false }) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 6.dp
-            ) {
-                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Usb,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            "Android 14+ Required",
-                            color = MaterialTheme.colorScheme.onSurface,
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                        )
-                    }
-                    Text(
-                        "Direct high-quality USB DAC output (Bit-Perfect / OS Mixer Bypass) requires Android 14 or higher. " +
-                            "Your device is currently running Android ${android.os.Build.VERSION.RELEASE}.\n\n" +
-                            "Standard USB DAC audio playback will still work through the Android audio system.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    TextButton(
-                        onClick = { showAndroid14DacDialog = false },
-                        modifier = Modifier.align(Alignment.End),
-                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
-                    ) {
-                        Text("Got it", fontWeight = FontWeight.Bold)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            com.myplayer.app.playback.haptics.MusicHapticsIntensity.entries.forEach { intensity ->
+                                FilterChip(
+                                    selected = state.musicHapticsIntensity == intensity,
+                                    onClick = { scope.launch { store.setMusicHapticsIntensity(intensity) } },
+                                    label = { Text(intensity.label, maxLines = 1, fontSize = 12.sp) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -527,134 +554,6 @@ fun AudioAndPlaybackScreen(
                     }
                     TextButton(
                         onClick = { showClarityPresetDialog = false },
-                        modifier = Modifier.align(Alignment.End),
-                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
-                    ) {
-                        Text("Done", fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-    }
-
-    // 3D SPATIAL AUDIO DIALOG
-    if (showSpatialDialog) {
-        Dialog(onDismissRequest = { showSpatialDialog = false }) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 6.dp
-            ) {
-                Column(
-                    modifier = Modifier
-                        .padding(24.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Text(
-                        "3D Spatial Audio\n& Soundstage",
-                        color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                    )
-                    Text(
-                        "Projects headphone audio outside your head using Brown & Duda's spherical head model, eliminating in-head fatigue.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "Enable Spatial Audio",
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Switch(
-                            checked = state.spatialAudioEnabled,
-                            onCheckedChange = { scope.launch { store.setSpatialAudioEnabled(it) } }
-                        )
-                    }
-
-                    HorizontalDivider()
-
-                    Text(
-                        "Virtualization Mode",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    SpatialMode.entries.forEach { mode ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { scope.launch { store.setSpatialMode(mode) } }
-                                .padding(vertical = 8.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = state.spatialMode == mode,
-                                onClick = { scope.launch { store.setSpatialMode(mode) } }
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Column {
-                                Text(
-                                    mode.title,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    mode.description,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-
-                    if (state.spatialMode == SpatialMode.SPEAKERS) {
-                        HorizontalDivider()
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Virtual Speaker Angle", style = MaterialTheme.typography.labelMedium)
-                            Text(
-                                "±${state.spatialSpeakerAngle.toInt()}°",
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Slider(
-                            value = state.spatialSpeakerAngle,
-                            onValueChange = { scope.launch { store.setSpatialSpeakerAngle(it) } },
-                            valueRange = 15f..60f,
-                            steps = 9
-                        )
-                    }
-
-                    HorizontalDivider()
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Spatial Intensity", style = MaterialTheme.typography.labelMedium)
-                        Text(
-                            "${(state.spatialAmount * 100).toInt()}%",
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Slider(
-                        value = state.spatialAmount,
-                        onValueChange = { scope.launch { store.setSpatialAmount(it) } },
-                        valueRange = 0f..1f
-                    )
-
-                    TextButton(
-                        onClick = { showSpatialDialog = false },
                         modifier = Modifier.align(Alignment.End),
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
                     ) {

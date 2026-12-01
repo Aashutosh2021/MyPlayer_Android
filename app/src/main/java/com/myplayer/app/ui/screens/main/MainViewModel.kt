@@ -43,6 +43,9 @@ class MainViewModel @Inject constructor(
     val isShuffleOn = musicController.isShuffleOn
     val repeatMode = musicController.repeatMode
     val currentAudioQuality = musicController.currentAudioQuality
+    val automixTelemetry = musicController.automixTelemetry
+    fun setPlaylistMixContext(playlistId: Long?, mixItEnabled: Boolean) =
+        musicController.setPlaylistMixContext(playlistId, mixItEnabled)
     val playbackQueue = musicController.playbackQueue
     val playbackError = musicController.playbackError
     fun clearPlaybackError() = musicController.clearPlaybackError()

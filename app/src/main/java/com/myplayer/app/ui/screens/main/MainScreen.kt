@@ -370,6 +370,7 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                         navController.navigate("playlist_detail/$playlistId") { launchSingleTop = true }
                     },
                     onPlaySong = { songs, index ->
+                        viewModel.setPlaylistMixContext(null, false)
                         viewModel.playPlaylist(songs, index)
                         navController.navigate(Screen.NowPlaying.route) { launchSingleTop = true }
                     },
@@ -432,6 +433,7 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                 val isDownloaded by viewModel.isCurrentSongDownloaded.collectAsStateWithLifecycle()
                 val isDownloading by viewModel.isCurrentSongDownloading.collectAsStateWithLifecycle()
                 val currentAudioQuality by viewModel.currentAudioQuality.collectAsStateWithLifecycle()
+                val automixTelemetry by viewModel.automixTelemetry.collectAsStateWithLifecycle()
                 val positionState = viewModel.currentPosition.collectAsStateWithLifecycle()
                 val queue by viewModel.playbackQueue.collectAsStateWithLifecycle()
                 NowPlayingScreen(
@@ -443,6 +445,7 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                     onRemoveDownloadClick = { viewModel.removeCurrentSongDownload() },
                     onExportAudioFileClick = { fmt -> viewModel.exportCurrentSongAsFile(fmt) },
                     audioQuality = currentAudioQuality,
+                    automixTelemetry = automixTelemetry,
                     title = displayTitle,
                     artist = displayArtist,
                     artUri = currentSong?.albumArt ?: currentOnlineSong?.thumbnailUrl,

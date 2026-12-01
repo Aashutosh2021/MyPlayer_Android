@@ -101,6 +101,11 @@ class MusicController @Inject constructor(
     val repeatMode: StateFlow<Int> = playbackStateManager.repeatMode
     val sleepTimerRemainingSeconds: StateFlow<Long> = sleepTimerManager.sleepTimerRemainingSeconds
     val currentAudioQuality: StateFlow<AudioQualityInfo> = playbackRouter.currentAudioQuality
+    val automixTelemetry: StateFlow<com.myplayer.app.playback.automix.AutoMixTelemetry> = audioFeatureManagers.automixTelemetry
+
+    fun setPlaylistMixContext(playlistId: Long?, mixItEnabled: Boolean) {
+        audioFeatureManagers.setPlaylistMixContext(playlistId, mixItEnabled)
+    }
 
     private var positionJob: Job? = null
 

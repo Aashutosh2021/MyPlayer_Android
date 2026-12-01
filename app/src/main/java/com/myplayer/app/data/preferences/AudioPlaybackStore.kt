@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.myplayer.app.playback.BitPerfectUsbController
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -92,7 +93,14 @@ data class AudioPlaybackState(
     val spatialAudioEnabled: Boolean = false,
     val spatialMode: SpatialMode = SpatialMode.SPEAKERS,
     val spatialSpeakerAngle: Float = 30f,
-    val spatialAmount: Float = 1.0f
+    val spatialAmount: Float = 1.0f,
+    val musicHapticsEnabled: Boolean = false,
+    val musicHapticsMode: com.myplayer.app.playback.haptics.MusicHapticsMode =
+        com.myplayer.app.playback.haptics.MusicHapticsMode.WHOLE_SONG,
+    val musicHapticsIntensity: com.myplayer.app.playback.haptics.MusicHapticsIntensity =
+        com.myplayer.app.playback.haptics.MusicHapticsIntensity.MEDIUM,
+    val autoMixProEnabled: Boolean = true,
+    val hasPassBlockersSnapshot: Boolean = false,
 )
 
 object AudioQualityFallbackHelper {
@@ -170,6 +178,11 @@ class AudioPlaybackStore @Inject constructor(
         val SPATIAL_MODE = stringPreferencesKey("spatial_mode")
         val SPATIAL_SPEAKER_ANGLE = androidx.datastore.preferences.core.floatPreferencesKey("spatial_speaker_angle")
         val SPATIAL_AMOUNT = androidx.datastore.preferences.core.floatPreferencesKey("spatial_amount")
+        val MUSIC_HAPTICS_ENABLED = booleanPreferencesKey("music_haptics_enabled")
+        val MUSIC_HAPTICS_MODE = stringPreferencesKey("music_haptics_mode")
+        val MUSIC_HAPTICS_INTENSITY = stringPreferencesKey("music_haptics_intensity")
+        val AUTOMIX_PRO_ENABLED = booleanPreferencesKey("automix_pro_enabled")
+        val PASS_BLOCKERS_SNAPSHOT = stringPreferencesKey("pass_blockers_snapshot")
     }
 
     val stateFlow: Flow<AudioPlaybackState> = context.audioPlaybackDataStore.data.map { prefs ->
@@ -180,12 +193,12 @@ class AudioPlaybackStore @Inject constructor(
         AudioPlaybackState(
             streamingQuality = runCatching { AudioQualityTier.valueOf(prefs[Keys.STREAM_QUALITY] ?: "DOLBY_ATMOS") }.getOrDefault(AudioQualityTier.DOLBY_ATMOS),
             downloadQuality = runCatching { AudioQualityTier.valueOf(prefs[Keys.DOWNLOAD_QUALITY] ?: "DOLBY_ATMOS") }.getOrDefault(AudioQualityTier.DOLBY_ATMOS),
-            bitPerfectMode = (android.os.Build.VERSION.SDK_INT >= 34) && (prefs[Keys.BIT_PERFECT] ?: false),
+            bitPerfectMode = (android.os.Build.VERSION.SDK_INT >= BitPerfectUsbController.MIN_DIRECT_DAC_API) && (prefs[Keys.BIT_PERFECT] ?: false),
             crossfadeEnabled = prefs[Keys.CROSSFADE] ?: false,
             crossfadeSeconds = (prefs[Keys.CROSSFADE_SECONDS] ?: 6).coerceIn(1, 12),
             keepScreenAwakeLyrics = prefs[Keys.KEEP_AWAKE_LYRICS] ?: false,
             downloadSyncedLyrics = prefs[Keys.DOWNLOAD_LRC] ?: true,
-            usbExclusiveOutput = (android.os.Build.VERSION.SDK_INT >= 34) && (prefs[Keys.USB_EXCLUSIVE] ?: false),
+            usbExclusiveOutput = (android.os.Build.VERSION.SDK_INT >= BitPerfectUsbController.MIN_DIRECT_DAC_API) && (prefs[Keys.USB_EXCLUSIVE] ?: false),
             internalDirectOutput = prefs[Keys.INTERNAL_DIRECT] ?: false,
             softwareVolumeUsb = prefs[Keys.SW_VOLUME_USB] ?: false,
             loudnessMode = runCatching { LoudnessMode.valueOf(prefs[Keys.LOUDNESS_MODE] ?: "OFF") }.getOrDefault(LoudnessMode.OFF),
@@ -200,7 +213,12 @@ class AudioPlaybackStore @Inject constructor(
             spatialAudioEnabled = prefs[Keys.SPATIAL_AUDIO_ENABLED] ?: false,
             spatialMode = runCatching { SpatialMode.valueOf(prefs[Keys.SPATIAL_MODE] ?: "SPEAKERS") }.getOrDefault(SpatialMode.SPEAKERS),
             spatialSpeakerAngle = prefs[Keys.SPATIAL_SPEAKER_ANGLE] ?: 30f,
-            spatialAmount = prefs[Keys.SPATIAL_AMOUNT] ?: 1.0f
+            spatialAmount = prefs[Keys.SPATIAL_AMOUNT] ?: 1.0f,
+            musicHapticsEnabled = prefs[Keys.MUSIC_HAPTICS_ENABLED] ?: false,
+            musicHapticsMode = com.myplayer.app.playback.haptics.MusicHapticsMode.fromName(prefs[Keys.MUSIC_HAPTICS_MODE]),
+            musicHapticsIntensity = com.myplayer.app.playback.haptics.MusicHapticsIntensity.fromName(prefs[Keys.MUSIC_HAPTICS_INTENSITY]),
+            autoMixProEnabled = prefs[Keys.AUTOMIX_PRO_ENABLED] ?: true,
+            hasPassBlockersSnapshot = !prefs[Keys.PASS_BLOCKERS_SNAPSHOT].isNullOrBlank(),
         )
     }
 
@@ -211,7 +229,7 @@ class AudioPlaybackStore @Inject constructor(
     suspend fun setStreamingQuality(tier: AudioQualityTier) = update { it[Keys.STREAM_QUALITY] = tier.name }
     suspend fun setDownloadQuality(tier: AudioQualityTier) = update { it[Keys.DOWNLOAD_QUALITY] = tier.name }
     suspend fun setBitPerfect(enabled: Boolean) = update {
-        val allow = enabled && android.os.Build.VERSION.SDK_INT >= 34
+        val allow = enabled && android.os.Build.VERSION.SDK_INT >= BitPerfectUsbController.MIN_DIRECT_DAC_API
         it[Keys.BIT_PERFECT] = allow
         if (!allow) it[Keys.USB_EXCLUSIVE] = false
     }
@@ -224,7 +242,7 @@ class AudioPlaybackStore @Inject constructor(
     suspend fun setKeepAwakeLyrics(enabled: Boolean) = update { it[Keys.KEEP_AWAKE_LYRICS] = enabled }
     suspend fun setDownloadSyncedLyrics(enabled: Boolean) = update { it[Keys.DOWNLOAD_LRC] = enabled }
     suspend fun setUsbExclusive(enabled: Boolean) = update {
-        val allow = enabled && android.os.Build.VERSION.SDK_INT >= 34
+        val allow = enabled && android.os.Build.VERSION.SDK_INT >= BitPerfectUsbController.MIN_DIRECT_DAC_API
         it[Keys.USB_EXCLUSIVE] = allow
         if (allow) it[Keys.BIT_PERFECT] = true
     }
@@ -257,4 +275,54 @@ class AudioPlaybackStore @Inject constructor(
     suspend fun setSpatialMode(mode: SpatialMode) = update { it[Keys.SPATIAL_MODE] = mode.name }
     suspend fun setSpatialSpeakerAngle(angle: Float) = update { it[Keys.SPATIAL_SPEAKER_ANGLE] = angle.coerceIn(15f, 60f) }
     suspend fun setSpatialAmount(amount: Float) = update { it[Keys.SPATIAL_AMOUNT] = amount.coerceIn(0f, 1f) }
+    suspend fun setMusicHapticsEnabled(enabled: Boolean) = update { it[Keys.MUSIC_HAPTICS_ENABLED] = enabled }
+    suspend fun setMusicHapticsMode(mode: com.myplayer.app.playback.haptics.MusicHapticsMode) = update {
+        it[Keys.MUSIC_HAPTICS_MODE] = mode.name
+    }
+    suspend fun setMusicHapticsIntensity(intensity: com.myplayer.app.playback.haptics.MusicHapticsIntensity) = update {
+        it[Keys.MUSIC_HAPTICS_INTENSITY] = intensity.name
+    }
+    suspend fun setAutoMixProEnabled(enabled: Boolean) = update { it[Keys.AUTOMIX_PRO_ENABLED] = enabled }
+
+    suspend fun bypassPassBlockers(currentState: AudioPlaybackState) = update { prefs ->
+        val snap = com.myplayer.app.playback.usb.PassBlockersSnapshot(
+            eqEnabled = currentState.eqEnabled,
+            studioMasterClarity = currentState.studioMasterClarity,
+            spatialAudioEnabled = currentState.spatialAudioEnabled,
+            dolbySurroundAtmos = currentState.dolbySurroundAtmos,
+            loudnessModeName = currentState.loudnessMode.name,
+            crossfadeEnabled = currentState.crossfadeEnabled,
+            musicHapticsEnabled = currentState.musicHapticsEnabled,
+        )
+        prefs[Keys.PASS_BLOCKERS_SNAPSHOT] = kotlinx.serialization.json.Json.encodeToString(
+            com.myplayer.app.playback.usb.PassBlockersSnapshot.serializer(),
+            snap
+        )
+        prefs[Keys.EQ_ENABLED] = false
+        prefs[Keys.STUDIO_CLARITY] = false
+        prefs[Keys.SPATIAL_AUDIO_ENABLED] = false
+        prefs[Keys.DOLBY_SURROUND_ATMOS] = false
+        prefs[Keys.SYSTEM_FX] = false
+        prefs[Keys.LOUDNESS_MODE] = LoudnessMode.OFF.name
+        prefs[Keys.CROSSFADE] = false
+        prefs[Keys.MUSIC_HAPTICS_ENABLED] = false
+    }
+
+    suspend fun restorePassBlockers() = update { prefs ->
+        val raw = prefs[Keys.PASS_BLOCKERS_SNAPSHOT] ?: return@update
+        val snap = runCatching {
+            kotlinx.serialization.json.Json.decodeFromString(
+                com.myplayer.app.playback.usb.PassBlockersSnapshot.serializer(),
+                raw
+            )
+        }.getOrNull() ?: return@update
+        prefs[Keys.EQ_ENABLED] = snap.eqEnabled
+        prefs[Keys.STUDIO_CLARITY] = snap.studioMasterClarity
+        prefs[Keys.SPATIAL_AUDIO_ENABLED] = snap.spatialAudioEnabled
+        prefs[Keys.DOLBY_SURROUND_ATMOS] = snap.dolbySurroundAtmos
+        prefs[Keys.LOUDNESS_MODE] = snap.loudnessModeName
+        prefs[Keys.CROSSFADE] = snap.crossfadeEnabled
+        prefs[Keys.MUSIC_HAPTICS_ENABLED] = snap.musicHapticsEnabled
+        prefs.remove(Keys.PASS_BLOCKERS_SNAPSHOT)
+    }
 }

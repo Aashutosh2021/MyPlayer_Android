@@ -29,6 +29,12 @@ class MyPlayerApplication : Application(), Configuration.Provider, ImageLoaderFa
     // Dedicated Artwork Engine repository provider for Coil
     @Inject lateinit var artworkRepositoryProvider: Provider<ArtworkRepository>
 
+    // Eagerly attach Audio Lab DSP bridge at startup so MixerCard, 3D Stage, and FX controls
+    // are immediately available even before MusicService / ExoPlayer starts playback.
+    @Inject lateinit var audioFxService: com.myplayer.app.myplayerfx.AudioFxService
+    @Inject lateinit var masterAudioDspProcessor: com.myplayer.app.playback.dsp.MasterAudioDspProcessor
+    @Inject lateinit var mixerStore: com.myplayer.app.myplayerfx.mixer.MixerStore
+
     override fun onCreate() {
         super.onCreate()
         // NewPipe is initialized inside InnertubeApi (injected singleton),
@@ -38,6 +44,14 @@ class MyPlayerApplication : Application(), Configuration.Provider, ImageLoaderFa
         // All checks run on Dispatchers.IO — this DOES NOT block the main thread.
         // Observe securityManager.securityStatus from MainActivity for results.
         securityManager.initialize()
+
+        // Attach Audio FX Lab bridge eagerly so Mixer & 3D Stage work immediately before playback
+        com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.attach(
+            fx = audioFxService,
+            dsp = masterAudioDspProcessor,
+            mixer = mixerStore,
+            context = this
+        )
 
         // Background update checking
         UpdateCheckScheduler.schedulePeriodicCheck(this)

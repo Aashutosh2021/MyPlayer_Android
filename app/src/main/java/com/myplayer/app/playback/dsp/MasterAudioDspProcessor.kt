@@ -100,6 +100,9 @@ class MasterAudioDspProcessor @Inject constructor() : BaseAudioProcessor() {
         @Volatile private var libLoaded = false
         @Volatile private var libError: String? = null
 
+        val isNativeLibraryLoaded: Boolean
+            get() = libLoaded
+
         init {
             try {
                 System.loadLibrary("lastwave_audio_engine")

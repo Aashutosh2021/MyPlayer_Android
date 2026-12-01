@@ -29,13 +29,15 @@ object DatabaseModule {
             AppDatabase.MIGRATION_3_4,
             AppDatabase.MIGRATION_4_5,
             AppDatabase.MIGRATION_5_6,
-            AppDatabase.MIGRATION_6_7
+            AppDatabase.MIGRATION_6_7,
+            AppDatabase.MIGRATION_7_8
         )
         .build()
     }
 
     @Provides fun provideSongDao(db: AppDatabase): SongDao = db.songDao()
     @Provides fun providePlaylistDao(db: AppDatabase): PlaylistDao = db.playlistDao()
+    @Provides fun providePlaylistTransitionDao(db: AppDatabase): PlaylistTransitionDao = db.playlistTransitionDao()
     @Provides fun provideFavoriteDao(db: AppDatabase): FavoriteDao = db.favoriteDao()
     @Provides fun provideFolderDao(db: AppDatabase): FolderDao = db.folderDao()
     @Provides fun provideRecentHistoryDao(db: AppDatabase): RecentHistoryDao = db.recentHistoryDao()

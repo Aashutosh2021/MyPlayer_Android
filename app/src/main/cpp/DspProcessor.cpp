@@ -352,19 +352,16 @@ void DspProcessor::process(
     std::int32_t frameCount,
     std::int32_t channelCount) noexcept {
     if (samples == nullptr || frameCount <= 0 || (channelCount != 1 && channelCount != 2)) return;
-    const bool parametricApplied = parametricEq_.process(samples, frameCount, channelCount);
-    const auto clampParametricOutput = [&]() noexcept {
-        if (!parametricApplied) return;
+    if (bitPerfectEnabled_.load(std::memory_order_acquire)) {
+        return;
+    }
+    if (parametricEq_.process(samples, frameCount, channelCount)) {
         const std::size_t count = static_cast<std::size_t>(frameCount) *
             static_cast<std::size_t>(channelCount);
         for (std::size_t i = 0; i < count; ++i) {
             const float value = samples[i];
             samples[i] = std::isfinite(value) ? std::clamp(value, -1.0F, 1.0F) : 0.0F;
         }
-    };
-    if (bitPerfectEnabled_.load(std::memory_order_acquire)) {
-        clampParametricOutput();
-        return;
     }
     // Atmos-aware bypass forces the clarity chain off independent of the
     // on/off toggle, keeping multichannel/spatial content untouched while
@@ -411,7 +408,6 @@ void DspProcessor::process(
     // With every enhancement disabled, decoded PCM stays transparent. This
     // avoids the old unconditional -1 dB attenuation and limiter/clamp pass.
     if (controlsBypassed && stateBypassed) {
-        clampParametricOutput();
         return;
     }
 

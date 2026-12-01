@@ -79,6 +79,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 
 
 
@@ -255,7 +256,6 @@ import com.myplayer.app.myplayerfx.ReverbSettings
 import com.myplayer.app.myplayerfx.SpatialSettings
 import com.myplayer.app.myplayerfx.VolumeSettings
 import com.myplayer.app.ui.myplayer.audiolab.AudioLabPage
-import com.myplayer.app.ui.myplayer.audiolab.EightDAudioCard
 import com.myplayer.app.ui.myplayer.audiolab.FxCardStack
 import com.myplayer.app.ui.myplayer.audiolab.FxPresetsSection
 import com.myplayer.app.ui.myplayer.audiolab.LabChip
@@ -8266,6 +8266,11 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
+    automixTelemetry: com.myplayer.app.playback.automix.AutoMixTelemetry =
+        com.myplayer.app.playback.automix.AutoMixTelemetry(),
+
+
+
     onOpenCustomizeStyles: () -> Unit = {},
 
 
@@ -8347,6 +8352,8 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
     var showQualityDetails by remember { mutableStateOf(false) }
+
+    var showAutoMixPopup by remember { mutableStateOf(false) }
 
 
 
@@ -8436,9 +8443,20 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
         if (showQualityDetails) {
+            val liveUsbStatus by com.myplayer.app.playback.BitPerfectUsbController.liveStatus.collectAsState()
             com.myplayer.app.ui.screens.nowplaying.SignalPathInspectorDialog(
                 qualityInfo = audioQuality,
+                eqEnabled = myplayerState.eqEnabled,
+                spatialEnabled = myplayerState.spatialAudioEnabled,
+                usbStatus = liveUsbStatus,
                 onDismiss = { showQualityDetails = false }
+            )
+        }
+
+        if (showAutoMixPopup && automixTelemetry.phase != com.myplayer.app.playback.automix.AutoMixPhase.IDLE) {
+            com.myplayer.app.ui.screens.nowplaying.AutoMixPopupDialog(
+                telemetry = automixTelemetry,
+                onDismiss = { showAutoMixPopup = false }
             )
         }
 
@@ -9662,25 +9680,14 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
                                 if (myplayerState.audioFormatBadge) {
-
-
-
                                     Spacer(Modifier.width(8.dp))
-
-
-
-                                    Box(modifier = Modifier.clickable { showQualityDetails = true }) {
-
-
-
+                                    com.myplayer.app.ui.screens.nowplaying.AudioQualityMixBadge(
+                                        telemetry = automixTelemetry,
+                                        onOpenAutoMix = { showAutoMixPopup = true },
+                                        onOpenQualityDetails = { showQualityDetails = true },
+                                    ) {
                                         MyPlayerFormatBadge(audioQuality.format.ifBlank { "AAC" }, audioQuality.sampleRateHz)
-
-
-
                                     }
-
-
-
                                 }
 
 
@@ -10786,17 +10793,12 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
                                 Spacer(Modifier.width(8.dp))
-
-
-
-                                Box(modifier = Modifier.clickable { showQualityDetails = true }) {
-
-
-
+                                com.myplayer.app.ui.screens.nowplaying.AudioQualityMixBadge(
+                                    telemetry = automixTelemetry,
+                                    onOpenAutoMix = { showAutoMixPopup = true },
+                                    onOpenQualityDetails = { showQualityDetails = true },
+                                ) {
                                     MyPlayerFormatBadge(audioQuality.format.ifBlank { "AAC" }, audioQuality.sampleRateHz)
-
-
-
                                 }
 
 
@@ -17928,6 +17930,9 @@ fun MyPlayerAudioFxScreen(
                             eightDRotationSpeedHz = MyPlayerAudioFxDspBridge.eightDRotationSpeedHz
                             eightDDepth = MyPlayerAudioFxDspBridge.eightDDepth
                             eightDReverbLevel = MyPlayerAudioFxDspBridge.eightDReverbLevel
+                            orbitMode = MyPlayerAudioFxDspBridge.orbitMode
+                            orbitSpeedHz = MyPlayerAudioFxDspBridge.orbitSpeedHz
+                            orbitDepth = MyPlayerAudioFxDspBridge.orbitDepth
                             volumeExponent = MyPlayerAudioFxDspBridge.volumeExponent
                             volumeLimit = MyPlayerAudioFxDspBridge.volumeLimit
                             selectedReverbPreset = MyPlayerReverbPreset.entries.firstOrNull {
@@ -17943,6 +17948,45 @@ fun MyPlayerAudioFxScreen(
                         onDelete = { id -> MyPlayerAudioFxDspBridge.deleteFxPreset(fxContext, id) },
                     )
                     Spacer(Modifier.height(24.dp))
+
+                    // Quick jump to 10-Band Rainbow ISO Equalizer & AutoEQ (wires previously-unused onOpenEqualizer)
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = MyPlayerSurface,
+                        border = BorderStroke(1.dp, if (myplayerState.eqEnabled) MyPlayerAccentGreen.copy(alpha = 0.65f) else MyPlayerCardBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenEqualizer() }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "10-Band ISO Equalizer & AutoEQ",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = if (myplayerState.eqEnabled) "Active • Graph Editor, 10-Band Sliders & Headphone AutoEQ"
+                                    else "Off • Tap to open Rainbow EQ & Headphone AutoEQ",
+                                    fontSize = 12.sp,
+                                    color = MyPlayerTextSecondary
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = "Open Equalizer",
+                                tint = MyPlayerTextSecondary
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
 
                     StageCard(
                         stage = stageState,
@@ -18577,26 +18621,18 @@ fun MyPlayerAudioFxScreen(
             }
         Spacer(Modifier.height(14.dp))
 
-        // ── CARD 1B: 8D AUDIO (Mochi OrbitIndicator + presets + controls) ─────
-        EightDAudioCard(
-            enabled = eightDEnabled,
-            rotationSpeedHz = eightDRotationSpeedHz,
-            depth = eightDDepth,
-            reverbLevel = eightDReverbLevel,
-            onUpdate = { en, spd, d, rev ->
-                eightDEnabled = en
-                eightDRotationSpeedHz = spd
-                eightDDepth = d
-                eightDReverbLevel = rev
-            },
-        )
-        Spacer(Modifier.height(14.dp))
-
-        // ── CARD 5B: 16D SPLIT & 3-BAND STEREO IMAGER ─────────────────────────
+        // ── CARD 1B: UNIFIED 8D / 16D SPATIAL ORBIT & 3-BAND STEREO IMAGER ────
         Surface(
             shape = RoundedCornerShape(28.dp),
             color = MyPlayerSurface,
-            border = BorderStroke(1.dp, MyPlayerCardBorder),
+            border = BorderStroke(
+                1.dp,
+                if (orbitMode != com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.OFF || stereoImagerEnabled || headphoneSurroundPlus) {
+                    MyPlayerAccentGreen.copy(alpha = 0.65f)
+                } else {
+                    MyPlayerCardBorder
+                }
+            ),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(18.dp)) {
@@ -18607,7 +18643,7 @@ fun MyPlayerAudioFxScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "16D Split & 3-Band Stereo Imager",
+                            text = "8D / 16D Spatial & 3-Band Imager",
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
@@ -18619,15 +18655,45 @@ fun MyPlayerAudioFxScreen(
                                 com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.MODE_16D ->
                                     "Bass anchored deep, Vocals orbiting clockwise, Highs counter-orbiting"
                                 else ->
-                                    "Split Bass, Mid Vocals & Treble into independent 3D zones"
+                                    "Rotating 8D/16D orbit + independent Bass, Mid & Treble 3D width"
                             },
                             fontSize = 12.sp,
                             color = MyPlayerTextSecondary
                         )
                     }
+                    IconButton(
+                        onClick = {
+                            orbitMode = com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.OFF
+                            orbitSpeedHz = 0.12f
+                            orbitDepth = 0.85f
+                            eightDEnabled = false
+                            eightDRotationSpeedHz = 0.12f
+                            eightDDepth = 0.85f
+                            eightDReverbLevel = 0.4f
+                            stereoImagerEnabled = false
+                            headphoneSurroundPlus = false
+                        },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "Reset 8D / 16D settings",
+                            tint = MyPlayerTextSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(10.dp))
+
+                // Live animated orbit radar (drives from unified orbitMode/orbitSpeedHz/orbitDepth)
+                com.myplayer.app.ui.myplayer.audiolab.OrbitIndicator(
+                    enabled = orbitMode != com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.OFF,
+                    rotationSpeedHz = orbitSpeedHz,
+                    depth = orbitDepth
+                )
+
+                Spacer(Modifier.height(10.dp))
 
                 // Mode Selector Pills: Off | 8D Audio | 16D Split
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -18636,7 +18702,10 @@ fun MyPlayerAudioFxScreen(
                         Surface(
                             shape = RoundedCornerShape(20.dp),
                             color = if (selected) MyPlayerTextPrimary else MyPlayerSurfaceHigh,
-                            modifier = Modifier.clickable { orbitMode = mode }
+                            modifier = Modifier.clickable {
+                                orbitMode = mode
+                                eightDEnabled = mode != com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.OFF
+                            }
                         ) {
                             Text(
                                 text = mode.label,
@@ -18651,20 +18720,69 @@ fun MyPlayerAudioFxScreen(
 
                 AnimatedVisibility(visible = orbitMode != com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.OFF) {
                     Column {
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(12.dp))
+                        // Quick Orbit Intensity Presets (Chill / Balanced / Extreme)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                Triple("Chill", 0.08f, 0.45f to 0.2f),
+                                Triple("Balanced", 0.15f, 0.85f to 0.4f),
+                                Triple("Extreme", 0.35f, 1.0f to 0.85f)
+                            ).forEach { (label, spd, depthRev) ->
+                                val (d, rev) = depthRev
+                                val active = kotlin.math.abs(orbitSpeedHz - spd) < 0.01f && kotlin.math.abs(orbitDepth - d) < 0.02f
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = if (active) MyPlayerAccentGreen else MyPlayerSurfaceHigh,
+                                    modifier = Modifier.clickable {
+                                        orbitSpeedHz = spd
+                                        orbitDepth = d
+                                        eightDRotationSpeedHz = spd
+                                        eightDDepth = d
+                                        eightDReverbLevel = rev
+                                    }
+                                ) {
+                                    Text(
+                                        text = label,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (active) Color.Black else Color.White,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
                         MyPlayerLabeledSlider(
                             label = "Rotation Speed",
                             valueText = "${"%.2f".format(orbitSpeedHz)} Hz",
                             value = orbitSpeedHz,
                             valueRange = 0.04f..0.40f,
-                            onValueChange = { orbitSpeedHz = it }
+                            onValueChange = {
+                                orbitSpeedHz = it
+                                eightDRotationSpeedHz = it
+                            }
                         )
                         MyPlayerLabeledSlider(
                             label = "3D Orbit Depth",
                             valueText = "${(orbitDepth * 100).roundToInt()}%",
                             value = orbitDepth,
                             valueRange = 0f..1f,
-                            onValueChange = { orbitDepth = it }
+                            onValueChange = {
+                                orbitDepth = it
+                                eightDDepth = it
+                            }
+                        )
+                        val reverbRoomLabel = when {
+                            eightDReverbLevel < 0.4f -> "Small"
+                            eightDReverbLevel < 0.75f -> "Medium"
+                            else -> "Large"
+                        }
+                        MyPlayerLabeledSlider(
+                            label = "8D Room Reverb",
+                            valueText = "${(eightDReverbLevel * 100).roundToInt()}% · $reverbRoomLabel",
+                            value = eightDReverbLevel,
+                            valueRange = 0f..1f,
+                            onValueChange = { eightDReverbLevel = it }
                         )
                     }
                 }

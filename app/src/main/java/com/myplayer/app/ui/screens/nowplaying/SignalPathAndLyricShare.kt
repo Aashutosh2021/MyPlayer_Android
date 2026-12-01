@@ -84,19 +84,22 @@ fun SignalPathInspectorDialog(
                         if (spatialEnabled) active.add("3D Spatial Audio")
                         if (active.isEmpty()) append("Direct Bypass (0 dB Bit-Transparent)") else append(active.joinToString(" + "))
                     },
-                    subtitle = "MasterAudioDspProcessor + ReplayGain Normalization"
+                    subtitle = if (usbStatus.bitPerfectActive) {
+                        "Sonic / Speed & Crossfade Bypassed"
+                    } else {
+                        "MasterAudioDspProcessor + ReplayGain Normalization"
+                    }
                 )
+                val hwVolSuffix = if (usbStatus.hardwareVolumeSupported) " • UAC2 HW Volume" else ""
                 SignalNodeRow(
                     step = "4. Hardware Output",
                     title = if (usbStatus.connected) (usbStatus.deviceName ?: "USB-C External DAC") else "System AudioTrack Sink",
                     subtitle = when {
                         usbStatus.bitPerfectActive ->
-                            "Direct USB Bit-Perfect • ${usbStatus.activeBitDepth}-bit / ${usbStatus.activeSampleRateHz} Hz (OS Mixer Bypassed)"
-                        usbStatus.connected && usbStatus.requiresAndroid14 ->
-                            "USB DAC Connected • Android 14+ required for Direct High-Quality (OS Mixer Bypass)"
+                            "${usbStatus.activeTier.label} • ${usbStatus.activeBitDepth}-bit / ${usbStatus.activeSampleRateHz} Hz (OS Mixer Bypassed)$hwVolSuffix"
                         usbStatus.connected ->
-                            "Direct USB DAC Route • ${usbStatus.activeSampleRateHz.takeIf { it > 0 } ?: 48000} Hz"
-                        else -> "Standard Low-Latency AudioTrack"
+                            "${usbStatus.activeTier.label} • ${usbStatus.activeSampleRateHz.takeIf { it > 0 } ?: 48000} Hz$hwVolSuffix"
+                        else -> usbStatus.activeTier.label
                     }
                 )
             }

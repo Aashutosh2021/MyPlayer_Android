@@ -1105,21 +1105,6 @@ fun SettingsScreen(
                 )
             }
         ),
-        if (com.myplayer.app.BuildConfig.DEBUG) SearchableSettingEntry(
-            categoryKey = "account",
-            categoryTitle = "Account & integrations",
-            groupTitle = "Listen together & multi-device",
-            title = "Multi-Output & Separate Sound Studio (Speaker + Earbuds + Reels)",
-            summary = multiOutputState.activeRouteSummary,
-            render = {
-                OpenTuneNavRow(
-                    title = "Multi-Output & Separate Sound Studio",
-                    summary = "${multiOutputState.activeScenario.badge} • ${multiOutputState.activeRouteSummary}",
-                    icon = Icons.Filled.Speaker,
-                    onClick = { showMultiOutputStudioDialog = true }
-                )
-            }
-        ) else null,
 
         // 2. Listening history & Replay
         SearchableSettingEntry(
@@ -1276,21 +1261,6 @@ fun SettingsScreen(
                     icon = Icons.Filled.FastForward,
                     checked = audioConfig.skipSilence,
                     onChange = { viewModel.updateSkipSilence(it) }
-                )
-            }
-        ),
-        SearchableSettingEntry(
-            categoryKey = "playback",
-            categoryTitle = "Playback & SponsorBlock",
-            groupTitle = "Between songs",
-            title = "Automix & Crossfade",
-            summary = "Configure equal-power DJ crossfade & transition duration in Audio FX Lab",
-            render = {
-                OpenTuneNavRow(
-                    title = "Automix & Crossfade",
-                    summary = "Configure Apple-grade equal-power DJ crossfade duration",
-                    icon = Icons.Filled.Tune,
-                    onClick = onNavigateToMyPlayerAudioLab
                 )
             }
         ),
@@ -2194,21 +2164,6 @@ fun SettingsScreen(
                             OpenTuneGroupCard {
                                 cats.forEachIndexed { idx, cat ->
                                     if (idx > 0) OpenTuneRowDivider()
-
-                                    // Put Headphone Correction (AutoEq) right above Sound and quality, like OpenTune's Audio sources row!
-                                    if (cat.key == "audio") {
-                                        OpenTuneNavRow(
-                                            title = "Headphone correction (AutoEq)",
-                                            summary = if (OpenTuneUiPrefs.activeAutoEqModel == "None") {
-                                                "8,000+ measured headphone profiles • Tap to select"
-                                            } else {
-                                                "Active: ${OpenTuneUiPrefs.activeAutoEqModel}"
-                                            },
-                                            icon = Icons.Filled.Headphones,
-                                            onClick = { showAutoEqDialog = true }
-                                        )
-                                        OpenTuneRowDivider()
-                                    }
 
                                     val dynamicSummary = when (cat.key) {
                                         "account" -> {

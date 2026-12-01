@@ -391,6 +391,14 @@ object MyPlayerAudioFxDspBridge {
         eightDRotationSpeedHz = eightD.rotationSpeedHz
         eightDDepth = eightD.depth
         eightDReverbLevel = eightD.reverbLevel
+        // Keep unified 8D/16D orbit processor in sync with saved FX presets
+        orbitMode = if (eightD.enabled) {
+            if (orbitMode == SpatialOrbitMode.MODE_16D) SpatialOrbitMode.MODE_16D else SpatialOrbitMode.MODE_8D
+        } else {
+            SpatialOrbitMode.OFF
+        }
+        orbitSpeedHz = eightD.rotationSpeedHz.coerceIn(0.04f, 0.40f)
+        orbitDepth = eightD.depth.coerceIn(0f, 1f)
 
         reverbDry = preset.reverb.dry
         reverbWidth = preset.reverb.width
@@ -556,10 +564,17 @@ object MyPlayerAudioFxDspBridge {
         lowCrossoverHz = p.getFloat("fx_imager_low_xover", lowCrossoverHz).coerceIn(60f, 500f)
         highCrossoverHz = p.getFloat("fx_imager_high_xover", highCrossoverHz).coerceIn(1500f, 10_000f)
         headphoneSurroundPlus = p.getBoolean("fx_hp_surround_plus", headphoneSurroundPlus)
-        eightDEnabled = p.getBoolean("fx_eight_d_on", eightDEnabled)
+        val legacyEightDOn = p.getBoolean("fx_eight_d_on", false)
         eightDRotationSpeedHz = p.getFloat("fx_eight_d_speed", eightDRotationSpeedHz).coerceIn(0.05f, 0.5f)
         eightDDepth = p.getFloat("fx_eight_d_depth", eightDDepth).coerceIn(0f, 1f)
         eightDReverbLevel = p.getFloat("fx_eight_d_reverb", eightDReverbLevel).coerceIn(0f, 1f)
+        // Migrate legacy standalone 8D toggle into unified orbitMode if orbitMode was unset
+        if (legacyEightDOn && orbitMode == SpatialOrbitMode.OFF && p.getString("fx_orbit_mode", null) == null) {
+            orbitMode = SpatialOrbitMode.MODE_8D
+            orbitSpeedHz = eightDRotationSpeedHz.coerceIn(0.04f, 0.40f)
+            orbitDepth = eightDDepth.coerceIn(0f, 1f)
+        }
+        eightDEnabled = orbitMode != SpatialOrbitMode.OFF
         volumeExponent = p.getFloat("fx_vol_exponent", volumeExponent).coerceIn(1f, 5f)
         volumeLimit = p.getFloat("fx_vol_limit", volumeLimit).coerceIn(0.05f, 1f)
         p.getString(KEY_STAGE_JSON, null)?.let { raw ->
@@ -587,6 +602,11 @@ object MyPlayerAudioFxDspBridge {
     }
 
     fun pushFx() {
+        // Keep unified 8D/16D state consistent across Multiband8d16dAudioProcessor, FxPresets, and 8D PresetReverb
+        val orbitActive = orbitMode != SpatialOrbitMode.OFF
+        eightDEnabled = orbitActive
+        eightDRotationSpeedHz = orbitSpeedHz.coerceIn(0.05f, 0.5f)
+        eightDDepth = orbitDepth.coerceIn(0f, 1f)
         notifyEightDReverbIfChanged()
         val fx = audioFx ?: return
         fx.reverb = ReverbParams(

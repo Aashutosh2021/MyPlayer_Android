@@ -38,6 +38,8 @@ add_library(
     AudioEngine.cpp
     DspProcessor.cpp
     ParametricEq.cpp
+    dsd/DsdDecimator.cpp
+    dsd/DsdJniBridge.cpp
 )
 
 target_compile_options(lastwave_audio_engine PRIVATE
@@ -103,3 +105,15 @@ target_include_directories(myplayerfx PRIVATE fx)
 target_compile_options(myplayerfx PRIVATE -O3 -ffp-contract=fast -Wall -fvisibility=hidden)
 target_link_libraries(myplayerfx jamesdsp_eel2 log dl)
 target_link_options(myplayerfx PRIVATE "-Wl,-z,max-page-size=16384")
+
+# ── Target 6: Direct USB Isochronous & Exclusive AAudio Driver (myplayerusb) ──
+add_library(myplayerusb SHARED
+    usb/usb_io_usbfs.cpp
+    usb/usb_pass.cpp
+    usb/exclusive_pass.cpp
+)
+set_target_properties(myplayerusb PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+target_include_directories(myplayerusb PRIVATE usb)
+target_compile_options(myplayerusb PRIVATE -O3 -Wall -fvisibility=hidden)
+target_link_libraries(myplayerusb log dl)
+target_link_options(myplayerusb PRIVATE "-Wl,-z,max-page-size=16384")

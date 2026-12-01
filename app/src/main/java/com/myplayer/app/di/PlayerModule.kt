@@ -322,7 +322,9 @@ class MyPlayerDeckFactory @Inject constructor(
     private val audioFx: com.myplayer.app.myplayerfx.AudioFxService,
     private val mixerStore: com.myplayer.app.myplayerfx.mixer.MixerStore,
     private val audioOutputRouterManager: AudioOutputRouterManager,
-    private val bitPerfectUsbController: BitPerfectUsbController
+    private val bitPerfectUsbController: BitPerfectUsbController,
+    private val musicHapticsController: com.myplayer.app.playback.haptics.MusicHapticsController,
+    private val playbackSourceResolverProvider: javax.inject.Provider<com.myplayer.app.playback.PlaybackSourceResolver>? = null
 ) {
     private data class DeckResources(
         val crossmixProcessor: MyPlayerCrossmixAudioProcessor,
@@ -360,13 +362,14 @@ class MyPlayerDeckFactory @Inject constructor(
         val effectiveMasterDsp = if (isPrimary) masterAudioDspProcessor else masterAudioDspProcessor.createDeckProcessor()
         val effectiveLastWaveDsp = if (isPrimary) lastWaveDspProcessor else lastWaveDspProcessor.createDeckProcessor()
 
+        // Unified DSP chain: Multiband8d16dAudioProcessor handles both 8D & 16D spatial orbit
+        // plus 3-Band Stereo Imager & Headphone Surround+ (duplicate EightDAudioProcessor removed).
         val myplayerFx = arrayOf<androidx.media3.common.audio.AudioProcessor>(
             com.myplayer.app.myplayerfx.mixer.MixerAudioProcessor(mixerStore, audioFx),
             com.myplayer.app.myplayerfx.audio.StageAudioProcessor(audioFx, context),
             com.myplayer.app.myplayerfx.audio.Multiband8d16dAudioProcessor(audioFx),
             com.myplayer.app.myplayerfx.audio.SpatialAudioProcessor(audioFx),
             com.myplayer.app.myplayerfx.audio.ReverbAudioProcessor(audioFx),
-            com.myplayer.app.myplayerfx.audio.EightDAudioProcessor(audioFx),
             com.myplayer.app.myplayerfx.audio.LoudnessAudioProcessor(audioFx),
         )
 
@@ -386,7 +389,26 @@ class MyPlayerDeckFactory @Inject constructor(
             .setBackBuffer(18_000, false)
             .build()
 
-        val mediaSourceFactory = DefaultMediaSourceFactory(cacheDataSourceFactory)
+        val defaultExtractors = androidx.media3.extractor.DefaultExtractorsFactory()
+            .setConstantBitrateSeekingEnabled(true)
+        val extractorsFactory = object : androidx.media3.extractor.ExtractorsFactory {
+            override fun createExtractors(): Array<androidx.media3.extractor.Extractor> = arrayOf(
+                com.myplayer.app.playback.dsd.DsdMedia3Extractor(),
+                com.myplayer.app.playback.AiffMedia3Extractor(),
+                *defaultExtractors.createExtractors()
+            )
+
+            override fun createExtractors(
+                uri: Uri,
+                responseHeaders: Map<String, List<String>>
+            ): Array<androidx.media3.extractor.Extractor> = arrayOf(
+                com.myplayer.app.playback.dsd.DsdMedia3Extractor(),
+                com.myplayer.app.playback.AiffMedia3Extractor(),
+                *defaultExtractors.createExtractors(uri, responseHeaders)
+            )
+        }
+
+        val mediaSourceFactory = DefaultMediaSourceFactory(cacheDataSourceFactory, extractorsFactory)
             .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(/* minLoadableRetryCount = */ 6))
 
         val accurateAudioMediaCodecSelector = MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
@@ -400,12 +422,22 @@ class MyPlayerDeckFactory @Inject constructor(
             if (decoderInfos.isEmpty()) {
                 emptyList()
             } else {
+                // Deprioritize OEM vendor audio decoders (Samsung/MediaTek/Qualcomm hardware codecs
+                // often alter/clip lossless PCM when float is requested) behind AOSP/FFmpeg.
                 decoderInfos.sortedBy { info ->
                     val lower = info.name.lowercase()
-                    if (lower.contains("sec.") || lower.contains("exynos")) 1 else 0
+                    when {
+                        lower.contains("c2.android.") || lower.contains("omx.google.") -> 0
+                        lower.contains("c2.sec.") || lower.contains("exynos") ||
+                            lower.contains("c2.mtk.") || lower.contains("c2.qti.") -> 2
+                        else -> 1
+                    }
                 }
             }
         }
+
+        var usbDirectSink: com.myplayer.app.playback.usb.UsbDirectAudioSink? = null
+        val hapticsAnalyzer = musicHapticsController.createAnalyzer()
 
         val renderersFactory = object : DefaultRenderersFactory(context) {
             override fun buildAudioRenderers(
@@ -459,10 +491,10 @@ class MyPlayerDeckFactory @Inject constructor(
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): AudioSink {
-                // Omit static AudioCapabilities snapshot so DefaultAudioSink dynamically tracks
-                // hot-plugged USB DACs (24-bit/32-bit, 96/192 kHz), and append UsbBitPerfectFormatProcessor
-                // so AudioTrack encoding matches Android 14+ MIXER_BEHAVIOR_BIT_PERFECT exactly.
-                val sink = DefaultAudioSink.Builder(context)
+                // Keep 16-bit & lossy streams integer; wrap DefaultAudioSink inside UsbDirectAudioSink ->
+                // MyPlayerVolumeSink so Direct USB (usbdevfs), AAudio Exclusive, and Android 14+ Bit-Perfect
+                // Mixer negotiate synchronously before AudioTrack opens.
+                val defaultSink = DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(false)
                     .setEnableAudioTrackPlaybackParams(false)
                     .setAudioProcessors(
@@ -475,12 +507,17 @@ class MyPlayerDeckFactory @Inject constructor(
                         )
                     )
                     .build()
-                return com.myplayer.app.myplayerfx.audio.MyPlayerVolumeSink(
-                    delegate = sink,
+                val volumeSink = com.myplayer.app.myplayerfx.audio.MyPlayerVolumeSink(
+                    delegate = defaultSink,
                     audioFx = audioFx,
                     replayGain = replayGain,
                     crossmixProcessor = crossmixProcessor
                 )
+                return com.myplayer.app.playback.usb.UsbDirectAudioSink(
+                    delegate = volumeSink,
+                    controller = bitPerfectUsbController,
+                    hapticsAnalyzer = hapticsAnalyzer,
+                ).also { usbDirectSink = it }
             }
         }.apply {
             setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
@@ -500,6 +537,7 @@ class MyPlayerDeckFactory @Inject constructor(
             .setLoadControl(loadControl)
             .setMediaSourceFactory(mediaSourceFactory)
             .build().apply {
+                musicHapticsController.registerPlayerTaps(this, listOf(hapticsAnalyzer))
                 repeatMode = initialRepeat
                 shuffleModeEnabled = initialShuffle
                 if (isPrimary) {
@@ -519,7 +557,13 @@ class MyPlayerDeckFactory @Inject constructor(
                         format: Format,
                     ) {
                         effectiveMasterDsp.setTrackFormat(format)
-                        bitPerfectUsbController.onStreamFormatChanged(format.sampleRate, format.pcmEncoding)
+                        usbDirectSink?.setSourceFormat(format)
+                        bitPerfectUsbController.onStreamFormatChanged(
+                            sampleRateHz = format.sampleRate,
+                            media3PcmEncoding = format.pcmEncoding,
+                            channelCount = format.channelCount,
+                        )
+                        playbackSourceResolverProvider?.get()?.updateDecodedFormat(format)
                     }
                 })
             }
@@ -546,6 +590,7 @@ class MyPlayerDeckFactory @Inject constructor(
         }
         audioOutputRouterManager.detachAuxiliaryPlayer(deck)
         bitPerfectUsbController.unregisterPlayer(deck)
+        musicHapticsController.unregisterPlayer(deck)
         runCatching {
             deck.stop()
             deck.clearMediaItems()

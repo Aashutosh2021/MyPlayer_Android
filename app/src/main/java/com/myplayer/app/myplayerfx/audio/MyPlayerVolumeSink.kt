@@ -83,7 +83,9 @@ class MyPlayerVolumeSink(
         appliedReplayGain = replayGainFactor()
         appliedIndependentVolume = AudioOutputRouterManager.currentIndependentVolumeMultiplier
 
-        val targetGain = if (unityBypass) {
+        val targetGain = if (audioFx.bitPerfectBypass) {
+            if (requestedVolume <= 0.0001f) 0f else 1.0f
+        } else if (unityBypass) {
             // Preserve unity digital gain (or ExoPlayer focus ducking/crossfade volume) for USB DACs
             requestedVolume.coerceIn(0f, 1f)
         } else {

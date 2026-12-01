@@ -298,6 +298,36 @@ class PlaybackSourceResolver @Inject constructor(
         }
     }
 
+    fun updateDecodedFormat(format: androidx.media3.common.Format) {
+        val current = _currentAudioQuality.value
+        val sampleRate = if (format.sampleRate > 0) format.sampleRate else current.sampleRateHz
+        val parsedBits = com.myplayer.app.playback.usb.PassPcm.sourceBitDepth(format)
+        val mime = format.sampleMimeType.orEmpty().lowercase()
+        val detectedCodec = when {
+            mime.contains("flac") -> "FLAC"
+            mime.contains("alac") -> "ALAC"
+            mime.contains("opus") -> "OPUS"
+            mime.contains("eac3") -> "EAC3"
+            mime.contains("ac4") -> "AC4"
+            mime.contains("mp4a") || mime.contains("aac") -> "AAC"
+            mime.contains("mpeg") -> "MP3"
+            mime.contains("raw") -> "PCM"
+            else -> current.format
+        }
+        val isLosslessCodec = current.isLossless ||
+            detectedCodec in setOf("FLAC", "ALAC", "PCM") ||
+            (parsedBits != null && parsedBits >= 24)
+        val bitDepth = parsedBits ?: current.bitDepth ?: 16
+        val bitrateKbps = if (format.bitrate > 0) format.bitrate / 1000 else current.bitrateKbps
+        _currentAudioQuality.value = current.copy(
+            format = detectedCodec,
+            bitDepth = bitDepth,
+            sampleRateHz = sampleRate,
+            bitrateKbps = bitrateKbps,
+            isLossless = isLosslessCodec,
+        )
+    }
+
     fun isWifiConnected(): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return false
