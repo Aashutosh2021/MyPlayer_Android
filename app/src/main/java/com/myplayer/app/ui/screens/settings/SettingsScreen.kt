@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.DarkMode
@@ -163,6 +164,7 @@ import com.myplayer.app.ui.opentune.OpenTuneSettingRow
 import com.myplayer.app.ui.opentune.OpenTuneSponsorBlockDialog
 import com.myplayer.app.ui.opentune.OpenTuneToggleRow
 import com.myplayer.app.ui.opentune.OpenTuneUiPrefs
+import com.myplayer.app.ui.theme.CrimsonColorCustomizerSection
 import com.myplayer.app.ui.theme.NeonLimePrimary
 import com.myplayer.app.ui.theme.ThemeState
 import com.myplayer.app.ui.theme.UiThemePickerSection
@@ -1317,7 +1319,7 @@ fun SettingsScreen(
             render = {
                 OpenTuneSettingRow(
                     title = "UI Theme Style",
-                    summary = "Active: ${ThemeState.uiTheme.displayName} — Crimson UI runs exclusively in Light Mode",
+                    summary = "Active: ${ThemeState.uiTheme.displayName} — Crimson UI runs in Light Mode & switches the app icon",
                     icon = Icons.Filled.Palette,
                     below = {
                         UiThemePickerSection(
@@ -1328,6 +1330,33 @@ fun SettingsScreen(
                         )
                     }
                 )
+            }
+        ),
+        SearchableSettingEntry(
+            categoryKey = "look",
+            categoryTitle = "Appearance",
+            groupTitle = "Crimson Colors",
+            title = "Crimson UI Custom Colors (Bands, Navbar & More)",
+            summary = "Customize multi-color poster bands, navbar, active tab, MiniPlayer & canvas colors",
+            render = {
+                if (ThemeState.isCrimsonTheme) {
+                    OpenTuneSettingRow(
+                        title = "Crimson UI Colors",
+                        summary = "Customize multi-color bands, navbar, MiniPlayer & background",
+                        icon = Icons.Filled.ColorLens,
+                        below = {
+                            CrimsonColorCustomizerSection(
+                                modifier = Modifier.padding(top = 8.dp)
+                            )
+                        }
+                    )
+                } else {
+                    OpenTuneSettingRow(
+                        title = "Crimson UI Colors",
+                        summary = "Select Crimson UI above to customize band, navbar & surface colors (also switches the app icon)",
+                        icon = Icons.Filled.ColorLens
+                    )
+                }
             }
         ),
         SearchableSettingEntry(

@@ -60,8 +60,9 @@ import com.myplayer.app.ui.common.AlbumArtImage
 import androidx.compose.ui.graphics.RectangleShape
 import com.myplayer.app.ui.theme.CrimsonDayInk
 import com.myplayer.app.ui.theme.CrimsonGold
-import com.myplayer.app.ui.theme.CrimsonHeroRed
+import com.myplayer.app.ui.theme.CrimsonMiniPlayerBg
 import com.myplayer.app.ui.theme.brutalistShadow
+import com.myplayer.app.ui.theme.contrastInkFor
 import com.myplayer.app.ui.theme.ThemeState
 import kotlin.math.roundToLong
 
@@ -167,10 +168,11 @@ fun MiniPlayer(
         val playBtnShape = if (isCrimson) RectangleShape else CircleShape
         val artShape = if (isCrimson) RectangleShape else RoundedCornerShape(artCorner)
         val cardGradient = if (isCrimson) {
-            listOf(CrimsonHeroRed, CrimsonHeroRed)
+            listOf(CrimsonMiniPlayerBg, CrimsonMiniPlayerBg)
         } else {
             listOf(MiniPurpleStart, MiniPurpleMid, MiniMagentaEnd)
         }
+        val miniInk = if (isCrimson) contrastInkFor(CrimsonMiniPlayerBg) else Color.White
         val cardBorderWidth = if (isCrimson) 2.5.dp else 1.dp
         val cardBorderColor = if (isCrimson) {
             CrimsonDayInk
@@ -179,7 +181,9 @@ fun MiniPlayer(
         }
         val playBtnBg = Color.White
         val playBtnTint = if (isCrimson) CrimsonDayInk else MiniPurpleMid
-        val seekActiveColor = if (isCrimson) CrimsonGold else Color.White
+        val seekActiveColor = if (isCrimson) {
+            if (miniInk == CrimsonDayInk) CrimsonDayInk else CrimsonGold
+        } else Color.White
         val thumbCoreColor = if (isCrimson) CrimsonDayInk else MiniThumbCore
 
         // 1. Main Signature MiniPlayer Card (Original Purple-Magenta OR Neo-Brutalist Crimson Square)
@@ -244,7 +248,7 @@ fun MiniPlayer(
                                 text = title.ifBlank { "Unknown Track" },
                                 fontSize = lerpFloat(16f, 14f, t).sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = Color.White,
+                                color = miniInk,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -254,7 +258,7 @@ fun MiniPlayer(
                                     if (t < 0.5f) {
                                         withStyle(
                                             SpanStyle(
-                                                color = Color.White.copy(alpha = 0.80f),
+                                                color = miniInk.copy(alpha = 0.80f),
                                                 fontWeight = FontWeight.Normal
                                             )
                                         ) {
@@ -263,7 +267,7 @@ fun MiniPlayer(
                                     }
                                     withStyle(
                                         SpanStyle(
-                                            color = Color.White.copy(alpha = if (t < 0.5f) 1f else 0.85f),
+                                            color = miniInk.copy(alpha = if (t < 0.5f) 1f else 0.85f),
                                             fontWeight = if (t < 0.5f) FontWeight.Bold else FontWeight.Medium
                                         )
                                     ) {
@@ -291,7 +295,7 @@ fun MiniPlayer(
                             Icon(
                                 imageVector = Icons.Filled.Speaker,
                                 contentDescription = "Audio Output & Separate Sound",
-                                tint = Color.White,
+                                tint = miniInk,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -334,7 +338,7 @@ fun MiniPlayer(
                             Icon(
                                 imageVector = Icons.Filled.SkipNext,
                                 contentDescription = "Next",
-                                tint = Color.White,
+                                tint = miniInk,
                                 modifier = Modifier
                                     .size(26.dp)
                                     .clickable(
@@ -383,7 +387,7 @@ fun MiniPlayer(
                                 )
 
                                 drawLine(
-                                    color = Color.White.copy(alpha = 0.85f),
+                                    color = miniInk.copy(alpha = if (isCrimson) 0.45f else 0.85f),
                                     start = Offset(0f, cy),
                                     end = Offset(w, cy),
                                     strokeWidth = 2.5.dp.toPx(),
@@ -416,13 +420,13 @@ fun MiniPlayer(
                                     text = formatMiniPlayerTime(livePositionMs),
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = Color.White.copy(alpha = 0.94f)
+                                    color = miniInk.copy(alpha = 0.94f)
                                 )
                                 Text(
                                     text = formatMiniPlayerTime(effectiveDurationMs),
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = Color.White.copy(alpha = 0.94f)
+                                    color = miniInk.copy(alpha = 0.94f)
                                 )
                             }
                         }
@@ -435,7 +439,7 @@ fun MiniPlayer(
                             Icon(
                                 imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                                 contentDescription = "Favorite",
-                                tint = Color.White,
+                                tint = miniInk,
                                 modifier = Modifier
                                     .size(22.dp)
                                     .clickable(
@@ -447,7 +451,7 @@ fun MiniPlayer(
                             Icon(
                                 imageVector = Icons.Filled.SkipPrevious,
                                 contentDescription = "Previous",
-                                tint = Color.White,
+                                tint = miniInk,
                                 modifier = Modifier
                                     .size(28.dp)
                                     .clickable(
@@ -486,7 +490,7 @@ fun MiniPlayer(
                             Icon(
                                 imageVector = Icons.Filled.SkipNext,
                                 contentDescription = "Next",
-                                tint = Color.White,
+                                tint = miniInk,
                                 modifier = Modifier
                                     .size(28.dp)
                                     .clickable(
@@ -503,7 +507,7 @@ fun MiniPlayer(
                             Icon(
                                 imageVector = repeatIcon,
                                 contentDescription = "Repeat",
-                                tint = if (repeatMode != Player.REPEAT_MODE_OFF) Color.White else Color.White.copy(alpha = 0.78f),
+                                tint = if (repeatMode != Player.REPEAT_MODE_OFF) miniInk else miniInk.copy(alpha = 0.78f),
                                 modifier = Modifier
                                     .size(22.dp)
                                     .clickable(

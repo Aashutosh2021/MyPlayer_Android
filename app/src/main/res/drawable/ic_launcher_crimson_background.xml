@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Bold Crimson Poster base -->
+    <path
+        android:fillColor="#C81912"
+        android:pathData="M0,0h108v108h-108z" />
+    <!-- Top-left Royal Blue accent band -->
+    <path
+        android:fillColor="#144BC6"
+        android:pathData="M0,0h46l-18,32h-28z" />
+    <!-- Bottom-left Emerald accent block -->
+    <path
+        android:fillColor="#0E7A43"
+        android:pathData="M0,76h34l10,32h-44z" />
+    <!-- Bottom-right Sunburst Gold stripe -->
+    <path
+        android:fillColor="#F7C61D"
+        android:pathData="M68,108l40,-42v42z" />
+    <!-- Crisp Neo-Brutalist black divider strokes -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M46,0L28,32L0,32"
+        android:strokeColor="#111111"
+        android:strokeWidth="3" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M0,76L34,76L44,108"
+        android:strokeColor="#111111"
+        android:strokeWidth="3" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M68,108L108,66"
+        android:strokeColor="#111111"
+        android:strokeWidth="3" />
+</vector>

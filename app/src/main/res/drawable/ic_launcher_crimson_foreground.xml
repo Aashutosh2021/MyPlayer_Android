@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Hard offset Neo-Brutalist black shadow (+4,+4) -->
+    <path
+        android:fillColor="#111111"
+        android:pathData="M30,30h54v54h-54z" />
+    <!-- Warm Paper poster tile (26..80, comfortably within 20..88 safe zone) -->
+    <path
+        android:fillColor="#FBF7EE"
+        android:pathData="M26,26h54v54h-54z"
+        android:strokeColor="#111111"
+        android:strokeWidth="3.5" />
+    <!-- Bold MyPlayer disc silhouette in black ink -->
+    <path
+        android:fillColor="#111111"
+        android:pathData="M53,35 A18,18 0 1,0 71,53 L64,46 C64,41 68,36 72,33 C66,35 61,38 58,36 A18,18 0 0,0 53,35 Z" />
+    <!-- Inner Crimson ring -->
+    <path
+        android:fillColor="#C81912"
+        android:pathData="M53,41 A12,12 0 1,0 65,53 A12,12 0 1,0 53,41 Z" />
+    <!-- Gold 4-point center spark -->
+    <path
+        android:fillColor="#F7C61D"
+        android:pathData="M53,45 L55.8,50.2 L61,53 L55.8,55.8 L53,61 L50.2,55.8 L45,53 L50.2,50.2 Z" />
+    <!-- Gold lower arc dot accent -->
+    <path
+        android:fillColor="#F7C61D"
+        android:pathData="M45,63.5 A2.5,2.5 0 1,0 50,63.5 A2.5,2.5 0 1,0 45,63.5 Z" />
+    <!-- Crisp ink accent arc below center -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M52.5,64.5 Q57.5,64 61.5,60"
+        android:strokeColor="#111111"
+        android:strokeLineCap="square"
+        android:strokeWidth="2.5" />
+</vector>

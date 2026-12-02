@@ -53,12 +53,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.myplayer.app.ui.navigation.Screen
 import androidx.compose.ui.graphics.RectangleShape
-import com.myplayer.app.ui.theme.CrimsonDayBg
 import com.myplayer.app.ui.theme.CrimsonDayInk
-import com.myplayer.app.ui.theme.CrimsonDayMuted
 import com.myplayer.app.ui.theme.CrimsonGold
-import com.myplayer.app.ui.theme.CrimsonHeroRed
+import com.myplayer.app.ui.theme.CrimsonNavBarActiveBg
+import com.myplayer.app.ui.theme.CrimsonNavBarBg
 import com.myplayer.app.ui.theme.brutalistShadow
+import com.myplayer.app.ui.theme.contrastInkFor
 import com.myplayer.app.ui.theme.ThemeState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -321,7 +321,7 @@ private fun DockPill(
 
     val glassGradient = Brush.verticalGradient(
         colors = when {
-            isCrimson -> listOf(CrimsonDayBg, CrimsonDayBg)
+            isCrimson -> listOf(CrimsonNavBarBg, CrimsonNavBarBg)
             isDark -> listOf(Color(0xEE1F1F2E), Color(0xF512121C))
             else -> listOf(Color(0xF2F7F7FC), Color(0xF8EAEAF2))
         }
@@ -460,7 +460,7 @@ private fun DockPill(
                     .background(
                         Brush.verticalGradient(
                             if (isCrimson) {
-                                listOf(CrimsonHeroRed, CrimsonHeroRed)
+                                listOf(CrimsonNavBarActiveBg, CrimsonNavBarActiveBg)
                             } else {
                                 listOf(
                                     primaryColor.copy(alpha = if (isDark) 0.28f else 0.20f),
@@ -551,9 +551,9 @@ private fun DockTabCell(
     val isCrimson = ThemeState.isCrimsonTheme
     val fgColor by animateColorAsState(
         targetValue = when {
-            selected && isCrimson -> Color.White
+            selected && isCrimson -> contrastInkFor(CrimsonNavBarActiveBg)
             selected -> if (isDark) Color.White else MaterialTheme.colorScheme.primary
-            isCrimson -> CrimsonDayInk
+            isCrimson -> contrastInkFor(CrimsonNavBarBg)
             isDark -> Color.White.copy(alpha = 0.78f)
             else -> Color(0xFF5A5A66)
         },
@@ -646,7 +646,7 @@ private fun SearchOrb(
     )
     val innerFill by animateColorAsState(
         targetValue = when {
-            selected && isCrimson -> CrimsonHeroRed
+            selected && isCrimson -> CrimsonNavBarActiveBg
             selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
             else -> Color.Transparent
         },
@@ -655,9 +655,9 @@ private fun SearchOrb(
     )
     val iconTint by animateColorAsState(
         targetValue = when {
-            selected && isCrimson -> Color.White
+            selected && isCrimson -> contrastInkFor(CrimsonNavBarActiveBg)
             selected -> if (isDark) Color.White else MaterialTheme.colorScheme.primary
-            isCrimson -> CrimsonDayInk
+            isCrimson -> contrastInkFor(CrimsonGold)
             isDark -> Color.White.copy(alpha = 0.88f)
             else -> Color(0xFF4A4A56)
         },

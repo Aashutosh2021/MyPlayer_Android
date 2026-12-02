@@ -52,7 +52,9 @@ import com.myplayer.app.ui.components.MyPlayerInAppUpdateSheet
 import com.myplayer.app.ui.components.WhatsNewDialog
 import com.myplayer.app.ui.components.WhatsNewRepository
 import com.myplayer.app.ui.screens.main.MainScreen
+import com.myplayer.app.ui.theme.AppIconManager
 import com.myplayer.app.ui.theme.AppUiTheme
+import com.myplayer.app.ui.theme.CrimsonCustomPalette
 import com.myplayer.app.ui.theme.CrimsonDayInk
 import com.myplayer.app.ui.theme.CrimsonGold
 import com.myplayer.app.ui.theme.CrimsonHeroRed
@@ -97,8 +99,11 @@ class MainActivity : ComponentActivity() {
         } else {
             prefs.getBoolean("dark_mode_enabled", true)
         }
+        val initialPaletteRaw = prefs.getString("crimson_custom_palette", "") ?: ""
         ThemeState.uiTheme = initialUiTheme
         ThemeState.isDarkMode = initialDark
+        ThemeState.crimsonPalette = CrimsonCustomPalette.deserialize(initialPaletteRaw)
+        AppIconManager.syncForTheme(this, initialUiTheme)
 
         enableEdgeToEdge()
 
@@ -124,24 +129,32 @@ class MainActivity : ComponentActivity() {
             val dataStoreUiThemeKey by settingsDataStore.uiThemeKey.collectAsStateWithLifecycle(
                 initialValue = initialUiThemeKey
             )
+            val dataStorePaletteRaw by settingsDataStore.crimsonPaletteSerialized.collectAsStateWithLifecycle(
+                initialValue = initialPaletteRaw
+            )
             val savedUserName by settingsDataStore.userName.collectAsStateWithLifecycle(
                 initialValue = ""
             )
 
-            // 2. When DataStore emits values, keep ThemeState & SharedPreferences synced
+            // 2. When DataStore emits values, keep ThemeState, launcher icon & SharedPreferences synced
             LaunchedEffect(dataStoreDark, dataStoreUiThemeKey) {
                 val resolvedTheme = AppUiTheme.fromKey(dataStoreUiThemeKey)
                 val effectiveDark = if (resolvedTheme == AppUiTheme.CRIMSON_POSTER) false else dataStoreDark
                 ThemeState.uiTheme = resolvedTheme
                 ThemeState.isDarkMode = effectiveDark
+                AppIconManager.syncForTheme(this@MainActivity, resolvedTheme)
                 prefs.edit()
                     .putString("app_ui_theme", resolvedTheme.key)
                     .putBoolean("dark_mode_enabled", effectiveDark)
                     .apply()
             }
+            LaunchedEffect(dataStorePaletteRaw) {
+                ThemeState.crimsonPalette = CrimsonCustomPalette.deserialize(dataStorePaletteRaw)
+                prefs.edit().putString("crimson_custom_palette", dataStorePaletteRaw).apply()
+            }
 
-            // 3. When HomeScreen or SettingsScreen changes Dark Mode or UI Theme,
-            // automatically persist to both SharedPreferences and DataStore!
+            // 3. When HomeScreen or SettingsScreen changes Dark Mode, UI Theme, or Crimson Palette,
+            // automatically persist to both SharedPreferences and DataStore, and update launcher icon!
             DisposableEffect(Unit) {
                 ThemeState.onThemeChanged = { enabled ->
                     prefs.edit().putBoolean("dark_mode_enabled", enabled).apply()
@@ -151,13 +164,22 @@ class MainActivity : ComponentActivity() {
                 }
                 ThemeState.onUiThemeChanged = { selectedTheme ->
                     prefs.edit().putString("app_ui_theme", selectedTheme.key).apply()
+                    AppIconManager.syncForTheme(this@MainActivity, selectedTheme)
                     scope.launch {
                         settingsDataStore.setUiThemeKey(selectedTheme.key)
+                    }
+                }
+                ThemeState.onCrimsonPaletteChanged = { palette ->
+                    val raw = palette.serialize()
+                    prefs.edit().putString("crimson_custom_palette", raw).apply()
+                    scope.launch {
+                        settingsDataStore.setCrimsonPaletteSerialized(raw)
                     }
                 }
                 onDispose {
                     ThemeState.onThemeChanged = null
                     ThemeState.onUiThemeChanged = null
+                    ThemeState.onCrimsonPaletteChanged = null
                 }
             }
 

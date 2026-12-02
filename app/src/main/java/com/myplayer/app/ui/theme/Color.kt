@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import kotlin.math.roundToInt
 
 // ── Dual UI Theme Modes (User-selectable: Original UI vs Neo-Brutalist Crimson Poster UI) ──
 enum class AppUiTheme(
@@ -32,8 +34,10 @@ enum class AppUiTheme(
 object ThemeState {
     var isDarkMode by mutableStateOf(true)
     var uiTheme by mutableStateOf(AppUiTheme.ORIGINAL)
+    var crimsonPalette by mutableStateOf(CrimsonCustomPalette.Default)
     var onThemeChanged: ((Boolean) -> Unit)? = null
     var onUiThemeChanged: ((AppUiTheme) -> Unit)? = null
+    var onCrimsonPaletteChanged: ((CrimsonCustomPalette) -> Unit)? = null
 
     val isCrimsonTheme: Boolean
         get() = uiTheme == AppUiTheme.CRIMSON_POSTER
@@ -84,6 +88,21 @@ object ThemeState {
             if (uiTheme == AppUiTheme.ORIGINAL) AppUiTheme.CRIMSON_POSTER else AppUiTheme.ORIGINAL
         )
     }
+
+    @JvmName("applyCrimsonPalette")
+    fun setCrimsonPalette(palette: CrimsonCustomPalette) {
+        if (crimsonPalette == palette) return
+        crimsonPalette = palette
+        onCrimsonPaletteChanged?.invoke(palette)
+    }
+
+    fun updateCrimsonColor(slot: CrimsonColorSlot, color: Color) {
+        setCrimsonPalette(slot.write(crimsonPalette, color))
+    }
+
+    fun resetCrimsonPalette() {
+        setCrimsonPalette(CrimsonCustomPalette.Default)
+    }
 }
 
 // ── Exact Reference Palette (171C26, 6C7689, A4AAB7, FFFFFF) ──────────────
@@ -110,25 +129,179 @@ private val MyPlayerDayCardBorder = Color(0xFFE2E2E8)
 private val MyPlayerDayTextPrimary = Color(0xFF17171C)
 private val MyPlayerDayTextSecondary = Color(0xFF6B6B76)
 
-// ── Crimson Neo-Brutalist Light Poster Palette (Strictly Light Mode Only) ──
-val CrimsonHeroRed          = Color(0xFFC81912) // Bold poster crimson red band
+// ── Crimson Neo-Brutalist Light Poster Palette (Customizable + Strictly Light Mode Only) ──
 val CrimsonBrightRed        = Color(0xFFE8302A) // High-energy accent red
 val CrimsonDeepRed          = Color(0xFF9B1410) // Deep red highlight
-val CrimsonEmerald          = Color(0xFF0E7A43) // Bold forest/emerald green band
-val CrimsonRoyalBlue        = Color(0xFF144BC6) // Bold cobalt/royal blue band
-val CrimsonGold             = Color(0xFFF7C61D) // Vivid sunburst yellow/gold band
-val CrimsonMagenta          = Color(0xFFC01860) // Bold berry/magenta band
-val CrimsonTeal             = Color(0xFF0D736B) // Deep poster teal band
 val CrimsonInkNavy          = Color(0xFF0F1B38) // Deep ink navy accent
 val CrimsonLiveGreen        = Color(0xFF38E54D) // Live indicator dot
 
-val CrimsonDayBg            = Color(0xFFFBF7EE) // Warm cream paper canvas
 val CrimsonDaySurface       = Color(0xFFFFFFFF) // Crisp poster white card
 val CrimsonDaySurfaceLow    = Color(0xFFF6EFE1) // Warm cream subtle panel
 val CrimsonDaySurfaceHigh   = Color(0xFFFFF3C4) // Warm sunlit highlight
 val CrimsonDayInk           = Color(0xFF111111) // Solid comic black ink / borders / hard shadows
 val CrimsonDayMuted         = Color(0xFF3E3B34) // High-contrast muted ink
 val CrimsonDayBorder        = Color(0xFF111111) // Crisp solid Neo-Brutalist black border
+
+/** User-customizable color configuration for Crimson UI multi-color bands, navbar & surfaces. */
+data class CrimsonCustomPalette(
+    val band1: Color = Color(0xFFC81912),
+    val band2: Color = Color(0xFF0E7A43),
+    val band3: Color = Color(0xFF144BC6),
+    val band4: Color = Color(0xFFF7C61D),
+    val band5: Color = Color(0xFFC01860),
+    val band6: Color = Color(0xFF0D736B),
+    val navBarBg: Color = Color(0xFFFBF7EE),
+    val navBarActive: Color = Color(0xFFC81912),
+    val miniPlayerBg: Color = Color(0xFFC81912),
+    val canvasBg: Color = Color(0xFFFBF7EE)
+) {
+    fun serialize(): String {
+        if (this == Default) return ""
+        return CrimsonColorSlot.entries.joinToString(";") { slot ->
+            "${slot.key}=${colorToHex(slot.read(this)).removePrefix("#")}"
+        }
+    }
+
+    companion object {
+        val Default = CrimsonCustomPalette()
+
+        fun deserialize(raw: String?): CrimsonCustomPalette {
+            if (raw.isNullOrBlank()) return Default
+            var result = Default
+            raw.split(';').forEach { token ->
+                val sep = token.indexOf('=')
+                if (sep <= 0) return@forEach
+                val key = token.substring(0, sep).trim()
+                val hex = token.substring(sep + 1).trim()
+                val slot = CrimsonColorSlot.entries.firstOrNull { it.key == key } ?: return@forEach
+                val parsed = parseHexColorOrNull(hex) ?: return@forEach
+                result = slot.write(result, parsed)
+            }
+            return result
+        }
+    }
+}
+
+enum class CrimsonColorSlot(
+    val key: String,
+    val label: String,
+    val isBand: Boolean,
+    val read: (CrimsonCustomPalette) -> Color,
+    val write: (CrimsonCustomPalette, Color) -> CrimsonCustomPalette
+) {
+    BAND_1("b1", "Band 1 (Hero)", true, { it.band1 }, { p, c -> p.copy(band1 = c) }),
+    BAND_2("b2", "Band 2 (Emerald)", true, { it.band2 }, { p, c -> p.copy(band2 = c) }),
+    BAND_3("b3", "Band 3 (Blue)", true, { it.band3 }, { p, c -> p.copy(band3 = c) }),
+    BAND_4("b4", "Band 4 (Gold)", true, { it.band4 }, { p, c -> p.copy(band4 = c) }),
+    BAND_5("b5", "Band 5 (Magenta)", true, { it.band5 }, { p, c -> p.copy(band5 = c) }),
+    BAND_6("b6", "Band 6 (Teal)", true, { it.band6 }, { p, c -> p.copy(band6 = c) }),
+    NAV_BAR_BG("nb", "Navbar Bar", false, { it.navBarBg }, { p, c -> p.copy(navBarBg = c) }),
+    NAV_BAR_ACTIVE("na", "Navbar Active", false, { it.navBarActive }, { p, c -> p.copy(navBarActive = c) }),
+    MINI_PLAYER("mp", "MiniPlayer", false, { it.miniPlayerBg }, { p, c -> p.copy(miniPlayerBg = c) }),
+    CANVAS_BG("bg", "Background", false, { it.canvasBg }, { p, c -> p.copy(canvasBg = c) });
+
+    val defaultColor: Color
+        get() = read(CrimsonCustomPalette.Default)
+}
+
+data class CrimsonPalettePreset(
+    val name: String,
+    val palette: CrimsonCustomPalette
+)
+
+val CrimsonPalettePresets: List<CrimsonPalettePreset> = listOf(
+    CrimsonPalettePreset("Classic Crimson", CrimsonCustomPalette.Default),
+    CrimsonPalettePreset(
+        "Neon Pop",
+        CrimsonCustomPalette(
+            band1 = Color(0xFFFF1E56),
+            band2 = Color(0xFF00B894),
+            band3 = Color(0xFF0984E3),
+            band4 = Color(0xFFFFD32A),
+            band5 = Color(0xFF8E44AD),
+            band6 = Color(0xFF00A8CC),
+            navBarBg = Color(0xFFFFFBF2),
+            navBarActive = Color(0xFFFF1E56),
+            miniPlayerBg = Color(0xFF8E44AD),
+            canvasBg = Color(0xFFFFFBF2)
+        )
+    ),
+    CrimsonPalettePreset(
+        "Retro Bauhaus",
+        CrimsonCustomPalette(
+            band1 = Color(0xFFD62828),
+            band2 = Color(0xFF2A9D8F),
+            band3 = Color(0xFF1D3557),
+            band4 = Color(0xFFF4A261),
+            band5 = Color(0xFF7B2CBF),
+            band6 = Color(0xFF264653),
+            navBarBg = Color(0xFFFAF3E0),
+            navBarActive = Color(0xFF1D3557),
+            miniPlayerBg = Color(0xFFD62828),
+            canvasBg = Color(0xFFFAF3E0)
+        )
+    ),
+    CrimsonPalettePreset(
+        "Pastel Poster",
+        CrimsonCustomPalette(
+            band1 = Color(0xFFFF6B6B),
+            band2 = Color(0xFF4ECDC4),
+            band3 = Color(0xFF5C7AEA),
+            band4 = Color(0xFFFFE66D),
+            band5 = Color(0xFFFF8FAB),
+            band6 = Color(0xFF38B6A9),
+            navBarBg = Color(0xFFFFFDF7),
+            navBarActive = Color(0xFFFF6B6B),
+            miniPlayerBg = Color(0xFF5C7AEA),
+            canvasBg = Color(0xFFFFF9F0)
+        )
+    )
+)
+
+fun contrastInkFor(background: Color): Color =
+    if (background.luminance() > 0.42f) CrimsonDayInk else PureWhite
+
+fun colorToHex(color: Color): String {
+    val r = (color.red * 255f).roundToInt().coerceIn(0, 255)
+    val g = (color.green * 255f).roundToInt().coerceIn(0, 255)
+    val b = (color.blue * 255f).roundToInt().coerceIn(0, 255)
+    return "#%02X%02X%02X".format(r, g, b)
+}
+
+fun parseHexColorOrNull(raw: String): Color? {
+    val clean = raw.trim().removePrefix("#")
+    if (clean.length != 6) return null
+    val rgb = clean.toIntOrNull(16) ?: return null
+    return Color((rgb shr 16) and 0xFF, (rgb shr 8) and 0xFF, rgb and 0xFF)
+}
+
+fun colorToHsv(color: Color): Triple<Float, Float, Float> {
+    val r = color.red.coerceIn(0f, 1f)
+    val g = color.green.coerceIn(0f, 1f)
+    val b = color.blue.coerceIn(0f, 1f)
+    val max = maxOf(r, g, b)
+    val min = minOf(r, g, b)
+    val delta = max - min
+    val hue = when {
+        delta < 1e-5f -> 0f
+        max == r -> 60f * (((g - b) / delta) % 6f)
+        max == g -> 60f * (((b - r) / delta) + 2f)
+        else -> 60f * (((r - g) / delta) + 4f)
+    }.let { if (it < 0f) it + 360f else it }
+    val sat = if (max <= 1e-5f) 0f else delta / max
+    return Triple(hue.coerceIn(0f, 360f), sat.coerceIn(0f, 1f), max.coerceIn(0f, 1f))
+}
+
+val CrimsonHeroRed: Color       get() = ThemeState.crimsonPalette.band1
+val CrimsonEmerald: Color       get() = ThemeState.crimsonPalette.band2
+val CrimsonRoyalBlue: Color     get() = ThemeState.crimsonPalette.band3
+val CrimsonGold: Color          get() = ThemeState.crimsonPalette.band4
+val CrimsonMagenta: Color       get() = ThemeState.crimsonPalette.band5
+val CrimsonTeal: Color          get() = ThemeState.crimsonPalette.band6
+val CrimsonDayBg: Color         get() = ThemeState.crimsonPalette.canvasBg
+val CrimsonNavBarBg: Color      get() = ThemeState.crimsonPalette.navBarBg
+val CrimsonNavBarActiveBg: Color get() = ThemeState.crimsonPalette.navBarActive
+val CrimsonMiniPlayerBg: Color  get() = ThemeState.crimsonPalette.miniPlayerBg
 
 /** Multi-color section/card block matching the MyPlayer Poster multi-band Light UI. */
 data class PosterBlockPalette(
@@ -140,75 +313,27 @@ data class PosterBlockPalette(
     val badgeFg: Color
 )
 
-private val CrimsonPosterDayBlocks = listOf(
-    // 0: Bold Crimson Red band
-    PosterBlockPalette(
-        bg = CrimsonHeroRed,
-        fg = PureWhite,
-        mutedFg = PureWhite.copy(alpha = 0.90f),
-        border = CrimsonDayInk,
-        badgeBg = CrimsonGold,
-        badgeFg = CrimsonDayInk
-    ),
-    // 1: Bold Emerald Green band
-    PosterBlockPalette(
-        bg = CrimsonEmerald,
-        fg = PureWhite,
-        mutedFg = PureWhite.copy(alpha = 0.90f),
-        border = CrimsonDayInk,
-        badgeBg = CrimsonGold,
-        badgeFg = CrimsonDayInk
-    ),
-    // 2: Bold Royal Blue band
-    PosterBlockPalette(
-        bg = CrimsonRoyalBlue,
-        fg = PureWhite,
-        mutedFg = PureWhite.copy(alpha = 0.90f),
-        border = CrimsonDayInk,
-        badgeBg = PureWhite,
-        badgeFg = CrimsonDayInk
-    ),
-    // 3: Vivid Sunburst Yellow/Gold band
-    PosterBlockPalette(
-        bg = CrimsonGold,
-        fg = CrimsonDayInk,
-        mutedFg = Color(0xFF2B2618),
-        border = CrimsonDayInk,
-        badgeBg = CrimsonDayInk,
-        badgeFg = CrimsonGold
-    ),
-    // 4: Bold Berry Magenta band
-    PosterBlockPalette(
-        bg = CrimsonMagenta,
-        fg = PureWhite,
-        mutedFg = PureWhite.copy(alpha = 0.90f),
-        border = CrimsonDayInk,
-        badgeBg = PureWhite,
-        badgeFg = CrimsonDayInk
-    ),
-    // 5: Deep Poster Teal band
-    PosterBlockPalette(
-        bg = CrimsonTeal,
-        fg = PureWhite,
-        mutedFg = PureWhite.copy(alpha = 0.90f),
-        border = CrimsonDayInk,
-        badgeBg = CrimsonGold,
-        badgeFg = CrimsonDayInk
-    ),
-    // 6: Crisp Daylight Paper White band
-    PosterBlockPalette(
-        bg = CrimsonDayBg,
-        fg = CrimsonDayInk,
-        mutedFg = CrimsonDayMuted,
-        border = CrimsonDayInk,
-        badgeBg = CrimsonHeroRed,
-        badgeFg = PureWhite
-    )
-)
-
 /** Returns the Light-mode Neo-Brutalist multi-color poster block (Crimson UI is Light Mode only). */
 fun crimsonPosterBlock(index: Int, @Suppress("UNUSED_PARAMETER") isDark: Boolean = false): PosterBlockPalette {
-    return CrimsonPosterDayBlocks[Math.floorMod(index, CrimsonPosterDayBlocks.size)]
+    val p = ThemeState.crimsonPalette
+    val (bg, badgeBg) = when (Math.floorMod(index, 7)) {
+        0 -> p.band1 to p.band4
+        1 -> p.band2 to p.band4
+        2 -> p.band3 to PureWhite
+        3 -> p.band4 to CrimsonDayInk
+        4 -> p.band5 to PureWhite
+        5 -> p.band6 to p.band4
+        else -> p.canvasBg to p.band1
+    }
+    val fg = contrastInkFor(bg)
+    return PosterBlockPalette(
+        bg = bg,
+        fg = fg,
+        mutedFg = fg.copy(alpha = 0.88f),
+        border = CrimsonDayInk,
+        badgeBg = badgeBg,
+        badgeFg = contrastInkFor(badgeBg)
+    )
 }
 
 // ── Theme Tokens (Original Light/Dark + Crimson Light-Only Neo-Brutalist) ──
@@ -221,7 +346,7 @@ val Primary: Color
 
 val OnPrimary: Color
     get() = if (ThemeState.isCrimsonTheme) {
-        PureWhite
+        contrastInkFor(CrimsonHeroRed)
     } else {
         if (ThemeState.isDarkMode) CharcoalPrimary else PureWhite
     }
@@ -263,7 +388,7 @@ val SecondaryContainer: Color
 
 val OnSecondaryContainer: Color
     get() = if (ThemeState.isCrimsonTheme) {
-        CrimsonDayInk
+        contrastInkFor(CrimsonGold)
     } else {
         if (ThemeState.isDarkMode) PureWhite else MyPlayerDayTextPrimary
     }
@@ -276,7 +401,7 @@ val Tertiary: Color
     }
 
 val OnTertiary: Color
-    get() = PureWhite
+    get() = if (ThemeState.isCrimsonTheme) contrastInkFor(CrimsonRoyalBlue) else PureWhite
 
 val TertiaryContainer: Color
     get() = if (ThemeState.isCrimsonTheme) {
@@ -301,7 +426,7 @@ val Background: Color
 
 val OnBackground: Color
     get() = if (ThemeState.isCrimsonTheme) {
-        CrimsonDayInk
+        contrastInkFor(CrimsonDayBg)
     } else {
         if (ThemeState.isDarkMode) MyPlayerTextPrimary else MyPlayerDayTextPrimary
     }

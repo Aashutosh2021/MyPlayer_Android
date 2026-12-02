@@ -29,6 +29,7 @@ open class SettingsDataStore internal constructor(
         val USER_NAME = stringPreferencesKey("user_display_name")
         val DARK_MODE = booleanPreferencesKey("dark_mode_enabled")
         val UI_THEME = stringPreferencesKey("app_ui_theme")
+        val CRIMSON_PALETTE = stringPreferencesKey("crimson_custom_palette")
     }
 
     open val isAutoplayEnabled: Flow<Boolean> = dataStore?.data?.map { preferences ->
@@ -68,6 +69,16 @@ open class SettingsDataStore internal constructor(
     suspend fun setUiThemeKey(key: String) {
         dataStore?.edit { preferences ->
             preferences[UI_THEME] = key
+        }
+    }
+
+    open val crimsonPaletteSerialized: Flow<String> = dataStore?.data?.map { preferences ->
+        preferences[CRIMSON_PALETTE] ?: ""
+    } ?: kotlinx.coroutines.flow.flowOf("")
+
+    suspend fun setCrimsonPaletteSerialized(serialized: String) {
+        dataStore?.edit { preferences ->
+            preferences[CRIMSON_PALETTE] = serialized
         }
     }
 }

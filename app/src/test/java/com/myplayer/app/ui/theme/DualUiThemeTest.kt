@@ -1,7 +1,10 @@
 package com.myplayer.app.ui.theme
 
+import android.content.pm.PackageManager
+import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -86,5 +89,115 @@ class DualUiThemeTest {
         // Even if isDark=true is passed by a legacy caller, Crimson UI stays strictly Light Mode
         assertEquals(crimsonPosterBlock(0, isDark = false), crimsonPosterBlock(0, isDark = true))
         assertEquals(crimsonPosterBlock(0), crimsonPosterBlock(7))
+    }
+
+    @Test
+    fun crimsonCustomPalette_serializeDeserializeAndInvalidInputResilience() {
+        assertEquals("", CrimsonCustomPalette.Default.serialize())
+        assertEquals(CrimsonCustomPalette.Default, CrimsonCustomPalette.deserialize(null))
+        assertEquals(CrimsonCustomPalette.Default, CrimsonCustomPalette.deserialize(""))
+        assertEquals(CrimsonCustomPalette.Default, CrimsonCustomPalette.deserialize("bad_token;b1=ZZZZZZ"))
+
+        val custom = CrimsonCustomPalette(
+            band1 = Color(0xFF112233),
+            band2 = Color(0xFF223344),
+            band3 = Color(0xFF334455),
+            band4 = Color(0xFF445566),
+            band5 = Color(0xFF556677),
+            band6 = Color(0xFF667788),
+            navBarBg = Color(0xFFAA1122),
+            navBarActive = Color(0xFFBB2233),
+            miniPlayerBg = Color(0xFFCC3344),
+            canvasBg = Color(0xFFFAF0E6)
+        )
+        val encoded = custom.serialize()
+        assertEquals(custom, CrimsonCustomPalette.deserialize(encoded))
+
+        val partial = CrimsonCustomPalette.deserialize("nb=102030;unknown=123456;b1=INVALID")
+        assertEquals(Color(0xFF102030), partial.navBarBg)
+        assertEquals(CrimsonCustomPalette.Default.band1, partial.band1)
+    }
+
+    @Test
+    fun themeState_customCrimsonColorsPropagateAndAutoContrastInk() {
+        val prevPalette = ThemeState.crimsonPalette
+        val prevTheme = ThemeState.uiTheme
+        val prevCallback = ThemeState.onCrimsonPaletteChanged
+        val paletteEvents = mutableListOf<CrimsonCustomPalette>()
+        try {
+            ThemeState.uiTheme = AppUiTheme.CRIMSON_POSTER
+            ThemeState.crimsonPalette = CrimsonCustomPalette.Default
+            ThemeState.onCrimsonPaletteChanged = { paletteEvents += it }
+
+            val customBand1 = Color(0xFF00AAFF)
+            val customNavBg = Color(0xFF222222)
+            val customNavActive = Color(0xFFFFFF00)
+            val customMini = Color(0xFF00FF88)
+            val customCanvas = Color(0xFFF0F4FF)
+
+            ThemeState.updateCrimsonColor(CrimsonColorSlot.BAND_1, customBand1)
+            ThemeState.updateCrimsonColor(CrimsonColorSlot.NAV_BAR_BG, customNavBg)
+            ThemeState.updateCrimsonColor(CrimsonColorSlot.NAV_BAR_ACTIVE, customNavActive)
+            ThemeState.updateCrimsonColor(CrimsonColorSlot.MINI_PLAYER, customMini)
+            ThemeState.updateCrimsonColor(CrimsonColorSlot.CANVAS_BG, customCanvas)
+
+            assertEquals(customBand1, CrimsonHeroRed)
+            assertEquals(customNavBg, CrimsonNavBarBg)
+            assertEquals(customNavActive, CrimsonNavBarActiveBg)
+            assertEquals(customMini, CrimsonMiniPlayerBg)
+            assertEquals(customCanvas, CrimsonDayBg)
+            assertEquals(customBand1, crimsonPosterBlock(0).bg)
+            assertEquals(customCanvas, crimsonPosterBlock(6).bg)
+
+            // Auto-contrast ink selects black ink on bright backgrounds and white on dark
+            assertEquals(CrimsonDayInk, contrastInkFor(PureWhite))
+            assertEquals(CrimsonDayInk, contrastInkFor(customNavActive))
+            assertEquals(PureWhite, contrastInkFor(customNavBg))
+            assertEquals(PureWhite, contrastInkFor(PureBlack))
+
+            // Color utilities: hex + HSV roundtrip
+            assertEquals("#112233", colorToHex(Color(0xFF112233)))
+            assertEquals(Color(0xFFABCDEF), parseHexColorOrNull("#abcdef"))
+            assertNull(parseHexColorOrNull("#12345"))
+            val (h, s, v) = colorToHsv(Color(0xFFFF0000))
+            assertEquals(0f, h, 0.5f)
+            assertEquals(1f, s, 0.01f)
+            assertEquals(1f, v, 0.01f)
+            assertEquals(Color(0xFFFF0000), Color.hsv(h, s, v))
+
+            ThemeState.resetCrimsonPalette()
+            assertEquals(CrimsonCustomPalette.Default, ThemeState.crimsonPalette)
+            assertEquals(6, paletteEvents.size)
+        } finally {
+            ThemeState.onCrimsonPaletteChanged = prevCallback
+            ThemeState.crimsonPalette = prevPalette
+            ThemeState.uiTheme = prevTheme
+        }
+    }
+
+    @Test
+    fun appIconManager_computeTogglePlanIsIdempotentAndHandlesDefaultState() {
+        val defaultState = PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+        val enabled = PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        val disabled = PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+
+        // Initial manifest defaults match ORIGINAL -> no-op
+        assertEquals(null to null, AppIconManager.computeTogglePlan(AppUiTheme.ORIGINAL, defaultState, defaultState))
+        assertEquals(null to null, AppIconManager.computeTogglePlan(AppUiTheme.ORIGINAL, enabled, disabled))
+
+        // Switching to CRIMSON enables Crimson alias and disables Default alias
+        assertEquals(
+            disabled to enabled,
+            AppIconManager.computeTogglePlan(AppUiTheme.CRIMSON_POSTER, defaultState, defaultState)
+        )
+
+        // Already in CRIMSON -> no-op
+        assertEquals(null to null, AppIconManager.computeTogglePlan(AppUiTheme.CRIMSON_POSTER, disabled, enabled))
+
+        // Switching back to ORIGINAL enables Default alias and disables Crimson alias
+        assertEquals(
+            enabled to disabled,
+            AppIconManager.computeTogglePlan(AppUiTheme.ORIGINAL, disabled, enabled)
+        )
     }
 }

@@ -79,31 +79,31 @@ private val MyPlayerDayColorScheme = lightColorScheme(
 )
 
 // ── Crimson Neo-Brutalist UI — Strictly Light Mode Only ──
-private val CrimsonPosterDayColorScheme = lightColorScheme(
-    primary                 = CrimsonHeroRed,            // #C81912 bold poster crimson
-    onPrimary               = PureWhite,
+private fun crimsonPosterColorScheme(p: CrimsonCustomPalette) = lightColorScheme(
+    primary                 = p.band1,
+    onPrimary               = contrastInkFor(p.band1),
     primaryContainer        = Color(0xFFFCE3E0),
     onPrimaryContainer      = CrimsonDayInk,
-    secondary               = CrimsonDayInk,             // #111111 crisp black ink
+    secondary               = CrimsonDayInk,
     onSecondary             = PureWhite,
-    secondaryContainer      = CrimsonGold,               // #F7C61D sunburst yellow
-    onSecondaryContainer    = CrimsonDayInk,
-    tertiary                = CrimsonRoyalBlue,          // #144BC6 bold cobalt blue
-    onTertiary              = PureWhite,
+    secondaryContainer      = p.band4,
+    onSecondaryContainer    = contrastInkFor(p.band4),
+    tertiary                = p.band3,
+    onTertiary              = contrastInkFor(p.band3),
     tertiaryContainer       = Color(0xFFD6F0ED),
     onTertiaryContainer     = CrimsonDayInk,
-    background              = CrimsonDayBg,              // #FBF7EE warm paper
-    onBackground            = CrimsonDayInk,             // #111111
-    surface                 = CrimsonDaySurface,         // #FFFFFF crisp card
+    background              = p.canvasBg,
+    onBackground            = contrastInkFor(p.canvasBg),
+    surface                 = CrimsonDaySurface,
     onSurface               = CrimsonDayInk,
-    surfaceVariant          = CrimsonDaySurfaceLow,      // #F6EFE1 warm cream
-    onSurfaceVariant        = CrimsonDayMuted,           // #3E3B34
+    surfaceVariant          = CrimsonDaySurfaceLow,
+    onSurfaceVariant        = CrimsonDayMuted,
     surfaceContainerLowest  = CrimsonDaySurface,
     surfaceContainerLow     = CrimsonDaySurfaceLow,
     surfaceContainer        = CrimsonDaySurface,
     surfaceContainerHigh    = CrimsonDaySurfaceHigh,
     surfaceContainerHighest = Color(0xFFFFE58F),
-    outline                 = CrimsonDayInk,             // #111111 solid Neo-Brutalist border
+    outline                 = CrimsonDayInk,
     outlineVariant          = CrimsonDayInk,
     error                   = Color(0xFFB3261E),
     onError                 = PureWhite,
@@ -140,9 +140,10 @@ fun MyPlayerTheme(
         }
     }
 
+    val crimsonPalette = ThemeState.crimsonPalette
     val colorScheme = when (uiTheme) {
         AppUiTheme.ORIGINAL -> if (effectiveDarkTheme) MyPlayerNightColorScheme else MyPlayerDayColorScheme
-        AppUiTheme.CRIMSON_POSTER -> CrimsonPosterDayColorScheme
+        AppUiTheme.CRIMSON_POSTER -> crimsonPosterColorScheme(crimsonPalette)
     }
 
     val shapes = when (uiTheme) {
