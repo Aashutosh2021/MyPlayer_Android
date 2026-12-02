@@ -57,6 +57,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import com.myplayer.app.data.local.entity.SongEntity
 import com.myplayer.app.ui.common.AlbumArtImage
+import com.myplayer.app.ui.theme.CrimsonBrightRed
+import com.myplayer.app.ui.theme.CrimsonDayInk
+import com.myplayer.app.ui.theme.CrimsonDeepRed
+import com.myplayer.app.ui.theme.CrimsonGold
+import com.myplayer.app.ui.theme.CrimsonHeroRed
+import com.myplayer.app.ui.theme.CrimsonNightBg
+import com.myplayer.app.ui.theme.CrimsonNightGold
+import com.myplayer.app.ui.theme.CrimsonNightHero
+import com.myplayer.app.ui.theme.CrimsonNightSurface
+import com.myplayer.app.ui.theme.ThemeState
 import kotlin.math.roundToLong
 
 // Signature Purple-to-Magenta Gradient from MyPlayer
@@ -157,22 +167,47 @@ fun MiniPlayer(
             }
     ) {
         val cardShape = RoundedCornerShape(cornerRadius)
+        val isCrimson = ThemeState.isCrimsonTheme
+        val isDark = ThemeState.isDarkMode
+        val cardGradient = when {
+            isCrimson && isDark -> listOf(CrimsonNightSurface, CrimsonNightHero, Color(0xFF3A1219))
+            isCrimson -> listOf(CrimsonHeroRed, CrimsonBrightRed, CrimsonDeepRed)
+            else -> listOf(MiniPurpleStart, MiniPurpleMid, MiniMagentaEnd)
+        }
+        val cardBorderWidth = if (isCrimson) 1.5.dp else 1.dp
+        val cardBorderColor = when {
+            isCrimson && isDark -> CrimsonNightGold.copy(alpha = lerpFloat(0.45f, 0.65f, t))
+            isCrimson -> CrimsonDayInk
+            else -> Color.White.copy(alpha = lerpFloat(0.12f, 0.22f, t))
+        }
+        val playBtnBg = if (isCrimson && isDark) CrimsonNightGold else Color.White
+        val playBtnTint = when {
+            isCrimson && isDark -> CrimsonNightBg
+            isCrimson -> CrimsonHeroRed
+            else -> MiniPurpleMid
+        }
+        val seekActiveColor = when {
+            isCrimson && isDark -> CrimsonNightGold
+            isCrimson -> CrimsonGold
+            else -> Color.White
+        }
+        val thumbCoreColor = when {
+            isCrimson && isDark -> CrimsonNightBg
+            isCrimson -> CrimsonHeroRed
+            else -> MiniThumbCore
+        }
 
-        // 1. Main Purple-Magenta Gradient Card
+        // 1. Main Signature MiniPlayer Gradient Card (Original Purple-Magenta OR Crimson Poster)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = topOverhangPadding)
                 .shadow(elevation = 14.dp, shape = cardShape, spotColor = Color.Black)
                 .clip(cardShape)
-                .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(MiniPurpleStart, MiniPurpleMid, MiniMagentaEnd)
-                    )
-                )
+                .background(Brush.horizontalGradient(colors = cardGradient))
                 .border(
-                    width = 1.dp,
-                    color = Color.White.copy(alpha = lerpFloat(0.12f, 0.22f, t)),
+                    width = cardBorderWidth,
+                    color = cardBorderColor,
                     shape = cardShape
                 )
                 .clickable(
@@ -283,7 +318,7 @@ fun MiniPlayer(
                                     .size(34.dp)
                                     .shadow(4.dp, CircleShape)
                                     .clip(CircleShape)
-                                    .background(Color.White)
+                                    .background(playBtnBg)
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
@@ -294,7 +329,7 @@ fun MiniPlayer(
                                 Icon(
                                     imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                                     contentDescription = if (isPlaying) "Pause" else "Play",
-                                    tint = MiniPurpleMid,
+                                    tint = playBtnTint,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -357,19 +392,19 @@ fun MiniPlayer(
                                     cap = StrokeCap.Round
                                 )
                                 drawLine(
-                                    color = Color.White,
+                                    color = seekActiveColor,
                                     start = Offset(0f, cy),
                                     end = Offset(thumbX, cy),
                                     strokeWidth = 3.dp.toPx(),
                                     cap = StrokeCap.Round
                                 )
                                 drawCircle(
-                                    color = Color.White,
+                                    color = seekActiveColor,
                                     radius = 7.dp.toPx(),
                                     center = Offset(thumbX, cy)
                                 )
                                 drawCircle(
-                                    color = MiniThumbCore,
+                                    color = thumbCoreColor,
                                     radius = 4.dp.toPx(),
                                     center = Offset(thumbX, cy)
                                 )
@@ -428,7 +463,7 @@ fun MiniPlayer(
                                     .size(38.dp)
                                     .shadow(4.dp, CircleShape)
                                     .clip(CircleShape)
-                                    .background(Color.White)
+                                    .background(playBtnBg)
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
@@ -439,7 +474,7 @@ fun MiniPlayer(
                                 Icon(
                                     imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                                     contentDescription = if (isPlaying) "Pause" else "Play",
-                                    tint = MiniPurpleMid,
+                                    tint = playBtnTint,
                                     modifier = Modifier.size(23.dp)
                                 )
                             }

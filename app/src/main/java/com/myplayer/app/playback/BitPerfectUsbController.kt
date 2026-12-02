@@ -240,8 +240,20 @@ class BitPerfectUsbController @Inject constructor(
     var isCurrentTrackOnline: Boolean = false
         private set
 
+    @Volatile
+    var phoneOutputSampleRateHz: Int = 0
+        private set
+
     fun setCurrentTrackIsOnline(online: Boolean) {
         isCurrentTrackOnline = online
+    }
+
+    fun setPhoneOutputSampleRateHz(hz: Int) {
+        val sanitized = com.myplayer.app.data.preferences.PhoneHiResSampleRate.fromHz(hz).hz
+        if (phoneOutputSampleRateHz == sanitized) return
+        phoneOutputSampleRateHz = sanitized
+        failedTransportKeys.clear()
+        onOutputConfigChanged?.invoke()
     }
 
     /**
@@ -252,12 +264,17 @@ class BitPerfectUsbController @Inject constructor(
     fun resolveTargetSampleRateHz(inputSampleRateHz: Int): Int {
         val baseRate = (if (inputSampleRateHz > 0) inputSampleRateHz else DEFAULT_STREAM_SAMPLE_RATE_HZ)
             .coerceAtMost(MAX_USB_DAC_SAMPLE_RATE_HZ)
-        if (!isCurrentTrackOnline || baseRate >= 96_000) return baseRate
         val dac = findConnectedUsbDac()
+        val usbAttached = dac != null || findUsbAudioDevice() != null
+        if (!usbAttached) {
+            if (phoneOutputSampleRateHz > 0) return phoneOutputSampleRateHz
+            return baseRate
+        }
+        if (!isCurrentTrackOnline || baseRate >= 96_000) return baseRate
         val dacRates = dac?.sampleRates?.filter { it in 8_000..MAX_USB_DAC_SAMPLE_RATE_HZ }.orEmpty()
         if (96_000 in dacRates) return 96_000
         if (dacRates.any { it >= 96_000 }) return pickBestSampleRate(dacRates.toIntArray(), 96_000)
-        if (dacRates.isEmpty() && (dac != null || findUsbAudioDevice() != null)) return 96_000
+        if (dacRates.isEmpty()) return 96_000
         return baseRate
     }
 

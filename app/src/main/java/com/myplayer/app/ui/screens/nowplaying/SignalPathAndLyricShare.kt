@@ -9,9 +9,14 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material3.*
@@ -21,9 +26,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import com.myplayer.app.data.preferences.PhoneHiResSampleRate
 import com.myplayer.app.playback.AudioQualityInfo
 import com.myplayer.app.playback.UsbDacStatus
 import java.io.File
@@ -39,11 +47,14 @@ fun SignalPathInspectorDialog(
     spatialEnabled: Boolean = false,
     autoEqModel: String? = null,
     usbStatus: UsbDacStatus = UsbDacStatus(),
+    phoneHiResSampleRateHz: Int = 0,
+    onSelectPhoneHiResSampleRate: ((Int) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val bitrateText = qualityInfo.bitrateKbps?.let { " ($it kbps)" }.orEmpty()
     val sampleRateText = qualityInfo.sampleRateHz?.let { "$it Hz" } ?: "44100 Hz"
     val bitDepthText = qualityInfo.bitDepth?.let { "$it-bit" } ?: "16-bit"
+    val selectedRate = PhoneHiResSampleRate.fromHz(phoneHiResSampleRateHz)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -64,7 +75,10 @@ fun SignalPathInspectorDialog(
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 SignalNodeRow(
                     step = "1. Source Stream",
                     title = "${qualityInfo.format.ifBlank { "AUTO" }}$bitrateText",
@@ -99,9 +113,67 @@ fun SignalPathInspectorDialog(
                             "${usbStatus.activeTier.label} • ${usbStatus.activeBitDepth}-bit / ${usbStatus.activeSampleRateHz} Hz (OS Mixer Bypassed)$hwVolSuffix"
                         usbStatus.connected ->
                             "${usbStatus.activeTier.label} • ${usbStatus.activeSampleRateHz.takeIf { it > 0 } ?: 48000} Hz$hwVolSuffix"
-                        else -> usbStatus.activeTier.label
+                        else -> if (selectedRate.hz > 0) {
+                            "Phone Hi-Res Output • ${selectedRate.label} (Kaiser-Sinc Resampler)"
+                        } else {
+                            "${usbStatus.activeTier.label} • ${qualityInfo.sampleRateHz ?: 48000} Hz (Source Native)"
+                        }
                     }
                 )
+                if (!usbStatus.bitPerfectActive && onSelectPhoneHiResSampleRate != null) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Phone Hi-Res Output Rate",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${selectedRate.label} • ${selectedRate.subtitle}",
+                            color = Color.White.copy(alpha = 0.7f),
+                            fontSize = 11.sp
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            PhoneHiResSampleRate.entries.forEach { option ->
+                                val isSelected = option == selectedRate
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable { onSelectPhoneHiResSampleRate(option.hz) },
+                                    shape = RoundedCornerShape(50),
+                                    color = if (isSelected) Color(0xFF00E676) else Color.White.copy(alpha = 0.08f),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isSelected) Color(0xFF00E676) else Color.White.copy(alpha = 0.16f)
+                                    )
+                                ) {
+                                    Text(
+                                        text = option.label,
+                                        color = if (isSelected) Color(0xFF0A1410) else Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 7.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         },
         confirmButton = {

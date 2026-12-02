@@ -164,6 +164,7 @@ import com.myplayer.app.ui.opentune.OpenTuneToggleRow
 import com.myplayer.app.ui.opentune.OpenTuneUiPrefs
 import com.myplayer.app.ui.theme.NeonLimePrimary
 import com.myplayer.app.ui.theme.ThemeState
+import com.myplayer.app.ui.theme.UiThemePickerSection
 
 private data class SettingsCategoryMeta(
     val key: String,
@@ -215,7 +216,7 @@ private val SETTINGS_CATEGORY_LIST = listOf(
     SettingsCategoryMeta(
         key = "look",
         title = "Appearance",
-        summary = "Theme (System / Light / Dark), Pure Black OLED, glass blur and colors",
+        summary = "UI Style (Original / Crimson Poster), Light & Dark mode, OLED and colors",
         icon = Icons.Filled.Palette
     ),
     SettingsCategoryMeta(
@@ -1309,6 +1310,28 @@ fun SettingsScreen(
         SearchableSettingEntry(
             categoryKey = "look",
             categoryTitle = "Appearance",
+            groupTitle = "UI Theme Style",
+            title = "App UI Theme (Original vs Crimson Poster)",
+            summary = "Active: ${ThemeState.uiTheme.displayName} • Switch between Original UI and Crimson Poster UI",
+            render = {
+                OpenTuneSettingRow(
+                    title = "UI Theme Style",
+                    summary = "Active: ${ThemeState.uiTheme.displayName} — switch freely anytime",
+                    icon = Icons.Filled.Palette,
+                    below = {
+                        UiThemePickerSection(
+                            selectedTheme = ThemeState.uiTheme,
+                            isDarkMode = ThemeState.isDarkMode,
+                            onSelectTheme = { ThemeState.setUiTheme(it) },
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                    }
+                )
+            }
+        ),
+        SearchableSettingEntry(
+            categoryKey = "look",
+            categoryTitle = "Appearance",
             groupTitle = "Theme",
             title = "Theme Mode",
             summary = if (ThemeState.isDarkMode) "Dark theme active" else "Light theme active",
@@ -2153,7 +2176,8 @@ fun SettingsScreen(
                     }
                 } else {
                     // ── Clean OpenTune Categorized Home Mode ──────────────────
-                    SETTINGS_HOME_GROUPS.forEach { (sectionLabel, categoryKeys) ->
+                    val isCrimson = ThemeState.isCrimsonTheme
+                    SETTINGS_HOME_GROUPS.forEachIndexed { groupIdx, (sectionLabel, categoryKeys) ->
                         val cats = categoryKeys.mapNotNull { k ->
                             SETTINGS_CATEGORY_LIST.firstOrNull { it.key == k }
                         }
@@ -2164,6 +2188,9 @@ fun SettingsScreen(
                             OpenTuneGroupCard {
                                 cats.forEachIndexed { idx, cat ->
                                     if (idx > 0) OpenTuneRowDivider()
+                                    val catBlock = if (isCrimson) {
+                                        com.myplayer.app.ui.theme.crimsonPosterBlock(groupIdx + idx)
+                                    } else null
 
                                     val dynamicSummary = when (cat.key) {
                                         "account" -> {
@@ -2187,6 +2214,8 @@ fun SettingsScreen(
                                         title = cat.title,
                                         summary = dynamicSummary,
                                         icon = cat.icon,
+                                        iconBgColor = catBlock?.bg,
+                                        iconTintColor = catBlock?.fg,
                                         dot = (cat.key == "account" && (isYouTubeLoggedIn || isSpotifyLoggedIn)) ||
                                             (cat.key == "about" && MyPlayerRemoteNotificationManager.unreadCount > 0),
                                         onClick = { openCategoryKey = cat.key }

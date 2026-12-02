@@ -50,9 +50,6 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistPlay
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.RepeatOne
-import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Usb
@@ -89,7 +86,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.media3.common.Player
 import coil.compose.AsyncImage
 import com.myplayer.app.data.local.entity.SongEntity
 import com.myplayer.app.playback.BitPerfectUsbController
@@ -147,19 +143,15 @@ private fun rememberActiveAudioOutput(): Pair<String, ImageVector> {
 /**
  * Unified Apple-Music / Mochy-style Bottom Dock Bar anchored at the bottom of
  * EVERY Now Playing style:
- *   [ Lyrics ]   (  Output  |  Shuffle  |  Repeat  )   [ Queue ]
+ *   [ Lyrics ]          (  Output  )          [ Queue ]
  *                          "This phone"
  */
 @Composable
 fun NowPlayingBottomDockBar(
     overlayMode: NowPlayingOverlayMode,
-    isShuffleOn: Boolean,
-    repeatMode: Int,
     queueCount: Int,
     onToggleLyrics: () -> Unit,
     onToggleQueue: () -> Unit,
-    onToggleShuffle: () -> Unit,
-    onCycleRepeat: () -> Unit,
     onOutputClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -205,65 +197,24 @@ fun NowPlayingBottomDockBar(
                 }
             }
 
-            // Center: Frosted 3-Icon Glass Capsule (Audio Output | Shuffle | Repeat)
+            // Center: Frosted Audio Output Glass Capsule
             Surface(
+                onClick = onOutputClick,
                 shape = RoundedCornerShape(26.dp),
                 color = glassFill,
                 border = BorderStroke(1.dp, glassBorder),
                 modifier = Modifier.height(46.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Box(
+                    modifier = Modifier.padding(horizontal = 18.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    // Audio Output / Signal Path
-                    IconButton(
-                        onClick = onOutputClick,
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(
-                            imageVector = outputIcon,
-                            contentDescription = "Audio Output",
-                            tint = inactiveIconTint,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
-                    // Shuffle Toggle
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(if (isShuffleOn) activePillBg else Color.Transparent)
-                            .clickable(onClick = onToggleShuffle),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Shuffle,
-                            contentDescription = "Shuffle",
-                            tint = if (isShuffleOn) activePillIcon else inactiveIconTint,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-
-                    // Repeat Cycle
-                    val repeatActive = repeatMode != Player.REPEAT_MODE_OFF
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(if (repeatActive) activePillBg else Color.Transparent)
-                            .clickable(onClick = onCycleRepeat),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-                            contentDescription = "Repeat",
-                            tint = if (repeatActive) activePillIcon else inactiveIconTint,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = outputIcon,
+                        contentDescription = "Audio Output",
+                        tint = inactiveIconTint,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
 

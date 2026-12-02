@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 
 /**
  * 1. CLAY SURFACE (Convex) — Hardware-accelerated (Zero BlurMaskFilter / clipPath overhead)
+ * Adapts to crisp editorial poster borders when Crimson Poster UI theme is active.
  */
 fun Modifier.claySurface(
     borderRadius: Dp = 16.dp,
@@ -52,37 +53,59 @@ fun Modifier.claySurface(
     innerLightBlur: Dp = 8.dp,
     innerDarkBlur: Dp = 12.dp,
     interactionSource: InteractionSource? = null
-): Modifier = this
-    .background(backgroundColor, RoundedCornerShape(borderRadius))
-    .drawWithCache {
-        val radiusPx = borderRadius.toPx()
-        val cornerRadius = CornerRadius(radiusPx, radiusPx)
-        val strokeWidth = 1.dp.toPx()
-        val halfStroke = strokeWidth / 2f
-        val topLeft = Offset(halfStroke, halfStroke)
-        val strokeSize = Size(
-            (size.width - strokeWidth).coerceAtLeast(0f),
-            (size.height - strokeWidth).coerceAtLeast(0f)
-        )
-        val borderBrush = Brush.verticalGradient(
-            colors = listOf(
-                innerLightColor.copy(alpha = (innerLightColor.alpha * 0.45f).coerceIn(0.06f, 0.28f)),
-                innerDarkColor.copy(alpha = (innerDarkColor.alpha * 0.65f).coerceIn(0.12f, 0.45f))
+): Modifier {
+    val isCrimson = ThemeState.isCrimsonTheme
+    val isDark = ThemeState.isDarkMode
+    return this
+        .background(backgroundColor, RoundedCornerShape(borderRadius))
+        .drawWithCache {
+            val radiusPx = borderRadius.toPx()
+            val cornerRadius = CornerRadius(radiusPx, radiusPx)
+            val strokeWidth = if (isCrimson) 1.5.dp.toPx() else 1.dp.toPx()
+            val halfStroke = strokeWidth / 2f
+            val topLeft = Offset(halfStroke, halfStroke)
+            val strokeSize = Size(
+                (size.width - strokeWidth).coerceAtLeast(0f),
+                (size.height - strokeWidth).coerceAtLeast(0f)
             )
-        )
+            val borderBrush = if (isCrimson) {
+                if (isDark) {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            CrimsonNightGold.copy(alpha = 0.28f),
+                            Color.White.copy(alpha = 0.08f)
+                        )
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            CrimsonDayInk.copy(alpha = 0.22f),
+                            CrimsonDayInk.copy(alpha = 0.28f)
+                        )
+                    )
+                }
+            } else {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        innerLightColor.copy(alpha = (innerLightColor.alpha * 0.45f).coerceIn(0.06f, 0.28f)),
+                        innerDarkColor.copy(alpha = (innerDarkColor.alpha * 0.65f).coerceIn(0.12f, 0.45f))
+                    )
+                )
+            }
 
-        onDrawWithContent {
-            drawContent()
-            drawRoundRect(
-                brush = borderBrush,
-                topLeft = topLeft,
-                size = strokeSize,
-                cornerRadius = cornerRadius,
-                style = Stroke(width = strokeWidth)
-            )
+            onDrawWithContent {
+                drawContent()
+                drawRoundRect(
+                    brush = borderBrush,
+                    topLeft = topLeft,
+                    size = strokeSize,
+                    cornerRadius = cornerRadius,
+                    style = Stroke(width = strokeWidth)
+                )
+            }
         }
-    }
-    .clip(RoundedCornerShape(borderRadius))
+        .clip(RoundedCornerShape(borderRadius))
+}
 
 /**
  * 2. CLAY CONCAVE (Sunken) — Hardware-accelerated (Zero BlurMaskFilter / clipPath overhead)
@@ -235,5 +258,3 @@ fun Modifier.bouncyPopClick(
     scaleDown: Float = 0.93f,
     onClick: () -> Unit
 ): Modifier = bounceClick(scaleDown = scaleDown, onClick = onClick)
-
-

@@ -28,6 +28,7 @@ open class SettingsDataStore internal constructor(
         val AUTOPLAY_ENABLED = booleanPreferencesKey("autoplay_enabled")
         val USER_NAME = stringPreferencesKey("user_display_name")
         val DARK_MODE = booleanPreferencesKey("dark_mode_enabled")
+        val UI_THEME = stringPreferencesKey("app_ui_theme")
     }
 
     open val isAutoplayEnabled: Flow<Boolean> = dataStore?.data?.map { preferences ->
@@ -59,5 +60,14 @@ open class SettingsDataStore internal constructor(
             preferences[DARK_MODE] = enabled
         }
     }
-}
 
+    open val uiThemeKey: Flow<String> = dataStore?.data?.map { preferences ->
+        preferences[UI_THEME] ?: "original"
+    } ?: kotlinx.coroutines.flow.flowOf("original")
+
+    suspend fun setUiThemeKey(key: String) {
+        dataStore?.edit { preferences ->
+            preferences[UI_THEME] = key
+        }
+    }
+}

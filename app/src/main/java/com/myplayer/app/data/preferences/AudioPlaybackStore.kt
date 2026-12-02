@@ -41,6 +41,28 @@ enum class SpatialMode(val title: String, val description: String) {
     CROSSFEED("BS2B Crossfeed", "Blends binaural channels to eliminate headphone fatigue")
 }
 
+enum class PhoneHiResSampleRate(val hz: Int, val label: String, val subtitle: String) {
+    AUTO(0, "Auto", "Match track native sample rate"),
+    HZ_48000(48_000, "48 kHz", "Standard phone Hi-Res output"),
+    HZ_88200(88_200, "88.2 kHz", "2× CD studio Hi-Res upsampling"),
+    HZ_96000(96_000, "96 kHz", "Hi-Res 96 kHz Kaiser-sinc upsampling");
+
+    companion object {
+        fun fromHz(hz: Int): PhoneHiResSampleRate = entries.firstOrNull { it.hz == hz } ?: AUTO
+
+        fun resolveEffectiveOutputSampleRateHz(
+            sourceSampleRateHz: Int?,
+            selected: PhoneHiResSampleRate,
+            usbBitPerfectActive: Boolean,
+            usbActiveSampleRateHz: Int
+        ): Int {
+            if (usbBitPerfectActive && usbActiveSampleRateHz > 0) return usbActiveSampleRateHz
+            if (selected.hz > 0) return selected.hz
+            return sourceSampleRateHz?.takeIf { it > 0 } ?: 48_000
+        }
+    }
+}
+
 enum class ClarityOutputPreset(
     val index: Int,
     val key: String,
@@ -101,6 +123,7 @@ data class AudioPlaybackState(
         com.myplayer.app.playback.haptics.MusicHapticsIntensity.MEDIUM,
     val autoMixProEnabled: Boolean = true,
     val hasPassBlockersSnapshot: Boolean = false,
+    val phoneHiResSampleRateHz: Int = 0,
 )
 
 object AudioQualityFallbackHelper {
@@ -183,6 +206,7 @@ class AudioPlaybackStore @Inject constructor(
         val MUSIC_HAPTICS_INTENSITY = stringPreferencesKey("music_haptics_intensity")
         val AUTOMIX_PRO_ENABLED = booleanPreferencesKey("automix_pro_enabled")
         val PASS_BLOCKERS_SNAPSHOT = stringPreferencesKey("pass_blockers_snapshot")
+        val PHONE_HI_RES_SAMPLE_RATE_HZ = androidx.datastore.preferences.core.intPreferencesKey("phone_hi_res_sample_rate_hz")
     }
 
     val stateFlow: Flow<AudioPlaybackState> = context.audioPlaybackDataStore.data.map { prefs ->
@@ -219,6 +243,7 @@ class AudioPlaybackStore @Inject constructor(
             musicHapticsIntensity = com.myplayer.app.playback.haptics.MusicHapticsIntensity.fromName(prefs[Keys.MUSIC_HAPTICS_INTENSITY]),
             autoMixProEnabled = prefs[Keys.AUTOMIX_PRO_ENABLED] ?: true,
             hasPassBlockersSnapshot = !prefs[Keys.PASS_BLOCKERS_SNAPSHOT].isNullOrBlank(),
+            phoneHiResSampleRateHz = PhoneHiResSampleRate.fromHz(prefs[Keys.PHONE_HI_RES_SAMPLE_RATE_HZ] ?: 0).hz,
         )
     }
 
@@ -283,6 +308,9 @@ class AudioPlaybackStore @Inject constructor(
         it[Keys.MUSIC_HAPTICS_INTENSITY] = intensity.name
     }
     suspend fun setAutoMixProEnabled(enabled: Boolean) = update { it[Keys.AUTOMIX_PRO_ENABLED] = enabled }
+    suspend fun setPhoneHiResSampleRateHz(hz: Int) = update {
+        it[Keys.PHONE_HI_RES_SAMPLE_RATE_HZ] = PhoneHiResSampleRate.fromHz(hz).hz
+    }
 
     suspend fun bypassPassBlockers(currentState: AudioPlaybackState) = update { prefs ->
         val snap = com.myplayer.app.playback.usb.PassBlockersSnapshot(

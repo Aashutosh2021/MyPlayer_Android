@@ -52,15 +52,7 @@ class UsbBitPerfectFormatProcessor(
     private var rngState: Int = 0x13579BDF
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
-        val status = bitPerfectUsbController.status.value
-        val maxRateHz = maxOf(BitPerfectUsbController.MAX_USB_DAC_SAMPLE_RATE_HZ, MAX_SUPPORTED_RATE_HZ)
-        val desiredEnc = bitPerfectUsbController.activeMedia3PcmEncoding
-        val desiredRate = bitPerfectUsbController.activeTargetSampleRateHz.coerceIn(0, maxRateHz)
-
-        val supportedInputEnc = isSupportedInputEncoding(inputAudioFormat.encoding)
-        if (!status.connected ||
-            !status.bitPerfectActive ||
-            !supportedInputEnc ||
+        if (!isSupportedInputEncoding(inputAudioFormat.encoding) ||
             inputAudioFormat.channelCount !in 1..MAX_CHANNELS ||
             inputAudioFormat.sampleRate <= 0
         ) {
@@ -68,14 +60,28 @@ class UsbBitPerfectFormatProcessor(
             return AudioFormat.NOT_SET
         }
 
-        val effectiveOutEnc = when (desiredEnc) {
-            C.ENCODING_PCM_16BIT, C.ENCODING_PCM_24BIT, C.ENCODING_PCM_32BIT -> desiredEnc
-            else -> defaultLittleEndianOutputEncoding(inputAudioFormat.encoding)
-        }
-        val effectiveOutRate = if (desiredRate > 0) {
-            desiredRate
+        val status = bitPerfectUsbController.status.value
+        val maxRateHz = maxOf(BitPerfectUsbController.MAX_USB_DAC_SAMPLE_RATE_HZ, MAX_SUPPORTED_RATE_HZ)
+        val phoneRateHz = bitPerfectUsbController.phoneOutputSampleRateHz
+
+        val (effectiveOutRate, effectiveOutEnc) = if (status.connected && status.bitPerfectActive) {
+            val desiredEnc = bitPerfectUsbController.activeMedia3PcmEncoding
+            val desiredRate = bitPerfectUsbController.activeTargetSampleRateHz.coerceIn(0, maxRateHz)
+            val outEnc = when (desiredEnc) {
+                C.ENCODING_PCM_16BIT, C.ENCODING_PCM_24BIT, C.ENCODING_PCM_32BIT -> desiredEnc
+                else -> defaultLittleEndianOutputEncoding(inputAudioFormat.encoding)
+            }
+            val outRate = if (desiredRate > 0) {
+                desiredRate
+            } else {
+                inputAudioFormat.sampleRate.coerceAtMost(maxRateHz)
+            }
+            outRate to outEnc
+        } else if (phoneRateHz > 0) {
+            phoneRateHz.coerceIn(8_000, maxRateHz) to defaultLittleEndianOutputEncoding(inputAudioFormat.encoding)
         } else {
-            inputAudioFormat.sampleRate.coerceAtMost(maxRateHz)
+            resetInternal()
+            return AudioFormat.NOT_SET
         }
 
         if (effectiveOutEnc == inputAudioFormat.encoding && effectiveOutRate == inputAudioFormat.sampleRate) {

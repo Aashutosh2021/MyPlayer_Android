@@ -84,7 +84,9 @@ fun NowPlayingScreen(
     onMoveQueueItem: (Int, Int) -> Unit = { _, _ -> },
     onPlayNextInQueue: (Int) -> Unit = {},
     myplayerState: MyPlayerUiStateHolder = rememberMyPlayerUiStateHolder(),
-    onOpenCustomizeStyles: () -> Unit = {}
+    onOpenCustomizeStyles: () -> Unit = {},
+    phoneHiResSampleRateHz: Int = 0,
+    onSelectPhoneHiResSampleRate: (Int) -> Unit = {}
 ) {
     var showSleepTimer by remember { mutableStateOf(false) }
     var showRemoveConfirm by remember { mutableStateOf(false) }
@@ -105,6 +107,18 @@ fun NowPlayingScreen(
     val duration = durationMs.coerceAtLeast(0L)
 
     val positionMs = positionState.value
+
+    val liveUsbStatus by com.myplayer.app.playback.BitPerfectUsbController.liveStatus.collectAsState()
+    val selectedPhoneRate = com.myplayer.app.data.preferences.PhoneHiResSampleRate.fromHz(phoneHiResSampleRateHz)
+    val effectiveOutputSampleRateHz = com.myplayer.app.data.preferences.PhoneHiResSampleRate.resolveEffectiveOutputSampleRateHz(
+        sourceSampleRateHz = audioQuality.sampleRateHz,
+        selected = selectedPhoneRate,
+        usbBitPerfectActive = liveUsbStatus.bitPerfectActive,
+        usbActiveSampleRateHz = liveUsbStatus.activeSampleRateHz
+    )
+    val effectiveAudioQuality = remember(audioQuality, effectiveOutputSampleRateHz) {
+        audioQuality.copy(sampleRateHz = effectiveOutputSampleRateHz)
+    }
 
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     val isTabletLayout = configuration.screenWidthDp >= 600 ||
@@ -166,12 +180,13 @@ fun NowPlayingScreen(
     }
 
     if (showQualityDetails) {
-        val liveUsbStatus by com.myplayer.app.playback.BitPerfectUsbController.liveStatus.collectAsState()
         SignalPathInspectorDialog(
             qualityInfo = audioQuality,
             eqEnabled = myplayerState.eqEnabled,
             spatialEnabled = myplayerState.spatialAudioEnabled,
             usbStatus = liveUsbStatus,
+            phoneHiResSampleRateHz = phoneHiResSampleRateHz,
+            onSelectPhoneHiResSampleRate = onSelectPhoneHiResSampleRate,
             onDismiss = { showQualityDetails = false }
         )
     }
@@ -255,6 +270,8 @@ fun NowPlayingScreen(
                 onBack = onBackClick,
                 onOptions = { showMoreSheet = true },
                 onOpenQueue = { overlayMode = NowPlayingOverlayMode.QUEUE },
+                audioQuality = effectiveAudioQuality,
+                onQualityBadgeClick = { showQualityDetails = true },
                 lyricsContent = {
                     val lyricsState by lyricsViewModel.lyricsState.collectAsStateWithLifecycle()
                     val lyricsPositionState = lyricsViewModel.currentPosition.collectAsStateWithLifecycle()
@@ -302,7 +319,7 @@ fun NowPlayingScreen(
                 onDownloadClick = onDownloadClick,
                 onRemoveDownloadClick = onRemoveDownloadClick,
                 onExportAudioFileClick = onExportAudioFileClick,
-                audioQuality = audioQuality,
+                audioQuality = effectiveAudioQuality,
                 automixTelemetry = automixTelemetry,
                 lyricsViewModel = lyricsViewModel,
                 onOpenCustomizeStyles = onOpenCustomizeStyles,
@@ -466,8 +483,6 @@ fun NowPlayingScreen(
 
             NowPlayingBottomDockBar(
                 overlayMode = overlayMode,
-                isShuffleOn = isShuffleOn,
-                repeatMode = repeatMode,
                 queueCount = queue.size,
                 onToggleLyrics = {
                     overlayMode = if (overlayMode == NowPlayingOverlayMode.LYRICS) {
@@ -483,8 +498,6 @@ fun NowPlayingScreen(
                         NowPlayingOverlayMode.QUEUE
                     }
                 },
-                onToggleShuffle = onToggleShuffle,
-                onCycleRepeat = onCycleRepeatMode,
                 onOutputClick = { showQualityDetails = true },
                 modifier = Modifier.align(Alignment.BottomCenter)
             )

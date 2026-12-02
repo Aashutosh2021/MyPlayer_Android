@@ -52,6 +52,11 @@ import com.myplayer.app.ui.components.MyPlayerInAppUpdateSheet
 import com.myplayer.app.ui.components.WhatsNewDialog
 import com.myplayer.app.ui.components.WhatsNewRepository
 import com.myplayer.app.ui.screens.main.MainScreen
+import com.myplayer.app.ui.theme.AppUiTheme
+import com.myplayer.app.ui.theme.CrimsonGold
+import com.myplayer.app.ui.theme.CrimsonHeroRed
+import com.myplayer.app.ui.theme.CrimsonNightBg
+import com.myplayer.app.ui.theme.CrimsonNightGold
 import com.myplayer.app.ui.theme.MyPlayerTheme
 import com.myplayer.app.ui.theme.ThemeState
 import dagger.hilt.android.AndroidEntryPoint
@@ -81,10 +86,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // 1. Read saved theme synchronously before 1st frame (prevents white flash on startup)
+        // 1. Read saved theme & UI style synchronously before 1st frame (prevents flash on startup)
         val prefs = getSharedPreferences("theme_sync_prefs", MODE_PRIVATE)
         val initialDark = prefs.getBoolean("dark_mode_enabled", true)
+        val initialUiThemeKey = prefs.getString("app_ui_theme", AppUiTheme.ORIGINAL.key)
+            ?: AppUiTheme.ORIGINAL.key
         ThemeState.isDarkMode = initialDark
+        ThemeState.uiTheme = AppUiTheme.fromKey(initialUiThemeKey)
 
         enableEdgeToEdge()
 
@@ -107,17 +115,25 @@ class MainActivity : ComponentActivity() {
             val dataStoreDark by settingsDataStore.isDarkMode.collectAsStateWithLifecycle(
                 initialValue = initialDark
             )
+            val dataStoreUiThemeKey by settingsDataStore.uiThemeKey.collectAsStateWithLifecycle(
+                initialValue = initialUiThemeKey
+            )
             val savedUserName by settingsDataStore.userName.collectAsStateWithLifecycle(
                 initialValue = ""
             )
 
-            // 2. When DataStore emits a value, keep ThemeState & SharedPreferences synced
+            // 2. When DataStore emits values, keep ThemeState & SharedPreferences synced
             LaunchedEffect(dataStoreDark) {
                 ThemeState.isDarkMode = dataStoreDark
                 prefs.edit().putBoolean("dark_mode_enabled", dataStoreDark).apply()
             }
+            LaunchedEffect(dataStoreUiThemeKey) {
+                val resolved = AppUiTheme.fromKey(dataStoreUiThemeKey)
+                ThemeState.uiTheme = resolved
+                prefs.edit().putString("app_ui_theme", resolved.key).apply()
+            }
 
-            // 3. When HomeScreen or SettingsScreen calls ThemeState.toggle() / setDark(),
+            // 3. When HomeScreen or SettingsScreen changes Dark Mode or UI Theme,
             // automatically persist to both SharedPreferences and DataStore!
             DisposableEffect(Unit) {
                 ThemeState.onThemeChanged = { enabled ->
@@ -126,12 +142,22 @@ class MainActivity : ComponentActivity() {
                         settingsDataStore.setDarkMode(enabled)
                     }
                 }
+                ThemeState.onUiThemeChanged = { selectedTheme ->
+                    prefs.edit().putString("app_ui_theme", selectedTheme.key).apply()
+                    scope.launch {
+                        settingsDataStore.setUiThemeKey(selectedTheme.key)
+                    }
+                }
                 onDispose {
                     ThemeState.onThemeChanged = null
+                    ThemeState.onUiThemeChanged = null
                 }
             }
 
-            MyPlayerTheme(darkTheme = ThemeState.isDarkMode) {
+            MyPlayerTheme(
+                darkTheme = ThemeState.isDarkMode,
+                uiTheme = ThemeState.uiTheme
+            ) {
                 if (isTelevisionDevice(this@MainActivity)) {
                     TvMainScreen()
                 } else {
@@ -179,6 +205,17 @@ class MainActivity : ComponentActivity() {
         val ringAlpha = remember { Animatable(0f) }
         val overlayAlpha = remember { Animatable(1f) }
 
+        val splashBg = if (ThemeState.isCrimsonTheme) {
+            if (ThemeState.isDarkMode) CrimsonNightBg else CrimsonHeroRed
+        } else {
+            Color.Black
+        }
+        val splashRingColor = if (ThemeState.isCrimsonTheme) {
+            if (ThemeState.isDarkMode) CrimsonNightGold else CrimsonGold
+        } else {
+            Color.White
+        }
+
         LaunchedEffect(Unit) {
             launch {
                 badgeAlpha.animateTo(1f, tween(durationMillis = 260, easing = FastOutSlowInEasing))
@@ -201,7 +238,7 @@ class MainActivity : ComponentActivity() {
             modifier = Modifier
                 .fillMaxSize()
                 .alpha(overlayAlpha.value)
-                .background(Color.Black),
+                .background(splashBg),
             contentAlignment = Alignment.Center
         ) {
             Box(
@@ -209,7 +246,7 @@ class MainActivity : ComponentActivity() {
                     .size(88.dp)
                     .scale(ringScale.value)
                     .alpha(ringAlpha.value)
-                    .border(width = 1.5.dp, color = Color.White, shape = CircleShape)
+                    .border(width = 1.5.dp, color = splashRingColor, shape = CircleShape)
             )
             Box(
                 modifier = Modifier

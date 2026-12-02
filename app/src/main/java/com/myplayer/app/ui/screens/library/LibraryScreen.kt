@@ -609,14 +609,26 @@ fun LibraryScreen(
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                val isCrimson = ThemeState.isCrimsonTheme
+                val s0 = if (isCrimson) com.myplayer.app.ui.theme.crimsonPosterBlock(0) else null
+                val s1 = if (isCrimson) com.myplayer.app.ui.theme.crimsonPosterBlock(1) else null
+                val s2 = if (isCrimson) com.myplayer.app.ui.theme.crimsonPosterBlock(2) else null
+                val s3 = if (isCrimson) com.myplayer.app.ui.theme.crimsonPosterBlock(3) else null
+                val s4 = if (isCrimson) com.myplayer.app.ui.theme.crimsonPosterBlock(4) else null
+                val s5 = if (isCrimson) com.myplayer.app.ui.theme.crimsonPosterBlock(5) else null
+                val s6 = if (isCrimson) com.myplayer.app.ui.theme.crimsonPosterBlock(6) else null
+
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OpenTuneLibraryShortcut(
                         icon = Icons.Filled.Favorite,
                         title = "Liked",
                         subtitle = "${favoriteSongs.size} songs",
-                        badgeColor = badgeContainerColor,
-                        badgeTint = badgeIconTint,
-                        cardColor = tileSurfaceColor,
+                        badgeColor = s0?.badgeBg ?: badgeContainerColor,
+                        badgeTint = s0?.badgeFg ?: badgeIconTint,
+                        cardColor = s0?.bg ?: tileSurfaceColor,
+                        titleColor = s0?.fg ?: MaterialTheme.colorScheme.onSurface,
+                        subtitleColor = s0?.mutedFg ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                        borderColor = s0?.border,
                         onClick = { selectedSection = LibrarySubPage.LIKED },
                         modifier = Modifier.weight(1f)
                     )
@@ -624,9 +636,12 @@ fun LibraryScreen(
                         icon = Icons.Filled.Download,
                         title = "Downloads",
                         subtitle = if (downloadedSongs.isEmpty()) "Offline songs" else "${downloadedSongs.size} songs",
-                        badgeColor = badgeContainerColor,
-                        badgeTint = badgeIconTint,
-                        cardColor = tileSurfaceColor,
+                        badgeColor = s1?.badgeBg ?: badgeContainerColor,
+                        badgeTint = s1?.badgeFg ?: badgeIconTint,
+                        cardColor = s1?.bg ?: tileSurfaceColor,
+                        titleColor = s1?.fg ?: MaterialTheme.colorScheme.onSurface,
+                        subtitleColor = s1?.mutedFg ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                        borderColor = s1?.border,
                         onClick = { selectedSection = LibrarySubPage.DOWNLOADS },
                         modifier = Modifier.weight(1f)
                     )
@@ -636,9 +651,12 @@ fun LibraryScreen(
                         icon = Icons.Filled.LibraryMusic,
                         title = "On this phone",
                         subtitle = if (localSongs.isEmpty()) "Local files" else "${localSongs.size} files",
-                        badgeColor = badgeContainerColor,
-                        badgeTint = badgeIconTint,
-                        cardColor = tileSurfaceColor,
+                        badgeColor = s2?.badgeBg ?: badgeContainerColor,
+                        badgeTint = s2?.badgeFg ?: badgeIconTint,
+                        cardColor = s2?.bg ?: tileSurfaceColor,
+                        titleColor = s2?.fg ?: MaterialTheme.colorScheme.onSurface,
+                        subtitleColor = s2?.mutedFg ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                        borderColor = s2?.border,
                         onClick = { selectedSection = LibrarySubPage.LOCAL },
                         modifier = Modifier.weight(1f)
                     )
@@ -646,9 +664,12 @@ fun LibraryScreen(
                         icon = Icons.Filled.History,
                         title = "Replay",
                         subtitle = "Your top songs",
-                        badgeColor = badgeContainerColor,
-                        badgeTint = badgeIconTint,
-                        cardColor = tileSurfaceColor,
+                        badgeColor = s3?.badgeBg ?: badgeContainerColor,
+                        badgeTint = s3?.badgeFg ?: badgeIconTint,
+                        cardColor = s3?.bg ?: tileSurfaceColor,
+                        titleColor = s3?.fg ?: MaterialTheme.colorScheme.onSurface,
+                        subtitleColor = s3?.mutedFg ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                        borderColor = s3?.border,
                         onClick = { showReplayDialog = true },
                         modifier = Modifier.weight(1f)
                     )
@@ -658,9 +679,12 @@ fun LibraryScreen(
                         icon = Icons.Filled.Headphones,
                         title = "DualBud",
                         subtitle = "Split L/R audio",
-                        badgeColor = badgeContainerColor,
-                        badgeTint = badgeIconTint,
-                        cardColor = tileSurfaceColor,
+                        badgeColor = s4?.badgeBg ?: badgeContainerColor,
+                        badgeTint = s4?.badgeFg ?: badgeIconTint,
+                        cardColor = s4?.bg ?: tileSurfaceColor,
+                        titleColor = s4?.fg ?: MaterialTheme.colorScheme.onSurface,
+                        subtitleColor = s4?.mutedFg ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                        borderColor = s4?.border,
                         onClick = onNavigateToDualBud,
                         modifier = Modifier.weight(1f)
                     )
@@ -668,9 +692,12 @@ fun LibraryScreen(
                         icon = Icons.Filled.Tune,
                         title = "Audio Lab",
                         subtitle = "15-band EQ & FX",
-                        badgeColor = badgeContainerColor,
-                        badgeTint = badgeIconTint,
-                        cardColor = tileSurfaceColor,
+                        badgeColor = s5?.badgeBg ?: badgeContainerColor,
+                        badgeTint = s5?.badgeFg ?: badgeIconTint,
+                        cardColor = s5?.bg ?: tileSurfaceColor,
+                        titleColor = s5?.fg ?: MaterialTheme.colorScheme.onSurface,
+                        subtitleColor = s5?.mutedFg ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                        borderColor = s5?.border,
                         onClick = onOpenAudioLab,
                         modifier = Modifier.weight(1f)
                     )
@@ -680,9 +707,12 @@ fun LibraryScreen(
                         icon = Icons.Filled.Groups,
                         title = "Listen together",
                         subtitle = "Rooms with friends, in sync",
-                        badgeColor = badgeContainerColor,
-                        badgeTint = badgeIconTint,
-                        cardColor = tileSurfaceColor,
+                        badgeColor = s6?.badgeBg ?: badgeContainerColor,
+                        badgeTint = s6?.badgeFg ?: badgeIconTint,
+                        cardColor = s6?.bg ?: tileSurfaceColor,
+                        titleColor = s6?.fg ?: MaterialTheme.colorScheme.onSurface,
+                        subtitleColor = s6?.mutedFg ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                        borderColor = s6?.border,
                         onClick = onNavigateToSyncPlay,
                         modifier = Modifier.weight(1f)
                     )
@@ -1171,6 +1201,8 @@ private fun OpenTuneLibraryExperienceCards(
         }
     }
 
+    val isCrimson = ThemeState.isCrimsonTheme
+    val expBlockIndices = remember { listOf(0, 1, 2, 5) } // Crimson, Gold, Deep Teal, Royal Blue
     val listState = rememberLazyListState()
     val lift = remember { Shadow(Color.Black.copy(alpha = 0.45f), blurRadius = 18f) }
 
@@ -1182,13 +1214,28 @@ private fun OpenTuneLibraryExperienceCards(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            itemsIndexed(cards) { _, face ->
+            itemsIndexed(cards) { idx, face ->
+                val block = if (isCrimson) {
+                    com.myplayer.app.ui.theme.crimsonPosterBlock(expBlockIndices[idx % expBlockIndices.size])
+                } else null
+                val fg = block?.fg ?: Color.White
+                val mutedFg = block?.mutedFg ?: Color.White.copy(alpha = 0.78f)
+                val bgBrush = if (block != null) {
+                    Brush.linearGradient(listOf(block.bg, block.bg.copy(alpha = 0.92f)))
+                } else {
+                    Brush.linearGradient(listOf(face.top, face.bottom))
+                }
+                val cardShape = RoundedCornerShape(28.dp)
                 Column(
                     modifier = Modifier
                         .width(cardWidth)
                         .height(198.dp)
-                        .clip(RoundedCornerShape(28.dp))
-                        .background(Brush.linearGradient(listOf(face.top, face.bottom)))
+                        .clip(cardShape)
+                        .background(bgBrush)
+                        .then(
+                            if (block != null) Modifier.border(BorderStroke(1.5.dp, block.border), cardShape)
+                            else Modifier
+                        )
                         .bouncyPopClick(onClick = onClick)
                         .padding(horizontal = 22.dp, vertical = 18.dp)
                 ) {
@@ -1196,7 +1243,7 @@ private fun OpenTuneLibraryExperienceCards(
                         Text(
                             text = "YOUR LISTENING EXPERIENCE",
                             modifier = Modifier.weight(1f),
-                            color = Color.White.copy(alpha = 0.85f),
+                            color = mutedFg,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.6.sp,
@@ -1205,26 +1252,26 @@ private fun OpenTuneLibraryExperienceCards(
                         Icon(
                             imageVector = Icons.Filled.GraphicEq,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = fg,
                             modifier = Modifier.size(22.dp)
                         )
                     }
                     Spacer(Modifier.weight(1f))
                     Text(
                         text = face.value,
-                        color = Color.White,
+                        color = fg,
                         style = TextStyle(
                             fontSize = if (face.value.length > 14) 26.sp else 36.sp,
                             fontWeight = FontWeight.ExtraBold,
                             lineHeight = 32.sp,
-                            shadow = lift
+                            shadow = if (block != null && !ThemeState.isDarkMode && idx == 1) null else lift
                         ),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = face.label,
-                        color = Color.White.copy(alpha = 0.78f),
+                        color = mutedFg,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 2.sp
@@ -1234,7 +1281,7 @@ private fun OpenTuneLibraryExperienceCards(
                         Column(Modifier.weight(1f)) {
                             Text(
                                 text = userName.uppercase(),
-                                color = Color.White,
+                                color = fg,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.6.sp,
@@ -1243,7 +1290,7 @@ private fun OpenTuneLibraryExperienceCards(
                             )
                             Text(
                                 text = face.detail,
-                                color = Color.White.copy(alpha = 0.72f),
+                                color = mutedFg,
                                 fontSize = 11.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -1252,14 +1299,14 @@ private fun OpenTuneLibraryExperienceCards(
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
                                 text = "MEMBER SINCE",
-                                color = Color.White.copy(alpha = 0.7f),
+                                color = mutedFg,
                                 fontSize = 8.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.2.sp
                             )
                             Text(
                                 text = memberSince,
-                                color = Color.White,
+                                color = fg,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 2.sp
@@ -1281,13 +1328,20 @@ private fun OpenTuneLibraryShortcut(
     badgeTint: Color,
     cardColor: Color,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    titleColor: Color = MaterialTheme.colorScheme.onSurface,
+    subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    borderColor: Color? = null
 ) {
     Row(
         modifier = modifier
             .height(72.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(cardColor)
+            .then(
+                if (borderColor != null) Modifier.border(BorderStroke(1.5.dp, borderColor), RoundedCornerShape(20.dp))
+                else Modifier
+            )
             .bouncyPopClick(onClick = onClick)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1311,14 +1365,14 @@ private fun OpenTuneLibraryShortcut(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = titleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = subtitleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

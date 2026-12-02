@@ -384,24 +384,39 @@ object MyPlayerAppearanceThemeBridge {
     var accentOption by mutableStateOf(MyPlayerAccentOption.NEON_GREEN)
 }
 
-val MyPlayerBlack: Color get() = if (ThemeState.isDarkMode) {
+val MyPlayerBlack: Color get() = if (ThemeState.isCrimsonTheme) {
+    if (ThemeState.isDarkMode) {
+        if (MyPlayerAppearanceThemeBridge.amoledBlack) Color(0xFF000000) else CrimsonNightBg
+    } else CrimsonDayBg
+} else if (ThemeState.isDarkMode) {
     if (MyPlayerAppearanceThemeBridge.amoledBlack) Color(0xFF000000) else Color(0xFF070709)
 } else Color(0xFFF7F8FA)
 
-val MyPlayerSurface: Color get() = if (ThemeState.isDarkMode) {
+val MyPlayerSurface: Color get() = if (ThemeState.isCrimsonTheme) {
+    if (ThemeState.isDarkMode) CrimsonNightHero else CrimsonDaySurface
+} else if (ThemeState.isDarkMode) {
     if (MyPlayerAppearanceThemeBridge.amoledBlack) Color(0xFF09090C) else Color(0xFF131318)
 } else Color(0xFFFFFFFF)
 
-val MyPlayerSurfaceHigh: Color get() = if (ThemeState.isDarkMode) {
+val MyPlayerSurfaceHigh: Color get() = if (ThemeState.isCrimsonTheme) {
+    if (ThemeState.isDarkMode) CrimsonNightSurface else CrimsonDaySurfaceHigh
+} else if (ThemeState.isDarkMode) {
     if (MyPlayerAppearanceThemeBridge.amoledBlack) Color(0xFF121218) else Color(0xFF1E1E26)
 } else Color(0xFFEFEFF2)
 
-val MyPlayerCardBorder: Color get() = if (ThemeState.isDarkMode) {
+val MyPlayerCardBorder: Color get() = if (ThemeState.isCrimsonTheme) {
+    if (ThemeState.isDarkMode) Color(0xFF283A63) else CrimsonDayInk.copy(alpha = 0.22f)
+} else if (ThemeState.isDarkMode) {
     if (MyPlayerAppearanceThemeBridge.amoledBlack) Color(0xFF1A1A22) else Color(0xFF1F1F27)
 } else Color(0xFFE2E2E8)
 
-val MyPlayerTextPrimary: Color get() = if (ThemeState.isDarkMode) Color(0xFFF5F5F7) else Color(0xFF17171C)
-val MyPlayerTextSecondary: Color get() = if (ThemeState.isDarkMode) Color(0xFF9A9AA6) else Color(0xFF6B6B76)
+val MyPlayerTextPrimary: Color get() = if (ThemeState.isCrimsonTheme) {
+    if (ThemeState.isDarkMode) CrimsonNightInk else CrimsonDayInk
+} else if (ThemeState.isDarkMode) Color(0xFFF5F5F7) else Color(0xFF17171C)
+
+val MyPlayerTextSecondary: Color get() = if (ThemeState.isCrimsonTheme) {
+    if (ThemeState.isDarkMode) CrimsonNightMuted else CrimsonDayMuted
+} else if (ThemeState.isDarkMode) Color(0xFF9A9AA6) else Color(0xFF6B6B76)
 val MyPlayerAccentGreen: Color get() = MyPlayerAppearanceThemeBridge.accentOption.color
 val MyPlayerAccentPurple = Color(0xFF8B5CF6)
 
@@ -17376,6 +17391,19 @@ fun MyPlayerAppearanceSettingsScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("UI Theme Style", fontWeight = FontWeight.Bold, color = MyPlayerTextPrimary, fontSize = 15.sp)
+                        Text(
+                            text = "Choose Original UI or Website-inspired Crimson Poster UI",
+                            color = MyPlayerTextSecondary,
+                            fontSize = 12.sp
+                        )
+                        UiThemePickerSection(
+                            selectedTheme = ThemeState.uiTheme,
+                            isDarkMode = ThemeState.isDarkMode,
+                            onSelectTheme = { ThemeState.setUiTheme(it) }
+                        )
+                    }
                     MyPlayerSwitchRow(
                         title = "Dark Mode",
                         subtitle = if (ThemeState.isDarkMode) "Night theme active across all screens" else "Day light theme active",

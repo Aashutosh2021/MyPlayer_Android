@@ -11,10 +11,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
 /**
- * App-wide MyPlayer theme with day/night support. Both schemes share the MyPlayer
- * neutral philosophy (near-neutral grays + purple accent); night is the dark
- * palette, day is its light counterpart. Hex values are hardcoded here (not
- * imported from ui.myplayer) to avoid a package cycle.
+ * App-wide MyPlayer theme with Dual UI Theme support (Original UI vs Crimson Poster UI)
+ * and full Day/Night adaptation. Hex values are kept local to ui.theme to avoid package cycles.
  */
 private val MyPlayerNightColorScheme = darkColorScheme(
     primary                 = PureWhite,                 // white accent on dark
@@ -76,9 +74,76 @@ private val MyPlayerDayColorScheme = lightColorScheme(
     onErrorContainer        = Color(0xFF93000A)
 )
 
+// ── Crimson Poster Website Theme — Night (Midnight OLED Listening Stage) ──
+private val CrimsonPosterNightColorScheme = darkColorScheme(
+    primary                 = CrimsonBrightRed,          // #E8302A signature crimson
+    onPrimary               = PureWhite,
+    primaryContainer        = Color(0xFF42151C),         // deep crimson pill
+    onPrimaryContainer      = Color(0xFFFFDAD6),
+    secondary               = CrimsonNightGold,          // #F5C518 stage gold
+    onSecondary             = CrimsonNightBg,
+    secondaryContainer      = Color(0xFF2A2412),
+    onSecondaryContainer    = CrimsonNightGold,
+    tertiary                = CrimsonNightCyan,          // #00D2FF telemetry cyan
+    onTertiary              = CrimsonNightBg,
+    tertiaryContainer       = Color(0xFF0D2538),
+    onTertiaryContainer     = CrimsonNightCyan,
+    background              = CrimsonNightBg,            // #090E1C midnight OLED
+    onBackground            = CrimsonNightInk,           // #F8FAFC
+    surface                 = CrimsonNightHero,          // #0E1730
+    onSurface               = CrimsonNightInk,
+    surfaceVariant          = CrimsonNightSurface,       // #121E3D
+    onSurfaceVariant        = CrimsonNightMuted,         // #94A3B8
+    surfaceContainerLowest  = CrimsonNightBg,
+    surfaceContainerLow     = CrimsonNightSurfaceLow,    // #0D152B
+    surfaceContainer        = CrimsonNightHero,          // #0E1730
+    surfaceContainerHigh    = CrimsonNightSurface,       // #121E3D
+    surfaceContainerHighest = CrimsonNightSurfaceHigh,   // #1B2B52
+    outline                 = Color(0xFF283A63),
+    outlineVariant          = Color(0xFF1D2C4F),
+    error                   = Color(0xFFFF5A5F),
+    onError                 = PureWhite,
+    errorContainer          = Color(0xFF44161A),
+    onErrorContainer        = Color(0xFFFFB4AB)
+)
+
+// ── Crimson Poster Website Theme — Day (Warm Paper + High-Contrast Crimson/Gold) ──
+private val CrimsonPosterDayColorScheme = lightColorScheme(
+    primary                 = CrimsonHeroRed,            // #C81D18 poster crimson
+    onPrimary               = PureWhite,
+    primaryContainer        = Color(0xFFFCE3E0),         // soft crimson tint pill
+    onPrimaryContainer      = CrimsonHeroRed,
+    secondary               = CrimsonDayInk,             // #111111 crisp ink
+    onSecondary             = PureWhite,
+    secondaryContainer      = Color(0xFFFFF1B8),         // warm gold tint pill
+    onSecondaryContainer    = CrimsonDayInk,
+    tertiary                = CrimsonTeal,               // #0D736B poster teal
+    onTertiary              = PureWhite,
+    tertiaryContainer       = Color(0xFFD6F0ED),
+    onTertiaryContainer     = CrimsonTeal,
+    background              = CrimsonDayBg,              // #FBF7EE warm paper
+    onBackground            = CrimsonDayInk,             // #111111
+    surface                 = CrimsonDaySurface,         // #FFFFFF crisp card
+    onSurface               = CrimsonDayInk,
+    surfaceVariant          = CrimsonDaySurfaceHigh,     // #EEE5D3
+    onSurfaceVariant        = CrimsonDayMuted,           // #5A564D
+    surfaceContainerLowest  = CrimsonDaySurface,
+    surfaceContainerLow     = CrimsonDaySurfaceLow,      // #F6EFE1
+    surfaceContainer        = CrimsonDaySurface,         // #FFFFFF
+    surfaceContainerHigh    = CrimsonDaySurfaceHigh,     // #EEE5D3
+    surfaceContainerHighest = Color(0xFFE3D8C3),
+    outline                 = Color(0xFF2B2823),         // crisp editorial border
+    outlineVariant          = Color(0xFFD8CEBC),
+    error                   = Color(0xFFB3261E),
+    onError                 = PureWhite,
+    errorContainer          = Color(0xFFFFDAD6),
+    onErrorContainer        = Color(0xFF93000A)
+)
+
 @Composable
 fun MyPlayerTheme(
     darkTheme: Boolean = ThemeState.isDarkMode,
+    uiTheme: AppUiTheme = ThemeState.uiTheme,
     content: @Composable () -> Unit
 ) {
     val view = LocalView.current
@@ -92,7 +157,10 @@ fun MyPlayerTheme(
         }
     }
 
-    val colorScheme = if (darkTheme) MyPlayerNightColorScheme else MyPlayerDayColorScheme
+    val colorScheme = when (uiTheme) {
+        AppUiTheme.ORIGINAL -> if (darkTheme) MyPlayerNightColorScheme else MyPlayerDayColorScheme
+        AppUiTheme.CRIMSON_POSTER -> if (darkTheme) CrimsonPosterNightColorScheme else CrimsonPosterDayColorScheme
+    }
 
     MaterialTheme(
         colorScheme = colorScheme,

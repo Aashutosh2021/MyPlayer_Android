@@ -433,6 +433,7 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                 val isDownloaded by viewModel.isCurrentSongDownloaded.collectAsStateWithLifecycle()
                 val isDownloading by viewModel.isCurrentSongDownloading.collectAsStateWithLifecycle()
                 val currentAudioQuality by viewModel.currentAudioQuality.collectAsStateWithLifecycle()
+                val phoneHiResSampleRateHz by viewModel.phoneHiResSampleRateHz.collectAsStateWithLifecycle()
                 val automixTelemetry by viewModel.automixTelemetry.collectAsStateWithLifecycle()
                 val positionState = viewModel.currentPosition.collectAsStateWithLifecycle()
                 val queue by viewModel.playbackQueue.collectAsStateWithLifecycle()
@@ -445,6 +446,8 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                     onRemoveDownloadClick = { viewModel.removeCurrentSongDownload() },
                     onExportAudioFileClick = { fmt -> viewModel.exportCurrentSongAsFile(fmt) },
                     audioQuality = currentAudioQuality,
+                    phoneHiResSampleRateHz = phoneHiResSampleRateHz,
+                    onSelectPhoneHiResSampleRate = { viewModel.setPhoneHiResSampleRateHz(it) },
                     automixTelemetry = automixTelemetry,
                     title = displayTitle,
                     artist = displayArtist,

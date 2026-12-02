@@ -566,11 +566,13 @@ class MusicService : MediaSessionService() {
                     player.currentMediaItem != null &&
                     player.playbackState == Player.STATE_READY
                 ) {
+                    val index = player.currentMediaItemIndex
                     val pos = player.currentPosition.coerceAtLeast(0L)
                     val wasPlaying = player.playWhenReady
                     runCatching {
+                        player.stop()
                         player.prepare()
-                        player.seekTo(pos)
+                        if (index != C.INDEX_UNSET) player.seekTo(index, pos) else player.seekTo(pos)
                         player.playWhenReady = wasPlaying
                     }
                 }
@@ -596,6 +598,7 @@ class MusicService : MediaSessionService() {
                     internalDirect = state.internalDirectOutput,
                     softwareVolumeUsb = state.softwareVolumeUsb,
                 )
+                bitPerfectUsbController.setPhoneOutputSampleRateHz(state.phoneHiResSampleRateHz)
                 if (state.spatialAudioEnabled || state.dolbySurroundAtmos) {
                     com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.spatialEnabled = state.spatialAudioEnabled
                     com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.spatialIsSpeakersMode =

@@ -11,17 +11,14 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,8 +67,6 @@ private val AccentPillColor = Color(0xFFC4E0FA)
  * Premium Dark Radial Player UI.
  * 1. Progress arc is locked directly on the circle border of the spherical dome.
  * 2. Like button is aligned directly below the top apex of the arc.
- * 3. Integrated vertical scroll: Swiping up scrolls the entire screen upward to show
- *    the synced lyrics directly below the transport controls (no separate sliding drawer).
  */
 @Composable
 fun NowPlayingVisual(
@@ -94,6 +89,8 @@ fun NowPlayingVisual(
     onBack: () -> Unit = {},
     onOptions: () -> Unit = {},
     onOpenQueue: () -> Unit = {},
+    audioQuality: com.myplayer.app.playback.AudioQualityInfo = com.myplayer.app.playback.AudioQualityInfo(),
+    onQualityBadgeClick: () -> Unit = {},
     modifier: Modifier = Modifier,
     lyricsContent: @Composable () -> Unit = {}
 ) {
@@ -129,23 +126,14 @@ fun NowPlayingVisual(
     val topBtnBorder = if (isDark) PlayerWhite.copy(alpha = 0.22f) else CharcoalPrimary.copy(alpha = 0.15f)
     val topBtnTint = if (isDark) PlayerWhite else CharcoalPrimary
 
-    val configuration = LocalConfiguration.current
-    val screenHeight = configuration.screenHeightDp.dp
-    val scrollState = rememberScrollState()
-    val coroutineScope = rememberCoroutineScope()
+    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
 
-    Column(
+    // ── Hero Player Viewport (Fills entire screen; lyrics opened via bottom dock button) ──
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(bgMain)
-            .verticalScroll(scrollState)
     ) {
-        // ── 1. Hero Player Viewport (Fills initial screen height) ─────────────
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(screenHeight)
-        ) {
             // Album Art Background (Fills top ~62% of initial viewport, works 100% offline!)
             val context = androidx.compose.ui.platform.LocalContext.current
             val resolvedArtModel = remember(artUri, title, artist, context) {
@@ -361,7 +349,19 @@ fun NowPlayingVisual(
                 )
                 if (myplayerState.audioFormatBadge) {
                     Spacer(Modifier.height(6.dp))
-                    MyPlayerFormatBadge(formatText = "HI-RES", sampleRateHz = 48000)
+                    val displayRateHz = audioQuality.sampleRateHz?.takeIf { it > 0 } ?: 48_000
+                    val badgeLabel = if (displayRateHz >= 48_000 || audioQuality.isLossless) {
+                        "HI-RES"
+                    } else {
+                        audioQuality.format.ifBlank { "HI-RES" }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onQualityBadgeClick)
+                    ) {
+                        MyPlayerFormatBadge(formatText = badgeLabel, sampleRateHz = displayRateHz)
+                    }
                 }
             }
 
@@ -771,38 +771,6 @@ fun NowPlayingVisual(
 
                 // Clearance reserved at bottom of dome for unified NowPlayingBottomDockBar
             }
-        }
-
-        // ── 2. Synced Lyrics Section (Revealed smoothly on swipe up / scroll) ─
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .padding(top = 16.dp, bottom = 48.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Lyrics,
-                    contentDescription = null,
-                    tint = textPrimary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "Lyrics",
-                    color = textPrimary,
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            lyricsContent()
-        }
     }
 }
 

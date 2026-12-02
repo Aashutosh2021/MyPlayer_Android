@@ -52,6 +52,15 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.myplayer.app.ui.navigation.Screen
+import com.myplayer.app.ui.theme.CrimsonBrightRed
+import com.myplayer.app.ui.theme.CrimsonDayBg
+import com.myplayer.app.ui.theme.CrimsonDayInk
+import com.myplayer.app.ui.theme.CrimsonDayMuted
+import com.myplayer.app.ui.theme.CrimsonHeroRed
+import com.myplayer.app.ui.theme.CrimsonNightBg
+import com.myplayer.app.ui.theme.CrimsonNightGold
+import com.myplayer.app.ui.theme.CrimsonNightHero
+import com.myplayer.app.ui.theme.CrimsonNightSurface
 import com.myplayer.app.ui.theme.ThemeState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -298,6 +307,7 @@ private fun DockPill(
     modifier: Modifier = Modifier
 ) {
     val isDark = ThemeState.isDarkMode
+    val isCrimson = ThemeState.isCrimsonTheme
     val pillShape = RoundedCornerShape(percent = 50)
     val slotWidth = (fullWidth - DOCK_INSET * 2) / tabs.size
 
@@ -311,17 +321,19 @@ private fun DockPill(
     val currentShown by rememberUpdatedState(selectedIndex)
 
     val glassGradient = Brush.verticalGradient(
-        colors = if (isDark) {
-            listOf(Color(0xEE1F1F2E), Color(0xF512121C))
-        } else {
-            listOf(Color(0xF2F7F7FC), Color(0xF8EAEAF2))
+        colors = when {
+            isCrimson && isDark -> listOf(CrimsonNightSurface.copy(alpha = 0.96f), CrimsonNightBg.copy(alpha = 0.98f))
+            isCrimson -> listOf(CrimsonDayBg.copy(alpha = 0.97f), Color(0xFFF3EBDC).copy(alpha = 0.98f))
+            isDark -> listOf(Color(0xEE1F1F2E), Color(0xF512121C))
+            else -> listOf(Color(0xF2F7F7FC), Color(0xF8EAEAF2))
         }
     )
     val borderBrush = Brush.verticalGradient(
-        colors = if (isDark) {
-            listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.06f))
-        } else {
-            listOf(Color.White.copy(alpha = 0.75f), Color.Black.copy(alpha = 0.10f))
+        colors = when {
+            isCrimson && isDark -> listOf(CrimsonNightGold.copy(alpha = 0.42f), Color.White.copy(alpha = 0.10f))
+            isCrimson -> listOf(CrimsonDayInk.copy(alpha = 0.85f), CrimsonDayInk.copy(alpha = 0.85f))
+            isDark -> listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.06f))
+            else -> listOf(Color.White.copy(alpha = 0.75f), Color.Black.copy(alpha = 0.10f))
         }
     )
 
@@ -336,7 +348,7 @@ private fun DockPill(
             )
             .clip(pillShape)
             .background(glassGradient)
-            .border(BorderStroke(1.dp, borderBrush), pillShape)
+            .border(BorderStroke(if (isCrimson && !isDark) 1.5.dp else 1.dp, borderBrush), pillShape)
             .pointerInput(tabs.size, folded, slotWidth) {
                 if (!folded) {
                     val slotPx = slotWidth.toPx()
@@ -443,10 +455,18 @@ private fun DockPill(
                     .clip(LENS_SHAPE)
                     .background(
                         Brush.verticalGradient(
-                            listOf(
-                                primaryColor.copy(alpha = if (isDark) 0.28f else 0.20f),
-                                primaryColor.copy(alpha = if (isDark) 0.16f else 0.10f)
-                            )
+                            if (isCrimson) {
+                                if (isDark) {
+                                    listOf(CrimsonBrightRed.copy(alpha = 0.92f), CrimsonHeroRed.copy(alpha = 0.88f))
+                                } else {
+                                    listOf(CrimsonHeroRed, Color(0xFFA61612))
+                                }
+                            } else {
+                                listOf(
+                                    primaryColor.copy(alpha = if (isDark) 0.28f else 0.20f),
+                                    primaryColor.copy(alpha = if (isDark) 0.16f else 0.10f)
+                                )
+                            }
                         )
                     )
                     .border(
@@ -524,9 +544,13 @@ private fun DockTabCell(
         animationSpec = spring(dampingRatio = 0.85f, stiffness = 320f),
         label = "dockTabScale"
     )
+    val isCrimson = ThemeState.isCrimsonTheme
     val fgColor by animateColorAsState(
         targetValue = when {
+            selected && isCrimson -> Color.White
             selected -> if (isDark) Color.White else MaterialTheme.colorScheme.primary
+            isCrimson && isDark -> Color(0xFFCBD5E1)
+            isCrimson -> CrimsonDayMuted
             isDark -> Color.White.copy(alpha = 0.78f)
             else -> Color(0xFF5A5A66)
         },
@@ -594,6 +618,7 @@ private fun SearchOrb(
     modifier: Modifier = Modifier
 ) {
     val isDark = ThemeState.isDarkMode
+    val isCrimson = ThemeState.isCrimsonTheme
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -602,31 +627,38 @@ private fun SearchOrb(
         label = "searchOrbScale"
     )
     val glassGradient = Brush.verticalGradient(
-        colors = if (isDark) {
-            listOf(Color(0xEE1F1F2E), Color(0xF512121C))
-        } else {
-            listOf(Color(0xF2F7F7FC), Color(0xF8EAEAF2))
+        colors = when {
+            isCrimson && isDark -> listOf(CrimsonNightSurface.copy(alpha = 0.96f), CrimsonNightHero.copy(alpha = 0.98f))
+            isCrimson -> listOf(CrimsonDayBg.copy(alpha = 0.97f), Color(0xFFF3EBDC).copy(alpha = 0.98f))
+            isDark -> listOf(Color(0xEE1F1F2E), Color(0xF512121C))
+            else -> listOf(Color(0xF2F7F7FC), Color(0xF8EAEAF2))
         }
     )
     val borderBrush = Brush.verticalGradient(
-        colors = if (isDark) {
-            listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.06f))
-        } else {
-            listOf(Color.White.copy(alpha = 0.75f), Color.Black.copy(alpha = 0.10f))
+        colors = when {
+            isCrimson && isDark -> listOf(CrimsonNightGold.copy(alpha = 0.45f), Color.White.copy(alpha = 0.10f))
+            isCrimson -> listOf(CrimsonDayInk.copy(alpha = 0.85f), CrimsonDayInk.copy(alpha = 0.85f))
+            isDark -> listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.06f))
+            else -> listOf(Color.White.copy(alpha = 0.75f), Color.Black.copy(alpha = 0.10f))
         }
     )
     val innerFill by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f) else Color.Transparent,
+        targetValue = when {
+            selected && isCrimson -> if (isDark) CrimsonBrightRed else CrimsonHeroRed
+            selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+            else -> Color.Transparent
+        },
         animationSpec = spring(stiffness = 500f),
         label = "searchOrbFill"
     )
     val iconTint by animateColorAsState(
-        targetValue = if (selected) {
-            if (isDark) Color.White else MaterialTheme.colorScheme.primary
-        } else if (isDark) {
-            Color.White.copy(alpha = 0.88f)
-        } else {
-            Color(0xFF4A4A56)
+        targetValue = when {
+            selected && isCrimson -> Color.White
+            selected -> if (isDark) Color.White else MaterialTheme.colorScheme.primary
+            isCrimson && isDark -> CrimsonNightGold
+            isCrimson -> CrimsonDayInk
+            isDark -> Color.White.copy(alpha = 0.88f)
+            else -> Color(0xFF4A4A56)
         },
         label = "searchOrbFg"
     )
@@ -648,7 +680,7 @@ private fun SearchOrb(
             )
             .clip(CircleShape)
             .background(glassGradient)
-            .border(BorderStroke(1.dp, borderBrush), CircleShape)
+            .border(BorderStroke(if (isCrimson && !isDark) 1.5.dp else 1.dp, borderBrush), CircleShape)
             .padding(DOCK_INSET)
             .clip(CircleShape)
             .background(innerFill)

@@ -240,10 +240,22 @@ fun OpenTuneGroupCard(
     border: BorderStroke? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val effectiveBorder = border ?: if (com.myplayer.app.ui.theme.ThemeState.isCrimsonTheme) {
+        BorderStroke(
+            width = if (com.myplayer.app.ui.theme.ThemeState.isDarkMode) 1.dp else 1.5.dp,
+            color = if (com.myplayer.app.ui.theme.ThemeState.isDarkMode) {
+                com.myplayer.app.ui.theme.CrimsonNightGold.copy(alpha = 0.22f)
+            } else {
+                com.myplayer.app.ui.theme.CrimsonDayInk.copy(alpha = 0.22f)
+            }
+        )
+    } else {
+        null
+    }
     Surface(
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        border = border,
+        border = effectiveBorder,
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
@@ -307,7 +319,9 @@ fun OpenTuneSettingRow(
     trailing: (@Composable () -> Unit)? = null,
     below: (@Composable ColumnScope.() -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null,
-    badge: String? = null
+    badge: String? = null,
+    iconBgColor: Color? = null,
+    iconTintColor: Color? = null
 ) {
     val alpha = if (enabled) 1f else 0.45f
     Column(
@@ -325,13 +339,13 @@ fun OpenTuneSettingRow(
                     modifier = Modifier
                         .size(38.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)),
+                        .background(iconBgColor ?: MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
+                        tint = (iconTintColor ?: MaterialTheme.colorScheme.onSurface).copy(alpha = alpha),
                         modifier = Modifier.size(21.dp)
                     )
                 }
@@ -405,7 +419,9 @@ fun OpenTuneNavRow(
     dot: Boolean = false,
     leading: (@Composable () -> Unit)? = null,
     enabled: Boolean = true,
-    badge: String? = null
+    badge: String? = null,
+    iconBgColor: Color? = null,
+    iconTintColor: Color? = null
 ) {
     val alpha = if (enabled) 1f else 0.45f
     OpenTuneSettingRow(
@@ -416,6 +432,8 @@ fun OpenTuneNavRow(
         onClick = onClick,
         leading = leading,
         badge = badge,
+        iconBgColor = iconBgColor,
+        iconTintColor = iconTintColor,
         trailing = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (dot) {
@@ -546,6 +564,8 @@ fun OpenTuneSpeedDialSection(
     val perPage = 9
     val pageCount = (shown.size + perPage - 1) / perPage
     val pagerState = rememberPagerState(pageCount = { pageCount })
+    val isCrimson = com.myplayer.app.ui.theme.ThemeState.isCrimsonTheme
+    val avatarBlock = if (isCrimson) com.myplayer.app.ui.theme.crimsonPosterBlock(1) else null
 
     Column(modifier = modifier.fillMaxWidth().padding(top = 6.dp, bottom = 8.dp)) {
         Row(
@@ -559,7 +579,11 @@ fun OpenTuneSpeedDialSection(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    .background(avatarBlock?.bg ?: MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .then(
+                        if (avatarBlock != null) Modifier.border(BorderStroke(1.5.dp, avatarBlock.border), CircleShape)
+                        else Modifier
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 val initial = userName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "M"
@@ -567,7 +591,7 @@ fun OpenTuneSpeedDialSection(
                     text = initial,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
+                    color = avatarBlock?.fg ?: MaterialTheme.colorScheme.primary
                 )
             }
             Spacer(Modifier.width(12.dp))
@@ -618,11 +642,13 @@ fun OpenTuneSpeedDialSection(
                     for (row in 0 until (pageItems + 2) / 3) {
                         Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                             for (col in 0 until 3) {
-                                val item = shown.getOrNull(page * perPage + row * 3 + col)
+                                val tileIdx = page * perPage + row * 3 + col
+                                val item = shown.getOrNull(tileIdx)
                                 if (item != null) {
                                     SpeedDialSquareTile(
                                         item = item,
                                         tileSize = tileSize,
+                                        tileIndex = tileIdx,
                                         modifier = Modifier.size(tileSize)
                                     )
                                 } else {
@@ -661,12 +687,21 @@ fun OpenTuneSpeedDialSection(
 private fun SpeedDialSquareTile(
     item: OpenTuneSpeedDialItem,
     tileSize: Dp,
+    tileIndex: Int = 0,
     modifier: Modifier = Modifier
 ) {
+    val isCrimson = com.myplayer.app.ui.theme.ThemeState.isCrimsonTheme
+    val posterAccent = if (isCrimson) com.myplayer.app.ui.theme.crimsonPosterBlock(tileIndex) else null
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .then(
+                if (posterAccent != null) {
+                    val strokeColor = if (com.myplayer.app.ui.theme.ThemeState.isDarkMode) posterAccent.border else posterAccent.bg
+                    Modifier.border(BorderStroke(2.dp, strokeColor), RoundedCornerShape(14.dp))
+                } else Modifier
+            )
             .bouncyPopClick(onClick = item.onPlay)
     ) {
         AlbumArtImage(
@@ -821,6 +856,31 @@ fun OpenTuneDaylistHeroCard(
         }
     }
 
+    val isCrimson = com.myplayer.app.ui.theme.ThemeState.isCrimsonTheme
+    val isDark = com.myplayer.app.ui.theme.ThemeState.isDarkMode
+    val effectiveGradient = when {
+        isCrimson && isDark -> listOf(
+            com.myplayer.app.ui.theme.CrimsonNightSurface,
+            com.myplayer.app.ui.theme.CrimsonNightHero,
+            Color(0xFF3E131B)
+        )
+        isCrimson -> listOf(
+            com.myplayer.app.ui.theme.CrimsonHeroRed,
+            com.myplayer.app.ui.theme.CrimsonDeepRed
+        )
+        else -> gradientColors
+    }
+    val heroBorder = when {
+        isCrimson && isDark -> BorderStroke(1.5.dp, com.myplayer.app.ui.theme.CrimsonNightGold.copy(alpha = 0.45f))
+        isCrimson -> BorderStroke(1.5.dp, com.myplayer.app.ui.theme.CrimsonDayInk)
+        else -> BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
+    }
+    val badgeAccent = when {
+        isCrimson && isDark -> com.myplayer.app.ui.theme.CrimsonNightGold
+        isCrimson -> com.myplayer.app.ui.theme.CrimsonGold
+        else -> Color(0xFFD2F83A)
+    }
+
     val covers = songs.take(4)
     Surface(
         shape = RoundedCornerShape(26.dp),
@@ -829,8 +889,8 @@ fun OpenTuneDaylistHeroCard(
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 8.dp)
             .clip(RoundedCornerShape(26.dp))
-            .background(Brush.linearGradient(gradientColors))
-            .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)), RoundedCornerShape(26.dp))
+            .background(Brush.linearGradient(effectiveGradient))
+            .border(heroBorder, RoundedCornerShape(26.dp))
             .bouncyPopClick(onClick = onPlayMix)
     ) {
         Row(
@@ -893,7 +953,7 @@ fun OpenTuneDaylistHeroCard(
                     Icon(
                         imageVector = Icons.Filled.AutoAwesome,
                         contentDescription = null,
-                        tint = Color(0xFFD2F83A),
+                        tint = badgeAccent,
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(Modifier.width(5.dp))
@@ -901,7 +961,7 @@ fun OpenTuneDaylistHeroCard(
                         text = "DAYLIST • FOR RIGHT NOW",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFFD2F83A),
+                        color = badgeAccent,
                         letterSpacing = 0.8.sp
                     )
                 }
@@ -959,129 +1019,178 @@ fun OpenTuneQuickPicksSection(
     if (shown.isEmpty()) return
     val pageCount = (shown.size + 3) / 4
     val pagerState = rememberPagerState(pageCount = { pageCount })
+    val isCrimson = com.myplayer.app.ui.theme.ThemeState.isCrimsonTheme
+    val tealBlock = if (isCrimson) com.myplayer.app.ui.theme.crimsonPosterBlock(2) else null
 
-    Column(modifier = modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = "START RADIO FROM A SONG",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    letterSpacing = 0.8.sp
-                )
-                Text(
-                    text = "Quick picks",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                IconButton(
-                    onClick = onOpenRecents,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.History,
-                        contentDescription = "Recently played",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(19.dp)
+    val innerContent: @Composable () -> Unit = {
+        Column(modifier = Modifier.fillMaxWidth().padding(vertical = if (tealBlock != null) 14.dp else 8.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "START RADIO FROM A SONG",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = tealBlock?.badgeBg ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                        letterSpacing = 0.8.sp
+                    )
+                    Text(
+                        text = "Quick picks",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = tealBlock?.fg ?: MaterialTheme.colorScheme.onSurface
                     )
                 }
-                FilledTonalButton(
-                    onClick = onPlayAll,
-                    shape = RoundedCornerShape(20.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                    modifier = Modifier.height(36.dp)
-                ) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Play all", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(66.dp * 4),
-            contentPadding = PaddingValues(start = 20.dp, end = 44.dp),
-            pageSpacing = 12.dp,
-            verticalAlignment = Alignment.Top
-        ) { page ->
-            Column(Modifier.fillMaxWidth()) {
-                for (i in page * 4 until minOf(page * 4 + 4, shown.size)) {
-                    val song = shown[i]
-                    val isPlaying = currentPlayingId != null && currentPlayingId == song.videoId
-                    Row(
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    IconButton(
+                        onClick = onOpenRecents,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(64.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .size(38.dp)
+                            .clip(CircleShape)
                             .background(
-                                if (isPlaying) MaterialTheme.colorScheme.surfaceContainerHigh
-                                else Color.Transparent
+                                if (tealBlock != null) Color.White.copy(alpha = 0.14f)
+                                else MaterialTheme.colorScheme.surfaceContainerHigh
                             )
-                            .clickable { onPlaySongAt(i) }
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        AlbumArtImage(
-                            uri = song.thumbnailUrl,
-                            title = song.title,
-                            artist = song.artist,
-                            size = 48.dp,
-                            shape = RoundedCornerShape(10.dp),
-                            iconSize = 22.dp
+                        Icon(
+                            imageVector = Icons.Filled.History,
+                            contentDescription = "Recently played",
+                            tint = tealBlock?.fg ?: MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(19.dp)
                         )
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = song.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.SemiBold,
-                                color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = song.artist,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                    }
+                    if (tealBlock != null) {
+                        Button(
+                            onClick = onPlayAll,
+                            shape = RoundedCornerShape(20.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = tealBlock.badgeBg,
+                                contentColor = tealBlock.badgeFg
+                            ),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Play all", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                         }
-                        if (isPlaying) {
-                            Icon(
-                                imageVector = Icons.Filled.Equalizer,
-                                contentDescription = "Playing",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp).padding(end = 4.dp)
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Filled.PlayArrow,
-                                contentDescription = "Play",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                modifier = Modifier.size(20.dp)
-                            )
+                    } else {
+                        FilledTonalButton(
+                            onClick = onPlayAll,
+                            shape = RoundedCornerShape(20.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Play all", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
             }
+
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(66.dp * 4),
+                contentPadding = PaddingValues(start = 20.dp, end = 44.dp),
+                pageSpacing = 12.dp,
+                verticalAlignment = Alignment.Top
+            ) { page ->
+                Column(Modifier.fillMaxWidth()) {
+                    for (i in page * 4 until minOf(page * 4 + 4, shown.size)) {
+                        val song = shown[i]
+                        val isPlaying = currentPlayingId != null && currentPlayingId == song.videoId
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(64.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    when {
+                                        isPlaying && tealBlock != null -> Color.White.copy(alpha = 0.16f)
+                                        isPlaying -> MaterialTheme.colorScheme.surfaceContainerHigh
+                                        else -> Color.Transparent
+                                    }
+                                )
+                                .clickable { onPlaySongAt(i) }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AlbumArtImage(
+                                uri = song.thumbnailUrl,
+                                title = song.title,
+                                artist = song.artist,
+                                size = 48.dp,
+                                shape = RoundedCornerShape(10.dp),
+                                iconSize = 22.dp
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = song.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = when {
+                                        isPlaying && tealBlock != null -> tealBlock.badgeBg
+                                        isPlaying -> MaterialTheme.colorScheme.primary
+                                        tealBlock != null -> tealBlock.fg
+                                        else -> MaterialTheme.colorScheme.onSurface
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = song.artist,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = tealBlock?.mutedFg ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (isPlaying) {
+                                Icon(
+                                    imageVector = Icons.Filled.Equalizer,
+                                    contentDescription = "Playing",
+                                    tint = tealBlock?.badgeBg ?: MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp).padding(end = 4.dp)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.PlayArrow,
+                                    contentDescription = "Play",
+                                    tint = (tealBlock?.fg ?: MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = 0.78f),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (tealBlock != null) {
+        Surface(
+            shape = RoundedCornerShape(26.dp),
+            color = tealBlock.bg,
+            border = BorderStroke(1.5.dp, tealBlock.border),
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+        ) {
+            innerContent()
+        }
+    } else {
+        Box(modifier = modifier.fillMaxWidth()) {
+            innerContent()
         }
     }
 }
@@ -1181,21 +1290,42 @@ fun OpenTuneMadeForYouMixesShelf(
             )
         }
 
+        val isCrimson = com.myplayer.app.ui.theme.ThemeState.isCrimsonTheme
+        val mixBlockIndices = remember { listOf(3, 1, 4, 5) } // Magenta, Gold, Emerald, Royal Blue (--s3, --s1, --s5, --s6)
+
         LazyRow(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            items(mixes, key = { it.id }) { mix ->
+            items(mixes.indices.toList(), key = { idx -> mixes[idx].id }) { mixIdx ->
+                val mix = mixes[mixIdx]
                 val covers = mix.songs.take(4)
+                val mixBlock = if (isCrimson) {
+                    com.myplayer.app.ui.theme.crimsonPosterBlock(mixBlockIndices[mixIdx % mixBlockIndices.size])
+                } else null
                 Column(
                     modifier = Modifier
-                        .width(164.dp)
-                        .bouncyPopClick { onPlayMix(mix.songs) }
+                        .width(172.dp)
+                        .then(
+                            if (mixBlock != null) {
+                                Modifier
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .background(mixBlock.bg)
+                                    .border(BorderStroke(1.5.dp, mixBlock.border), RoundedCornerShape(24.dp))
+                                    .bouncyPopClick { onPlayMix(mix.songs) }
+                                    .padding(8.dp)
+                            } else {
+                                Modifier
+                                    .width(164.dp)
+                                    .bouncyPopClick { onPlayMix(mix.songs) }
+                            }
+                        )
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(164.dp)
-                            .clip(RoundedCornerShape(22.dp))
+                            .fillMaxWidth()
+                            .height(156.dp)
+                            .clip(RoundedCornerShape(18.dp))
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     ) {
                         Column(Modifier.fillMaxSize()) {
@@ -1253,12 +1383,12 @@ fun OpenTuneMadeForYouMixesShelf(
                             text = mix.badge,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color.White,
+                            color = mixBlock?.badgeFg ?: Color.White,
                             modifier = Modifier
                                 .align(Alignment.TopStart)
                                 .padding(10.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(mix.accentColor.copy(alpha = 0.9f))
+                                .background(mixBlock?.badgeBg ?: mix.accentColor.copy(alpha = 0.9f))
                                 .padding(horizontal = 8.dp, vertical = 3.dp)
                         )
 
@@ -1286,16 +1416,18 @@ fun OpenTuneMadeForYouMixesShelf(
                         text = mix.title,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = mixBlock?.fg ?: MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = if (mixBlock != null) 4.dp else 0.dp)
                     )
                     Text(
                         text = mix.subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = mixBlock?.mutedFg ?: MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = if (mixBlock != null) 4.dp else 0.dp, vertical = 2.dp)
                     )
                 }
             }

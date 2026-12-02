@@ -21,7 +21,8 @@ class MainViewModel @Inject constructor(
     val musicController: MusicController,
     private val musicRepository: MusicRepository,
     private val downloadRepository: DownloadRepository,
-    private val innertubeApi: InnertubeApi
+    private val innertubeApi: InnertubeApi,
+    private val audioPlaybackStore: com.myplayer.app.data.preferences.AudioPlaybackStore
 ) : ViewModel() {
 
     init {
@@ -43,6 +44,14 @@ class MainViewModel @Inject constructor(
     val isShuffleOn = musicController.isShuffleOn
     val repeatMode = musicController.repeatMode
     val currentAudioQuality = musicController.currentAudioQuality
+    val phoneHiResSampleRateHz: StateFlow<Int> = audioPlaybackStore.stateFlow
+        .map { it.phoneHiResSampleRateHz }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    fun setPhoneHiResSampleRateHz(hz: Int) {
+        viewModelScope.launch { audioPlaybackStore.setPhoneHiResSampleRateHz(hz) }
+    }
     val automixTelemetry = musicController.automixTelemetry
     fun setPlaylistMixContext(playlistId: Long?, mixItEnabled: Boolean) =
         musicController.setPlaylistMixContext(playlistId, mixItEnabled)

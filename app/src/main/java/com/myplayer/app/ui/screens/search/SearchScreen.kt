@@ -102,13 +102,20 @@ fun SearchScreen(
             Spacer(Modifier.height(16.dp))
 
             // ── Search bar (Neumorphic Card) ───────────────────────────────────
+            val searchBlock = if (ThemeState.isCrimsonTheme) crimsonPosterBlock(2) else null
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .shadow(4.dp, RoundedCornerShape(24.dp), spotColor = Color(0x12000000))
                     .clip(RoundedCornerShape(24.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(24.dp))
+                    .border(
+                        BorderStroke(
+                            if (searchBlock != null) 1.5.dp else 1.dp,
+                            searchBlock?.border ?: MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        RoundedCornerShape(24.dp)
+                    )
             ) {
                 TextField(
                     value = query,

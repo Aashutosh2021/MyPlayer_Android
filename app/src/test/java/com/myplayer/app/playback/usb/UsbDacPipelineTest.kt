@@ -5,6 +5,7 @@ import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
+import com.myplayer.app.data.preferences.PhoneHiResSampleRate
 import com.myplayer.app.playback.BitPerfectUsbController
 import com.myplayer.app.playback.UsbDacStatus
 import com.myplayer.app.playback.UsbOutputTier
@@ -401,6 +402,147 @@ class UsbDacPipelineTest {
         } finally {
             resetSharedControllerStatus()
         }
+    }
+
+    @Test
+    fun usbBitPerfectFormatProcessor_phoneHiResUpsample48kTo96k_whenUsbDisconnected() {
+        val controller = createConfiguredController(
+            targetRateHz = 0,
+            targetMedia3Encoding = C.ENCODING_INVALID,
+            targetBitDepth = 16
+        )
+        resetSharedControllerStatus()
+        val phoneRateField = BitPerfectUsbController::class.java
+            .getDeclaredField("phoneOutputSampleRateHz")
+            .apply { isAccessible = true }
+
+        try {
+            phoneRateField.setInt(controller, 96_000)
+            val processor = UsbBitPerfectFormatProcessor(controller)
+            val inFormat = AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_16BIT)
+            val outFormat = processor.configure(inFormat)
+
+            assertEquals(96_000, outFormat.sampleRate)
+            assertEquals(2, outFormat.channelCount)
+            assertEquals(C.ENCODING_PCM_16BIT, outFormat.encoding)
+            processor.flush()
+            assertTrue(processor.isActive())
+
+            val freqHz = 1_000.0
+            val amplitude = 0.5 * 32_768.0
+            val framesPerBuffer = 480
+            val bufferCount = 2
+            val outSamples = mutableListOf<Int>()
+            var inFrameCursor = 0
+
+            for (b in 0 until bufferCount) {
+                val buf = ByteBuffer.allocateDirect(framesPerBuffer * 2 * 2).order(ByteOrder.LITTLE_ENDIAN)
+                for (f in 0 until framesPerBuffer) {
+                    val sample = (sin(2.0 * PI * freqHz * inFrameCursor / 48_000.0) * amplitude)
+                        .roundToInt()
+                        .coerceIn(-32_768, 32_767)
+                    buf.putShort(sample.toShort())
+                    buf.putShort(sample.toShort())
+                    inFrameCursor++
+                }
+                buf.flip()
+                processor.queueInput(buf)
+                val out = processor.getOutput()
+                while (out.remaining() >= 4) {
+                    val l = out.short.toInt()
+                    val r = out.short.toInt()
+                    assertEquals("Stereo channels should match for identical L/R input", l.toDouble(), r.toDouble(), 2.0)
+                    assertTrue("Sample $l out of 16-bit bounds", l in -32_768..32_767)
+                    outSamples += l
+                }
+            }
+
+            processor.queueEndOfStream()
+            val tail = processor.getOutput()
+            while (tail.remaining() >= 4) {
+                val l = tail.short.toInt()
+                val r = tail.short.toInt()
+                assertEquals("Stereo tail channels should match", l.toDouble(), r.toDouble(), 2.0)
+                assertTrue("Tail sample $l out of 16-bit bounds", l in -32_768..32_767)
+                outSamples += l
+            }
+
+            val expectedTotalOutFrames = framesPerBuffer * bufferCount * 2
+            assertTrue(
+                "Expected ~$expectedTotalOutFrames output frames, got ${outSamples.size}",
+                abs(outSamples.size - expectedTotalOutFrames) <= 4
+            )
+            val peakAbs = outSamples.maxOf { abs(it) }
+            assertTrue("Expected non-zero upsampled signal, got peakAbs=$peakAbs", peakAbs > 1_000)
+
+            phoneRateField.setInt(controller, 48_000)
+            assertEquals(AudioProcessor.AudioFormat.NOT_SET, processor.configure(inFormat))
+            processor.flush()
+            assertFalse(processor.isActive())
+
+            phoneRateField.setInt(controller, 0)
+            assertEquals(AudioProcessor.AudioFormat.NOT_SET, processor.configure(inFormat))
+            processor.flush()
+            assertFalse(processor.isActive())
+        } finally {
+            resetSharedControllerStatus()
+        }
+    }
+
+    @Test
+    fun phoneHiResSampleRate_fromHzAndEffectiveOutputResolution_behavesCleanly() {
+        assertEquals(PhoneHiResSampleRate.AUTO, PhoneHiResSampleRate.fromHz(0))
+        assertEquals(PhoneHiResSampleRate.HZ_48000, PhoneHiResSampleRate.fromHz(48_000))
+        assertEquals(PhoneHiResSampleRate.HZ_88200, PhoneHiResSampleRate.fromHz(88_200))
+        assertEquals(PhoneHiResSampleRate.HZ_96000, PhoneHiResSampleRate.fromHz(96_000))
+        assertEquals(PhoneHiResSampleRate.AUTO, PhoneHiResSampleRate.fromHz(98_000))
+
+        // Priority: USB bit-perfect > phone Hi-Res > source rate > 48_000
+        assertEquals(
+            192_000,
+            PhoneHiResSampleRate.resolveEffectiveOutputSampleRateHz(
+                sourceSampleRateHz = 44_100,
+                selected = PhoneHiResSampleRate.HZ_96000,
+                usbBitPerfectActive = true,
+                usbActiveSampleRateHz = 192_000
+            )
+        )
+        assertEquals(
+            96_000,
+            PhoneHiResSampleRate.resolveEffectiveOutputSampleRateHz(
+                sourceSampleRateHz = 44_100,
+                selected = PhoneHiResSampleRate.HZ_96000,
+                usbBitPerfectActive = true,
+                usbActiveSampleRateHz = 0
+            )
+        )
+        assertEquals(
+            88_200,
+            PhoneHiResSampleRate.resolveEffectiveOutputSampleRateHz(
+                sourceSampleRateHz = 44_100,
+                selected = PhoneHiResSampleRate.HZ_88200,
+                usbBitPerfectActive = false,
+                usbActiveSampleRateHz = 192_000
+            )
+        )
+        assertEquals(
+            44_100,
+            PhoneHiResSampleRate.resolveEffectiveOutputSampleRateHz(
+                sourceSampleRateHz = 44_100,
+                selected = PhoneHiResSampleRate.AUTO,
+                usbBitPerfectActive = false,
+                usbActiveSampleRateHz = 0
+            )
+        )
+        assertEquals(
+            48_000,
+            PhoneHiResSampleRate.resolveEffectiveOutputSampleRateHz(
+                sourceSampleRateHz = null,
+                selected = PhoneHiResSampleRate.AUTO,
+                usbBitPerfectActive = false,
+                usbActiveSampleRateHz = 0
+            )
+        )
     }
 
     // -------------------------------------------------------------------------
