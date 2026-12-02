@@ -201,6 +201,19 @@ class PlaybackQueueOrderTest {
         assertEquals(listOf(3, 4, 0, 1), resolutionOrder)
     }
 
+    @Test
+    fun queueReorderAndPlayNext_adjustsTargetAndCurrentIndexCorrectly() {
+        assertNull(MusicController.computePlayNextTargetIndex(index = 1, activeIdx = 1, queueSize = 4))
+        assertNull(MusicController.computePlayNextTargetIndex(index = 5, activeIdx = 1, queueSize = 4))
+        assertEquals(2, MusicController.computePlayNextTargetIndex(index = 3, activeIdx = 1, queueSize = 4))
+        assertEquals(1, MusicController.computePlayNextTargetIndex(index = 0, activeIdx = 1, queueSize = 4))
+
+        assertEquals(2, MusicController.computeMovedCurrentIndex(currentIndex = 0, fromIndex = 0, toIndex = 2))
+        assertEquals(0, MusicController.computeMovedCurrentIndex(currentIndex = 1, fromIndex = 0, toIndex = 2))
+        assertEquals(2, MusicController.computeMovedCurrentIndex(currentIndex = 1, fromIndex = 3, toIndex = 1))
+        assertEquals(1, MusicController.computeMovedCurrentIndex(currentIndex = 1, fromIndex = 3, toIndex = 2))
+    }
+
     // ====================================================================
     // Helper Models & Simulation Logic
     // ====================================================================

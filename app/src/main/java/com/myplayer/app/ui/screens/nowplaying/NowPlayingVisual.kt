@@ -769,38 +769,7 @@ fun NowPlayingVisual(
                     )
                 }
 
-                // ── Swipe Up for Lyrics Prompt ────────────────────────────────
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.BottomCenter)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {
-                                coroutineScope.launch {
-                                    scrollState.animateScrollTo(scrollState.maxValue)
-                                }
-                            }
-                        )
-                        .padding(bottom = 18.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.KeyboardArrowUp,
-                        contentDescription = "Swipe up for lyrics",
-                        tint = textMuted.copy(alpha = 0.85f),
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "SWIPE UP FOR LYRICS",
-                        color = textMuted,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 2.sp
-                    )
-                }
+                // Clearance reserved at bottom of dome for unified NowPlayingBottomDockBar
             }
         }
 

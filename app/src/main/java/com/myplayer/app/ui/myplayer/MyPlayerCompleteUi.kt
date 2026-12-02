@@ -9974,11 +9974,11 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
-                    // Bottom Frosted Lyrics Pill — shows live synced lyric line & opens Lyrics Sheet on tap!
+                    // Reserve clean bottom space for unified NowPlayingBottomDockBar (keep pill in style preview)
 
-
-
-                    Surface(
+                    if (!isPreviewMode) {
+                        Spacer(Modifier.height(82.dp))
+                    } else Surface(
 
 
 
@@ -11045,11 +11045,11 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
-                    // Bottom Lyrics Pill — shows live synced lyric line & opens Lyrics Sheet on tap!
+                    // Reserve clean bottom space for unified NowPlayingBottomDockBar (keep pill in style preview)
 
-
-
-                    Surface(
+                    if (!isPreviewMode) {
+                        Spacer(Modifier.height(82.dp))
+                    } else Surface(
 
 
 
@@ -11454,7 +11454,7 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
-                        .padding(start = 24.dp, end = 96.dp, bottom = 28.dp)
+                        .padding(start = 24.dp, end = 96.dp, bottom = if (isPreviewMode) 28.dp else 108.dp)
 
 
 
@@ -11594,7 +11594,7 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
-                        .padding(end = 24.dp, bottom = 28.dp),
+                        .padding(end = 24.dp, bottom = if (isPreviewMode) 28.dp else 108.dp),
 
 
 
@@ -12078,7 +12078,7 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
-                        .padding(24.dp)
+                        .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = if (isPreviewMode) 24.dp else 104.dp)
 
 
 

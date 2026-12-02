@@ -469,6 +469,9 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                     onNavigateToSettings = { navigateToBottomTab(Screen.Settings.route) },
                     queue = queue,
                     onPlayQueueIndex = { viewModel.playQueueIndex(it) },
+                    onRemoveQueueItem = { viewModel.removeFromQueue(it) },
+                    onMoveQueueItem = { from, to -> viewModel.moveQueueItem(from, to) },
+                    onPlayNextInQueue = { viewModel.playNextInQueue(it) },
                     onOpenCustomizeStyles = { showStylePicker = true }
                 )
             }

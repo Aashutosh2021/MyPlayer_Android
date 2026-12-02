@@ -53,6 +53,9 @@ class MainViewModel @Inject constructor(
     fun playSong(song: com.myplayer.app.data.repository.PlayableSong) = musicController.playSong(song)
     fun playPlaylist(songs: List<com.myplayer.app.data.repository.PlayableSong>, startIndex: Int) = musicController.playPlaylist(songs, startIndex)
     fun playQueueIndex(index: Int) = musicController.playQueueIndex(index)
+    fun removeFromQueue(index: Int) = musicController.removeFromQueue(index)
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) = musicController.moveQueueItem(fromIndex, toIndex)
+    fun playNextInQueue(index: Int) = musicController.playNextInQueue(index)
     fun playPause() = musicController.playPause()
     fun skipToNext() = musicController.skipToNext()
     fun skipToPrevious() = musicController.skipToPrevious()
@@ -377,5 +380,3 @@ class MainViewModel @Inject constructor(
         }
     }
 }
-
-

@@ -1764,11 +1764,86 @@ class MusicController @Inject constructor(
         }
     }
 
+    private fun resolveActiveQueueIndexLocked(): Int {
+        val currentMediaId = playbackStateManager.currentSong.value?.id
+            ?: playbackStateManager.currentOnlineSong.value?.videoId
+        if (!currentMediaId.isNullOrBlank()) {
+            val found = _songQueue.indexOfFirst { it.id == currentMediaId || it.videoId == currentMediaId }
+            if (found != -1) return found
+        }
+        return currentQueueIndex.coerceIn(0, (_songQueue.size - 1).coerceAtLeast(0))
+    }
+
+    fun removeFromQueue(index: Int) {
+        synchronized(_songQueue) {
+            if (index !in _songQueue.indices) return
+            val activeIdx = resolveActiveQueueIndexLocked()
+            if (index == activeIdx) return
+            _songQueue.removeAt(index)
+            if (index < currentQueueIndex) {
+                currentQueueIndex = (currentQueueIndex - 1).coerceAtLeast(0)
+            }
+            _playbackQueue.value = _songQueue.toList()
+        }
+        runOnApplicationThread { controller ->
+            if (controller.mediaItemCount > 1 && index in 0 until controller.mediaItemCount && index != controller.currentMediaItemIndex) {
+                controller.removeMediaItem(index)
+            }
+        }
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        synchronized(_songQueue) {
+            if (fromIndex !in _songQueue.indices || toIndex !in _songQueue.indices || fromIndex == toIndex) return
+            val activeId = _songQueue.getOrNull(resolveActiveQueueIndexLocked())?.let { it.videoId ?: it.id }
+            val moved = _songQueue.removeAt(fromIndex)
+            _songQueue.add(toIndex, moved)
+            val newActiveIdx = if (!activeId.isNullOrBlank()) {
+                _songQueue.indexOfFirst { it.id == activeId || it.videoId == activeId }
+            } else -1
+            if (newActiveIdx != -1) {
+                currentQueueIndex = newActiveIdx
+            } else {
+                currentQueueIndex = computeMovedCurrentIndex(currentQueueIndex, fromIndex, toIndex)
+            }
+            _playbackQueue.value = _songQueue.toList()
+        }
+        runOnApplicationThread { controller ->
+            if (controller.mediaItemCount > 1 && fromIndex in 0 until controller.mediaItemCount && toIndex in 0 until controller.mediaItemCount) {
+                controller.moveMediaItem(fromIndex, toIndex)
+            }
+        }
+    }
+
+    fun playNextInQueue(index: Int) {
+        val targetIndex = synchronized(_songQueue) {
+            if (index !in _songQueue.indices) return
+            val activeIdx = resolveActiveQueueIndexLocked()
+            computePlayNextTargetIndex(index, activeIdx, _songQueue.size) ?: return
+        }
+        if (index != targetIndex) {
+            moveQueueItem(index, targetIndex)
+        }
+    }
+
     companion object {
         const val PREFS_NAME = "playback_preferences"
         const val KEY_REPEAT_MODE = "playback_repeat_mode"
         const val KEY_SHUFFLE_MODE = "playback_shuffle_mode"
         const val MAX_ONLINE_RETRIES = 3
         val RETRY_DELAYS_MS = longArrayOf(500L, 1500L, 3000L)
+
+        internal fun computeMovedCurrentIndex(currentIndex: Int, fromIndex: Int, toIndex: Int): Int = when {
+            currentIndex == fromIndex -> toIndex
+            fromIndex < currentIndex && toIndex >= currentIndex -> currentIndex - 1
+            fromIndex > currentIndex && toIndex <= currentIndex -> currentIndex + 1
+            else -> currentIndex
+        }
+
+        internal fun computePlayNextTargetIndex(index: Int, activeIdx: Int, queueSize: Int): Int? {
+            if (index !in 0 until queueSize || index == activeIdx) return null
+            val desired = if (index < activeIdx) activeIdx else (activeIdx + 1)
+            return desired.coerceIn(0, queueSize - 1)
+        }
     }
 }

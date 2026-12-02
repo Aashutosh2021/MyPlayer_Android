@@ -1,5 +1,6 @@
 package com.myplayer.app.ui.screens.nowplaying
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -79,6 +80,9 @@ fun NowPlayingScreen(
     lyricsViewModel: LyricsViewModel = hiltViewModel(),
     queue: List<com.myplayer.app.data.local.entity.SongEntity> = emptyList(),
     onPlayQueueIndex: (Int) -> Unit = {},
+    onRemoveQueueItem: (Int) -> Unit = {},
+    onMoveQueueItem: (Int, Int) -> Unit = { _, _ -> },
+    onPlayNextInQueue: (Int) -> Unit = {},
     myplayerState: MyPlayerUiStateHolder = rememberMyPlayerUiStateHolder(),
     onOpenCustomizeStyles: () -> Unit = {}
 ) {
@@ -89,7 +93,11 @@ fun NowPlayingScreen(
     var showMoreSheet by remember { mutableStateOf(false) }
     var showLyricsDialog by remember { mutableStateOf(false) }
     var showMultiOutputStudio by remember { mutableStateOf(false) }
-    var showQueueSheet by remember { mutableStateOf(false) }
+    var overlayMode by remember { mutableStateOf(NowPlayingOverlayMode.PLAYER) }
+
+    BackHandler(enabled = overlayMode != NowPlayingOverlayMode.PLAYER) {
+        overlayMode = NowPlayingOverlayMode.PLAYER
+    }
 
 
 
@@ -246,7 +254,7 @@ fun NowPlayingScreen(
                 onRepeat = onCycleRepeatMode,
                 onBack = onBackClick,
                 onOptions = { showMoreSheet = true },
-                onOpenQueue = { showQueueSheet = true },
+                onOpenQueue = { overlayMode = NowPlayingOverlayMode.QUEUE },
                 lyricsContent = {
                     val lyricsState by lyricsViewModel.lyricsState.collectAsStateWithLifecycle()
                     val lyricsPositionState = lyricsViewModel.currentPosition.collectAsStateWithLifecycle()
@@ -298,7 +306,7 @@ fun NowPlayingScreen(
                 automixTelemetry = automixTelemetry,
                 lyricsViewModel = lyricsViewModel,
                 onOpenCustomizeStyles = onOpenCustomizeStyles,
-                onOpenQueue = { showQueueSheet = true }
+                onOpenQueue = { overlayMode = NowPlayingOverlayMode.QUEUE }
             )
         }
 
@@ -330,7 +338,7 @@ fun NowPlayingScreen(
                                 tint = MaterialTheme.colorScheme.onSurface
                             )
                         },
-                        onClick = { showMoreSheet = false; showQueueSheet = true }
+                        onClick = { showMoreSheet = false; overlayMode = NowPlayingOverlayMode.QUEUE }
                     )
                     if (hasSong && canDownload) {
                         DropdownMenuItem(
@@ -421,190 +429,65 @@ fun NowPlayingScreen(
             }
         }
 
-        if (showQueueSheet) {
-            val currentIdx = remember(queue, title, artist) {
-                val idx = queue.indexOfFirst {
-                    it.title.equals(title.orEmpty(), ignoreCase = true) &&
-                        (artist.isNullOrBlank() || it.artist.equals(artist, ignoreCase = true))
-                }
-                if (idx >= 0) idx else -1
-            }
-            ModalBottomSheet(
-                onDismissRequest = { showQueueSheet = false },
-                containerColor = Color(0xFF141416),
-                contentColor = Color.White
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp)
-                        .padding(bottom = 28.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Up Next",
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Text(
-                                text = if (queue.isEmpty()) "Queue is empty" else "${queue.size} songs in queue",
-                                fontSize = 12.sp,
-                                color = Color(0xFF9E9EA4)
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(
-                                selected = isShuffleOn,
-                                onClick = onToggleShuffle,
-                                label = { Text("Shuffle", fontSize = 12.sp) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(16.dp))
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    containerColor = Color(0xFF1E1E22),
-                                    labelColor = Color.White,
-                                    iconColor = Color.White,
-                                    selectedContainerColor = Color.White,
-                                    selectedLabelColor = Color.Black,
-                                    selectedLeadingIconColor = Color.Black
-                                )
-                            )
-                            FilterChip(
-                                selected = repeatMode != Player.REPEAT_MODE_OFF,
-                                onClick = onCycleRepeatMode,
-                                label = {
-                                    Text(
-                                        when (repeatMode) {
-                                            Player.REPEAT_MODE_ONE -> "Repeat 1"
-                                            Player.REPEAT_MODE_ALL -> "Repeat"
-                                            else -> "Repeat"
-                                        },
-                                        fontSize = 12.sp
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    containerColor = Color(0xFF1E1E22),
-                                    labelColor = Color.White,
-                                    iconColor = Color.White,
-                                    selectedContainerColor = Color.White,
-                                    selectedLabelColor = Color.Black,
-                                    selectedLeadingIconColor = Color.Black
-                                )
-                            )
-                        }
-                    }
+        if (!showTabletRadial) {
+            NowPlayingInlineOverlay(
+                overlayMode = overlayMode,
+                title = title,
+                artist = artist,
+                artUri = artUri,
+                durationMs = duration,
+                positionMs = positionMs,
+                isPlaying = isPlaying,
+                queue = queue,
+                onPlayPauseClick = onPlayPauseClick,
+                onPreviousClick = onPreviousClick,
+                onNextClick = onNextClick,
+                onSeek = onSeek,
+                onOptionsClick = { showMoreSheet = true },
+                onCloseOverlay = { overlayMode = NowPlayingOverlayMode.PLAYER },
+                onPlayQueueIndex = { idx -> onPlayQueueIndex(idx) },
+                onRemoveQueueItem = onRemoveQueueItem,
+                onMoveQueueItem = onMoveQueueItem,
+                onPlayNextInQueue = onPlayNextInQueue,
+                lyricsContent = {
+                    val lyricsState by lyricsViewModel.lyricsState.collectAsStateWithLifecycle()
+                    val lyricsPositionState = lyricsViewModel.currentPosition.collectAsStateWithLifecycle()
+                    LyricsTab(
+                        lyricsState = lyricsState,
+                        positionMs = lyricsPositionState,
+                        onSeek = onSeek,
+                        onAddCustomLyrics = { showCustomLyricsDialog = true },
+                        onRetryLyrics = { lyricsViewModel.retryLyrics() },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                },
+                modifier = Modifier.fillMaxSize()
+            )
 
-                    Spacer(Modifier.height(12.dp))
-                    HorizontalDivider(color = Color(0xFF26262A))
-                    Spacer(Modifier.height(8.dp))
-
-                    if (queue.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(180.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Play a playlist, album, or radio to see upcoming songs",
-                                color = Color(0xFF9E9EA4),
-                                fontSize = 13.sp,
-                                textAlign = TextAlign.Center
-                            )
-                        }
+            NowPlayingBottomDockBar(
+                overlayMode = overlayMode,
+                isShuffleOn = isShuffleOn,
+                repeatMode = repeatMode,
+                queueCount = queue.size,
+                onToggleLyrics = {
+                    overlayMode = if (overlayMode == NowPlayingOverlayMode.LYRICS) {
+                        NowPlayingOverlayMode.PLAYER
                     } else {
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 420.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            itemsIndexed(queue, key = { idx, item -> "${idx}_${item.id}" }) { index, song ->
-                                val isCurrent = index == currentIdx
-                                val isUpNext = currentIdx >= 0 && index == currentIdx + 1
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(if (isCurrent) Color(0xFF242429) else Color.Transparent)
-                                        .clickable {
-                                            onPlayQueueIndex(index)
-                                            showQueueSheet = false
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    AlbumArtImage(
-                                        uri = song.albumArt,
-                                        contentDescription = song.title,
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                    )
-                                    Spacer(Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = song.title,
-                                            color = Color.White,
-                                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                            fontSize = 14.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = song.artist,
-                                            color = Color(0xFF9E9EA4),
-                                            fontSize = 12.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    if (isCurrent) {
-                                        Surface(
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = Color.White
-                                        ) {
-                                            Text(
-                                                text = "Playing",
-                                                color = Color.Black,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                            )
-                                        }
-                                    } else if (isUpNext) {
-                                        Surface(
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = Color(0xFF26262A)
-                                        ) {
-                                            Text(
-                                                text = "Next",
-                                                color = Color.White,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        NowPlayingOverlayMode.LYRICS
                     }
-                }
-            }
+                },
+                onToggleQueue = {
+                    overlayMode = if (overlayMode == NowPlayingOverlayMode.QUEUE) {
+                        NowPlayingOverlayMode.PLAYER
+                    } else {
+                        NowPlayingOverlayMode.QUEUE
+                    }
+                },
+                onToggleShuffle = onToggleShuffle,
+                onCycleRepeat = onCycleRepeatMode,
+                onOutputClick = { showQualityDetails = true },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
         }
     }
 }
