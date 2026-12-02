@@ -162,6 +162,8 @@ import com.myplayer.app.playback.dsp.AutoEqHeadphoneEntry
 import com.myplayer.app.playback.dsp.AutoEqManager
 import com.myplayer.app.ui.common.AlbumArtImage
 import com.myplayer.app.ui.theme.bouncyPopClick
+import com.myplayer.app.ui.theme.brutalistShadow
+import com.myplayer.app.ui.theme.crimsonPosterBand
 import java.util.Calendar
 import kotlin.math.abs
 import kotlinx.coroutines.launch
@@ -240,25 +242,21 @@ fun OpenTuneGroupCard(
     border: BorderStroke? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val effectiveBorder = border ?: if (com.myplayer.app.ui.theme.ThemeState.isCrimsonTheme) {
-        BorderStroke(
-            width = if (com.myplayer.app.ui.theme.ThemeState.isDarkMode) 1.dp else 1.5.dp,
-            color = if (com.myplayer.app.ui.theme.ThemeState.isDarkMode) {
-                com.myplayer.app.ui.theme.CrimsonNightGold.copy(alpha = 0.22f)
-            } else {
-                com.myplayer.app.ui.theme.CrimsonDayInk.copy(alpha = 0.22f)
-            }
-        )
+    val isCrimsonCard = com.myplayer.app.ui.theme.ThemeState.isCrimsonTheme
+    val effectiveBorder = border ?: if (isCrimsonCard) {
+        BorderStroke(2.dp, com.myplayer.app.ui.theme.CrimsonDayInk)
     } else {
         null
     }
+    val cardShape = com.myplayer.app.ui.theme.themeShape(28.dp)
     Surface(
-        shape = RoundedCornerShape(28.dp),
+        shape = cardShape,
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = effectiveBorder,
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
+            .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
     ) {
         Column(content = content)
     }
@@ -474,14 +472,19 @@ fun <T> OpenTunePillSegmented(
 ) {
     if (options.isEmpty()) return
     val c = MaterialTheme.colorScheme
+    val isCrimsonSeg = com.myplayer.app.ui.theme.ThemeState.isCrimsonTheme
+    val outerSegShape = com.myplayer.app.ui.theme.themeShape(16.dp)
+    val innerSegShape = com.myplayer.app.ui.theme.themeShape(12.dp)
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val segment = (maxWidth - 10.dp) / options.size
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(48.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(c.surfaceContainerHighest.copy(alpha = 0.7f))
+                .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                .clip(outerSegShape)
+                .background(if (isCrimsonSeg) Color.White else c.surfaceContainerHighest.copy(alpha = 0.7f))
+                .then(if (isCrimsonSeg) Modifier.border(BorderStroke(2.dp, com.myplayer.app.ui.theme.CrimsonDayInk), outerSegShape) else Modifier)
                 .padding(4.dp)
         ) {
             val index = options.indexOf(selected).coerceAtLeast(0)
@@ -495,8 +498,8 @@ fun <T> OpenTunePillSegmented(
                     .offset { IntOffset(x.roundToPx(), 0) }
                     .width(segment)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(c.onSurface)
+                    .clip(innerSegShape)
+                    .background(if (isCrimsonSeg) com.myplayer.app.ui.theme.CrimsonHeroRed else c.onSurface)
             )
             Row(
                 Modifier
@@ -565,9 +568,15 @@ fun OpenTuneSpeedDialSection(
     val pageCount = (shown.size + perPage - 1) / perPage
     val pagerState = rememberPagerState(pageCount = { pageCount })
     val isCrimson = com.myplayer.app.ui.theme.ThemeState.isCrimsonTheme
-    val avatarBlock = if (isCrimson) com.myplayer.app.ui.theme.crimsonPosterBlock(1) else null
+    val avatarBlock = if (isCrimson) com.myplayer.app.ui.theme.crimsonPosterBlock(0) else null
+    val avatarShape = com.myplayer.app.ui.theme.themeCircleOrSquare()
 
-    Column(modifier = modifier.fillMaxWidth().padding(top = 6.dp, bottom = 8.dp)) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .crimsonPosterBand(3, topBorder = false, bottomBorder = true)
+            .padding(top = if (isCrimson) 12.dp else 6.dp, bottom = if (isCrimson) 14.dp else 8.dp)
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -578,10 +587,11 @@ fun OpenTuneSpeedDialSection(
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(CircleShape)
+                    .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                    .clip(avatarShape)
                     .background(avatarBlock?.bg ?: MaterialTheme.colorScheme.surfaceContainerHigh)
                     .then(
-                        if (avatarBlock != null) Modifier.border(BorderStroke(1.5.dp, avatarBlock.border), CircleShape)
+                        if (avatarBlock != null) Modifier.border(BorderStroke(2.dp, avatarBlock.border), avatarShape)
                         else Modifier
                     ),
                 contentAlignment = Alignment.Center
@@ -691,15 +701,15 @@ private fun SpeedDialSquareTile(
     modifier: Modifier = Modifier
 ) {
     val isCrimson = com.myplayer.app.ui.theme.ThemeState.isCrimsonTheme
-    val posterAccent = if (isCrimson) com.myplayer.app.ui.theme.crimsonPosterBlock(tileIndex) else null
+    val tileShape = com.myplayer.app.ui.theme.themeShape(14.dp)
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+            .clip(tileShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .then(
-                if (posterAccent != null) {
-                    val strokeColor = if (com.myplayer.app.ui.theme.ThemeState.isDarkMode) posterAccent.border else posterAccent.bg
-                    Modifier.border(BorderStroke(2.dp, strokeColor), RoundedCornerShape(14.dp))
+                if (isCrimson) {
+                    Modifier.border(BorderStroke(2.dp, com.myplayer.app.ui.theme.CrimsonDayInk), tileShape)
                 } else Modifier
             )
             .bouncyPopClick(onClick = item.onPlay)
@@ -709,7 +719,7 @@ private fun SpeedDialSquareTile(
             title = item.title,
             artist = item.subtitle,
             size = tileSize,
-            shape = RoundedCornerShape(14.dp),
+            shape = tileShape,
             iconSize = 32.dp,
             modifier = Modifier.fillMaxSize()
         )
@@ -857,40 +867,38 @@ fun OpenTuneDaylistHeroCard(
     }
 
     val isCrimson = com.myplayer.app.ui.theme.ThemeState.isCrimsonTheme
-    val isDark = com.myplayer.app.ui.theme.ThemeState.isDarkMode
-    val effectiveGradient = when {
-        isCrimson && isDark -> listOf(
-            com.myplayer.app.ui.theme.CrimsonNightSurface,
-            com.myplayer.app.ui.theme.CrimsonNightHero,
-            Color(0xFF3E131B)
-        )
-        isCrimson -> listOf(
+    val heroShape = com.myplayer.app.ui.theme.themeShape(26.dp)
+    val collageShape = com.myplayer.app.ui.theme.themeShape(18.dp)
+    val effectiveGradient = if (isCrimson) {
+        listOf(
             com.myplayer.app.ui.theme.CrimsonHeroRed,
-            com.myplayer.app.ui.theme.CrimsonDeepRed
+            com.myplayer.app.ui.theme.CrimsonHeroRed
         )
-        else -> gradientColors
+    } else {
+        gradientColors
     }
-    val heroBorder = when {
-        isCrimson && isDark -> BorderStroke(1.5.dp, com.myplayer.app.ui.theme.CrimsonNightGold.copy(alpha = 0.45f))
-        isCrimson -> BorderStroke(1.5.dp, com.myplayer.app.ui.theme.CrimsonDayInk)
-        else -> BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
+    val heroBorder = if (isCrimson) {
+        BorderStroke(2.5.dp, com.myplayer.app.ui.theme.CrimsonDayInk)
+    } else {
+        BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
     }
-    val badgeAccent = when {
-        isCrimson && isDark -> com.myplayer.app.ui.theme.CrimsonNightGold
-        isCrimson -> com.myplayer.app.ui.theme.CrimsonGold
-        else -> Color(0xFFD2F83A)
+    val badgeAccent = if (isCrimson) {
+        com.myplayer.app.ui.theme.CrimsonGold
+    } else {
+        Color(0xFFD2F83A)
     }
 
     val covers = songs.take(4)
     Surface(
-        shape = RoundedCornerShape(26.dp),
+        shape = heroShape,
         color = Color.Transparent,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(26.dp))
+            .padding(horizontal = 20.dp, vertical = 10.dp)
+            .brutalistShadow(offsetX = 5.dp, offsetY = 5.dp)
+            .clip(heroShape)
             .background(Brush.linearGradient(effectiveGradient))
-            .border(heroBorder, RoundedCornerShape(26.dp))
+            .border(heroBorder, heroShape)
             .bouncyPopClick(onClick = onPlayMix)
     ) {
         Row(
@@ -903,8 +911,9 @@ fun OpenTuneDaylistHeroCard(
             Box(
                 modifier = Modifier
                     .size(84.dp)
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(collageShape)
                     .background(Color.Black.copy(alpha = 0.3f))
+                    .then(if (isCrimson) Modifier.border(BorderStroke(2.dp, com.myplayer.app.ui.theme.CrimsonDayInk), collageShape) else Modifier)
             ) {
                 Column(Modifier.fillMaxSize()) {
                     Row(Modifier.weight(1f).fillMaxWidth()) {
@@ -1020,7 +1029,7 @@ fun OpenTuneQuickPicksSection(
     val pageCount = (shown.size + 3) / 4
     val pagerState = rememberPagerState(pageCount = { pageCount })
     val isCrimson = com.myplayer.app.ui.theme.ThemeState.isCrimsonTheme
-    val tealBlock = if (isCrimson) com.myplayer.app.ui.theme.crimsonPosterBlock(2) else null
+    val tealBlock = if (isCrimson) com.myplayer.app.ui.theme.crimsonPosterBlock(1) else null
 
     val innerContent: @Composable () -> Unit = {
         Column(modifier = Modifier.fillMaxWidth().padding(vertical = if (tealBlock != null) 14.dp else 8.dp)) {
@@ -1047,33 +1056,39 @@ fun OpenTuneQuickPicksSection(
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val recentsShape = com.myplayer.app.ui.theme.themeCircleOrSquare()
                     IconButton(
                         onClick = onOpenRecents,
                         modifier = Modifier
                             .size(38.dp)
-                            .clip(CircleShape)
+                            .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                            .clip(recentsShape)
                             .background(
-                                if (tealBlock != null) Color.White.copy(alpha = 0.14f)
+                                if (tealBlock != null) Color.White
                                 else MaterialTheme.colorScheme.surfaceContainerHigh
                             )
+                            .then(if (tealBlock != null) Modifier.border(BorderStroke(2.dp, com.myplayer.app.ui.theme.CrimsonDayInk), recentsShape) else Modifier)
                     ) {
                         Icon(
                             imageVector = Icons.Filled.History,
                             contentDescription = "Recently played",
-                            tint = tealBlock?.fg ?: MaterialTheme.colorScheme.onSurface,
+                            tint = if (tealBlock != null) com.myplayer.app.ui.theme.CrimsonDayInk else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(19.dp)
                         )
                     }
                     if (tealBlock != null) {
                         Button(
                             onClick = onPlayAll,
-                            shape = RoundedCornerShape(20.dp),
+                            shape = com.myplayer.app.ui.theme.themeShape(20.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = tealBlock.badgeBg,
                                 contentColor = tealBlock.badgeFg
                             ),
+                            border = BorderStroke(2.dp, com.myplayer.app.ui.theme.CrimsonDayInk),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                            modifier = Modifier.height(36.dp)
+                            modifier = Modifier
+                                .height(36.dp)
+                                .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
                         ) {
                             Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
@@ -1178,13 +1193,10 @@ fun OpenTuneQuickPicksSection(
     }
 
     if (tealBlock != null) {
-        Surface(
-            shape = RoundedCornerShape(26.dp),
-            color = tealBlock.bg,
-            border = BorderStroke(1.5.dp, tealBlock.border),
+        Box(
             modifier = modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .crimsonPosterBand(1, topBorder = true, bottomBorder = true)
         ) {
             innerContent()
         }
@@ -1273,28 +1285,35 @@ fun OpenTuneMadeForYouMixesShelf(
 
     if (mixes.isEmpty()) return
 
-    Column(modifier = modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+    val isCrimson = com.myplayer.app.ui.theme.ThemeState.isCrimsonTheme
+    val mixCardShape = com.myplayer.app.ui.theme.themeShape(24.dp)
+    val mixCoverShape = com.myplayer.app.ui.theme.themeShape(18.dp)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .crimsonPosterBand(2, topBorder = false, bottomBorder = true)
+            .padding(vertical = if (isCrimson) 12.dp else 8.dp)
+    ) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
             Text(
                 text = "FROM YOUR LISTENING & TASTE",
                 style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.Bold,
+                color = if (isCrimson) com.myplayer.app.ui.theme.CrimsonGold else MaterialTheme.colorScheme.onSurfaceVariant,
                 letterSpacing = 0.8.sp
             )
             Text(
                 text = "Made for you today",
                 style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
+                fontWeight = if (isCrimson) FontWeight.ExtraBold else FontWeight.Bold,
+                color = if (isCrimson) Color.White else MaterialTheme.colorScheme.onSurface
             )
         }
 
-        val isCrimson = com.myplayer.app.ui.theme.ThemeState.isCrimsonTheme
-        val mixBlockIndices = remember { listOf(3, 1, 4, 5) } // Magenta, Gold, Emerald, Royal Blue (--s3, --s1, --s5, --s6)
+        val mixBlockIndices = remember { listOf(3, 0, 1, 4) } // Gold, Red, Green, Magenta
 
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             items(mixes.indices.toList(), key = { idx -> mixes[idx].id }) { mixIdx ->
@@ -1309,9 +1328,10 @@ fun OpenTuneMadeForYouMixesShelf(
                         .then(
                             if (mixBlock != null) {
                                 Modifier
-                                    .clip(RoundedCornerShape(24.dp))
+                                    .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp, enabled = true)
+                                    .clip(mixCardShape)
                                     .background(mixBlock.bg)
-                                    .border(BorderStroke(1.5.dp, mixBlock.border), RoundedCornerShape(24.dp))
+                                    .border(BorderStroke(2.dp, mixBlock.border), mixCardShape)
                                     .bouncyPopClick { onPlayMix(mix.songs) }
                                     .padding(8.dp)
                             } else {
@@ -1325,8 +1345,9 @@ fun OpenTuneMadeForYouMixesShelf(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(156.dp)
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(mixCoverShape)
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .then(if (isCrimson) Modifier.border(BorderStroke(1.5.dp, com.myplayer.app.ui.theme.CrimsonDayInk), mixCoverShape) else Modifier)
                     ) {
                         Column(Modifier.fillMaxSize()) {
                             Row(Modifier.weight(1f).fillMaxWidth()) {

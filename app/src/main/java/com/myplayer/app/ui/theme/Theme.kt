@@ -1,18 +1,22 @@
 package com.myplayer.app.ui.theme
 
 import android.app.Activity
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
 /**
- * App-wide MyPlayer theme with Dual UI Theme support (Original UI vs Crimson Poster UI)
- * and full Day/Night adaptation. Hex values are kept local to ui.theme to avoid package cycles.
+ * App-wide MyPlayer theme with Dual UI Theme support:
+ * - Original UI: Smooth rounded Material3 glass (Light & Dark)
+ * - Crimson UI: Light-Mode-ONLY Neo-Brutalist Poster UI (sharp 0.dp square edges, solid black ink borders, multi-color bands)
  */
 private val MyPlayerNightColorScheme = darkColorScheme(
     primary                 = PureWhite,                 // white accent on dark
@@ -74,70 +78,46 @@ private val MyPlayerDayColorScheme = lightColorScheme(
     onErrorContainer        = Color(0xFF93000A)
 )
 
-// ── Crimson Poster Website Theme — Night (Midnight OLED Listening Stage) ──
-private val CrimsonPosterNightColorScheme = darkColorScheme(
-    primary                 = CrimsonBrightRed,          // #E8302A signature crimson
-    onPrimary               = PureWhite,
-    primaryContainer        = Color(0xFF42151C),         // deep crimson pill
-    onPrimaryContainer      = Color(0xFFFFDAD6),
-    secondary               = CrimsonNightGold,          // #F5C518 stage gold
-    onSecondary             = CrimsonNightBg,
-    secondaryContainer      = Color(0xFF2A2412),
-    onSecondaryContainer    = CrimsonNightGold,
-    tertiary                = CrimsonNightCyan,          // #00D2FF telemetry cyan
-    onTertiary              = CrimsonNightBg,
-    tertiaryContainer       = Color(0xFF0D2538),
-    onTertiaryContainer     = CrimsonNightCyan,
-    background              = CrimsonNightBg,            // #090E1C midnight OLED
-    onBackground            = CrimsonNightInk,           // #F8FAFC
-    surface                 = CrimsonNightHero,          // #0E1730
-    onSurface               = CrimsonNightInk,
-    surfaceVariant          = CrimsonNightSurface,       // #121E3D
-    onSurfaceVariant        = CrimsonNightMuted,         // #94A3B8
-    surfaceContainerLowest  = CrimsonNightBg,
-    surfaceContainerLow     = CrimsonNightSurfaceLow,    // #0D152B
-    surfaceContainer        = CrimsonNightHero,          // #0E1730
-    surfaceContainerHigh    = CrimsonNightSurface,       // #121E3D
-    surfaceContainerHighest = CrimsonNightSurfaceHigh,   // #1B2B52
-    outline                 = Color(0xFF283A63),
-    outlineVariant          = Color(0xFF1D2C4F),
-    error                   = Color(0xFFFF5A5F),
-    onError                 = PureWhite,
-    errorContainer          = Color(0xFF44161A),
-    onErrorContainer        = Color(0xFFFFB4AB)
-)
-
-// ── Crimson Poster Website Theme — Day (Warm Paper + High-Contrast Crimson/Gold) ──
+// ── Crimson Neo-Brutalist UI — Strictly Light Mode Only ──
 private val CrimsonPosterDayColorScheme = lightColorScheme(
-    primary                 = CrimsonHeroRed,            // #C81D18 poster crimson
+    primary                 = CrimsonHeroRed,            // #C81912 bold poster crimson
     onPrimary               = PureWhite,
-    primaryContainer        = Color(0xFFFCE3E0),         // soft crimson tint pill
-    onPrimaryContainer      = CrimsonHeroRed,
-    secondary               = CrimsonDayInk,             // #111111 crisp ink
+    primaryContainer        = Color(0xFFFCE3E0),
+    onPrimaryContainer      = CrimsonDayInk,
+    secondary               = CrimsonDayInk,             // #111111 crisp black ink
     onSecondary             = PureWhite,
-    secondaryContainer      = Color(0xFFFFF1B8),         // warm gold tint pill
+    secondaryContainer      = CrimsonGold,               // #F7C61D sunburst yellow
     onSecondaryContainer    = CrimsonDayInk,
-    tertiary                = CrimsonTeal,               // #0D736B poster teal
+    tertiary                = CrimsonRoyalBlue,          // #144BC6 bold cobalt blue
     onTertiary              = PureWhite,
     tertiaryContainer       = Color(0xFFD6F0ED),
-    onTertiaryContainer     = CrimsonTeal,
+    onTertiaryContainer     = CrimsonDayInk,
     background              = CrimsonDayBg,              // #FBF7EE warm paper
     onBackground            = CrimsonDayInk,             // #111111
     surface                 = CrimsonDaySurface,         // #FFFFFF crisp card
     onSurface               = CrimsonDayInk,
-    surfaceVariant          = CrimsonDaySurfaceHigh,     // #EEE5D3
-    onSurfaceVariant        = CrimsonDayMuted,           // #5A564D
+    surfaceVariant          = CrimsonDaySurfaceLow,      // #F6EFE1 warm cream
+    onSurfaceVariant        = CrimsonDayMuted,           // #3E3B34
     surfaceContainerLowest  = CrimsonDaySurface,
-    surfaceContainerLow     = CrimsonDaySurfaceLow,      // #F6EFE1
-    surfaceContainer        = CrimsonDaySurface,         // #FFFFFF
-    surfaceContainerHigh    = CrimsonDaySurfaceHigh,     // #EEE5D3
-    surfaceContainerHighest = Color(0xFFE3D8C3),
-    outline                 = Color(0xFF2B2823),         // crisp editorial border
-    outlineVariant          = Color(0xFFD8CEBC),
+    surfaceContainerLow     = CrimsonDaySurfaceLow,
+    surfaceContainer        = CrimsonDaySurface,
+    surfaceContainerHigh    = CrimsonDaySurfaceHigh,
+    surfaceContainerHighest = Color(0xFFFFE58F),
+    outline                 = CrimsonDayInk,             // #111111 solid Neo-Brutalist border
+    outlineVariant          = CrimsonDayInk,
     error                   = Color(0xFFB3261E),
     onError                 = PureWhite,
     errorContainer          = Color(0xFFFFDAD6),
     onErrorContainer        = Color(0xFF93000A)
+)
+
+/** Sharp 0.dp Neo-Brutalist shapes applied globally to Material3 components in Crimson UI. */
+val CrimsonBrutalistShapes = Shapes(
+    extraSmall = RoundedCornerShape(0.dp),
+    small = RoundedCornerShape(0.dp),
+    medium = RoundedCornerShape(0.dp),
+    large = RoundedCornerShape(0.dp),
+    extraLarge = RoundedCornerShape(0.dp)
 )
 
 @Composable
@@ -146,24 +126,33 @@ fun MyPlayerTheme(
     uiTheme: AppUiTheme = ThemeState.uiTheme,
     content: @Composable () -> Unit
 ) {
+    // Crimson UI is strictly Light Mode only (Dark Mode removed from Crimson UI)
+    val effectiveDarkTheme = if (uiTheme == AppUiTheme.CRIMSON_POSTER) false else darkTheme
+
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as? Activity)?.window ?: return@SideEffect
             val controller = WindowCompat.getInsetsController(window, view)
             // Night = light icons, day = dark icons.
-            controller.isAppearanceLightStatusBars = !darkTheme
-            controller.isAppearanceLightNavigationBars = !darkTheme
+            controller.isAppearanceLightStatusBars = !effectiveDarkTheme
+            controller.isAppearanceLightNavigationBars = !effectiveDarkTheme
         }
     }
 
     val colorScheme = when (uiTheme) {
-        AppUiTheme.ORIGINAL -> if (darkTheme) MyPlayerNightColorScheme else MyPlayerDayColorScheme
-        AppUiTheme.CRIMSON_POSTER -> if (darkTheme) CrimsonPosterNightColorScheme else CrimsonPosterDayColorScheme
+        AppUiTheme.ORIGINAL -> if (effectiveDarkTheme) MyPlayerNightColorScheme else MyPlayerDayColorScheme
+        AppUiTheme.CRIMSON_POSTER -> CrimsonPosterDayColorScheme
+    }
+
+    val shapes = when (uiTheme) {
+        AppUiTheme.ORIGINAL -> MaterialTheme.shapes
+        AppUiTheme.CRIMSON_POSTER -> CrimsonBrutalistShapes
     }
 
     MaterialTheme(
         colorScheme = colorScheme,
+        shapes      = shapes,
         typography  = Typography,
         content     = content
     )

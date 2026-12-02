@@ -1225,15 +1225,16 @@ private fun OpenTuneLibraryExperienceCards(
                 } else {
                     Brush.linearGradient(listOf(face.top, face.bottom))
                 }
-                val cardShape = RoundedCornerShape(28.dp)
+                val cardShape = com.myplayer.app.ui.theme.themeShape(28.dp)
                 Column(
                     modifier = Modifier
                         .width(cardWidth)
                         .height(198.dp)
+                        .brutalistShadow(offsetX = 5.dp, offsetY = 5.dp)
                         .clip(cardShape)
                         .background(bgBrush)
                         .then(
-                            if (block != null) Modifier.border(BorderStroke(1.5.dp, block.border), cardShape)
+                            if (block != null) Modifier.border(BorderStroke(2.5.dp, block.border), cardShape)
                             else Modifier
                         )
                         .bouncyPopClick(onClick = onClick)
@@ -1333,13 +1334,17 @@ private fun OpenTuneLibraryShortcut(
     subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     borderColor: Color? = null
 ) {
+    val isCrimsonTile = ThemeState.isCrimsonTheme
+    val tileShape = com.myplayer.app.ui.theme.themeShape(20.dp)
+    val badgeShape = com.myplayer.app.ui.theme.themeShape(13.dp)
     Row(
         modifier = modifier
             .height(72.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
+            .clip(tileShape)
             .background(cardColor)
             .then(
-                if (borderColor != null) Modifier.border(BorderStroke(1.5.dp, borderColor), RoundedCornerShape(20.dp))
+                if (borderColor != null) Modifier.border(BorderStroke(if (isCrimsonTile) 2.dp else 1.5.dp, borderColor), tileShape)
                 else Modifier
             )
             .bouncyPopClick(onClick = onClick)
@@ -1349,8 +1354,9 @@ private fun OpenTuneLibraryShortcut(
         Box(
             modifier = Modifier
                 .size(40.dp)
-                .clip(RoundedCornerShape(13.dp))
-                .background(badgeColor),
+                .clip(badgeShape)
+                .background(badgeColor)
+                .then(if (isCrimsonTile) Modifier.border(BorderStroke(1.5.dp, com.myplayer.app.ui.theme.CrimsonDayInk), badgeShape) else Modifier),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -1505,19 +1511,25 @@ fun HybridSongsTab(
                     .padding(vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val isCrimsonLib = ThemeState.isCrimsonTheme
+                val libHeroShape = com.myplayer.app.ui.theme.themeShape(22.dp)
                 Box(
                     modifier = Modifier
                         .size(112.dp)
-                        .shadow(12.dp, RoundedCornerShape(22.dp), spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
-                        .clip(RoundedCornerShape(22.dp))
+                        .then(
+                            if (isCrimsonLib) Modifier.brutalistShadow(offsetX = 4.dp, offsetY = 4.dp, enabled = true)
+                            else Modifier.shadow(12.dp, libHeroShape, spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
+                        )
+                        .clip(libHeroShape)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .then(if (isCrimsonLib) Modifier.border(BorderStroke(2.5.dp, com.myplayer.app.ui.theme.CrimsonDayInk), libHeroShape) else Modifier)
                 ) {
                     AlbumArtImage(
                         uri = heroSong.thumbnailUrl,
                         title = heroSong.title,
                         artist = heroSong.artist,
                         size = 112.dp,
-                        shape = RoundedCornerShape(22.dp),
+                        shape = libHeroShape,
                         iconSize = 40.dp
                     )
                 }
@@ -1554,7 +1566,9 @@ fun HybridSongsTab(
 
             Spacer(Modifier.height(14.dp))
 
-            // ── Dual [Play] & [Shuffle] Action Buttons (Exact Match to Image 2) ──
+            // ── Dual [Play] & [Shuffle] Action Buttons ──
+            val isCrimsonBtn = ThemeState.isCrimsonTheme
+            val libBtnShape = com.myplayer.app.ui.theme.themeShape(14.dp)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -1563,8 +1577,10 @@ fun HybridSongsTab(
                     onClick = { onPlaySong(songs, 0) },
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp),
-                    shape = RoundedCornerShape(14.dp),
+                        .height(48.dp)
+                        .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp),
+                    shape = libBtnShape,
+                    border = if (isCrimsonBtn) BorderStroke(2.dp, com.myplayer.app.ui.theme.CrimsonDayInk) else null,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
@@ -1583,10 +1599,12 @@ fun HybridSongsTab(
                     },
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp),
-                    shape = RoundedCornerShape(14.dp),
+                        .height(48.dp)
+                        .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp),
+                    shape = libBtnShape,
+                    border = if (isCrimsonBtn) BorderStroke(2.dp, com.myplayer.app.ui.theme.CrimsonDayInk) else null,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        containerColor = if (isCrimsonBtn) Color.White else MaterialTheme.colorScheme.surfaceVariant,
                         contentColor = MaterialTheme.colorScheme.onSurface
                     ),
                     elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
@@ -1628,13 +1646,24 @@ fun HybridSongItem(
     val durationSec = (song.durationMs / 1000).coerceAtLeast(0L)
     val durationFormatted = if (durationSec > 0) " • %d:%02d".format(durationSec / 60, durationSec % 60) else ""
 
+    val isCrimsonSong = ThemeState.isCrimsonTheme
+    val songRowShape = com.myplayer.app.ui.theme.themeShape(16.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(vertical = if (isCrimsonSong) 4.dp else 0.dp)
             .slidePopIn(index)
-            .clip(RoundedCornerShape(16.dp))
+            .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+            .clip(songRowShape)
+            .then(
+                if (isCrimsonSong) {
+                    Modifier
+                        .background(Color.White)
+                        .border(BorderStroke(2.dp, com.myplayer.app.ui.theme.CrimsonDayInk), songRowShape)
+                } else Modifier
+            )
             .bouncyPopClick(onClick = onPlaySong)
-            .padding(vertical = 12.dp, horizontal = 8.dp),
+            .padding(vertical = 12.dp, horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // 2-Digit Track Number ("01", "02", "03"...)
@@ -1810,13 +1839,19 @@ fun PlaylistsTab(
         // ── Pinned Feature: Liked Songs Hero Card ────────────────────────────
         if (favoriteSongs.isNotEmpty() && (selectedSourceFilter == "ALL" || selectedSourceFilter == PlaylistEntity.SOURCE_MANUAL)) {
             item(key = "liked_songs_hero_card") {
+                val isCrimsonLiked = ThemeState.isCrimsonTheme
+                val likedShape = com.myplayer.app.ui.theme.themeShape(16.dp)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .slidePopIn(0)
-                        .shadow(4.dp, RoundedCornerShape(16.dp), spotColor = Color(0x10171C26))
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .then(
+                            if (isCrimsonLiked) Modifier.brutalistShadow(offsetX = 4.dp, offsetY = 4.dp, enabled = true)
+                            else Modifier.shadow(4.dp, likedShape, spotColor = Color(0x10171C26))
+                        )
+                        .clip(likedShape)
+                        .background(if (isCrimsonLiked) Color.White else MaterialTheme.colorScheme.surfaceContainerLow)
+                        .then(if (isCrimsonLiked) Modifier.border(BorderStroke(2.dp, com.myplayer.app.ui.theme.CrimsonDayInk), likedShape) else Modifier)
                         .bouncyPopClick(onClick = onPlayFavoriteSongs)
                         .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -2008,13 +2043,19 @@ fun PlaylistsTab(
                         )
                     }
 
+                    val isCrimsonPl = ThemeState.isCrimsonTheme
+                    val plShape = com.myplayer.app.ui.theme.themeShape(16.dp)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .slidePopIn(index + 1)
-                            .shadow(2.dp, RoundedCornerShape(16.dp), spotColor = Color(0x0A000000))
-                            .clip(RoundedCornerShape(16.dp))
+                            .then(
+                                if (isCrimsonPl) Modifier.brutalistShadow(offsetX = 4.dp, offsetY = 4.dp, enabled = true)
+                                else Modifier.shadow(2.dp, plShape, spotColor = Color(0x0A000000))
+                            )
+                            .clip(plShape)
                             .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                            .then(if (isCrimsonPl) Modifier.border(BorderStroke(2.dp, com.myplayer.app.ui.theme.CrimsonDayInk), plShape) else Modifier)
                             .bouncyPopClick { onPlaylistClick(playlist.id) }
                             .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically

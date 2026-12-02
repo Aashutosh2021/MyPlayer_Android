@@ -53,10 +53,11 @@ import com.myplayer.app.ui.components.WhatsNewDialog
 import com.myplayer.app.ui.components.WhatsNewRepository
 import com.myplayer.app.ui.screens.main.MainScreen
 import com.myplayer.app.ui.theme.AppUiTheme
+import com.myplayer.app.ui.theme.CrimsonDayInk
 import com.myplayer.app.ui.theme.CrimsonGold
 import com.myplayer.app.ui.theme.CrimsonHeroRed
-import com.myplayer.app.ui.theme.CrimsonNightBg
-import com.myplayer.app.ui.theme.CrimsonNightGold
+import com.myplayer.app.ui.theme.brutalistShadow
+import com.myplayer.app.ui.theme.themeCircleOrSquare
 import com.myplayer.app.ui.theme.MyPlayerTheme
 import com.myplayer.app.ui.theme.ThemeState
 import dagger.hilt.android.AndroidEntryPoint
@@ -88,11 +89,16 @@ class MainActivity : ComponentActivity() {
 
         // 1. Read saved theme & UI style synchronously before 1st frame (prevents flash on startup)
         val prefs = getSharedPreferences("theme_sync_prefs", MODE_PRIVATE)
-        val initialDark = prefs.getBoolean("dark_mode_enabled", true)
         val initialUiThemeKey = prefs.getString("app_ui_theme", AppUiTheme.ORIGINAL.key)
             ?: AppUiTheme.ORIGINAL.key
+        val initialUiTheme = AppUiTheme.fromKey(initialUiThemeKey)
+        val initialDark = if (initialUiTheme == AppUiTheme.CRIMSON_POSTER) {
+            false
+        } else {
+            prefs.getBoolean("dark_mode_enabled", true)
+        }
+        ThemeState.uiTheme = initialUiTheme
         ThemeState.isDarkMode = initialDark
-        ThemeState.uiTheme = AppUiTheme.fromKey(initialUiThemeKey)
 
         enableEdgeToEdge()
 
@@ -123,14 +129,15 @@ class MainActivity : ComponentActivity() {
             )
 
             // 2. When DataStore emits values, keep ThemeState & SharedPreferences synced
-            LaunchedEffect(dataStoreDark) {
-                ThemeState.isDarkMode = dataStoreDark
-                prefs.edit().putBoolean("dark_mode_enabled", dataStoreDark).apply()
-            }
-            LaunchedEffect(dataStoreUiThemeKey) {
-                val resolved = AppUiTheme.fromKey(dataStoreUiThemeKey)
-                ThemeState.uiTheme = resolved
-                prefs.edit().putString("app_ui_theme", resolved.key).apply()
+            LaunchedEffect(dataStoreDark, dataStoreUiThemeKey) {
+                val resolvedTheme = AppUiTheme.fromKey(dataStoreUiThemeKey)
+                val effectiveDark = if (resolvedTheme == AppUiTheme.CRIMSON_POSTER) false else dataStoreDark
+                ThemeState.uiTheme = resolvedTheme
+                ThemeState.isDarkMode = effectiveDark
+                prefs.edit()
+                    .putString("app_ui_theme", resolvedTheme.key)
+                    .putBoolean("dark_mode_enabled", effectiveDark)
+                    .apply()
             }
 
             // 3. When HomeScreen or SettingsScreen changes Dark Mode or UI Theme,
@@ -205,16 +212,8 @@ class MainActivity : ComponentActivity() {
         val ringAlpha = remember { Animatable(0f) }
         val overlayAlpha = remember { Animatable(1f) }
 
-        val splashBg = if (ThemeState.isCrimsonTheme) {
-            if (ThemeState.isDarkMode) CrimsonNightBg else CrimsonHeroRed
-        } else {
-            Color.Black
-        }
-        val splashRingColor = if (ThemeState.isCrimsonTheme) {
-            if (ThemeState.isDarkMode) CrimsonNightGold else CrimsonGold
-        } else {
-            Color.White
-        }
+        val splashBg = if (ThemeState.isCrimsonTheme) CrimsonHeroRed else Color.Black
+        val splashRingColor = if (ThemeState.isCrimsonTheme) CrimsonGold else Color.White
 
         LaunchedEffect(Unit) {
             launch {
@@ -241,20 +240,31 @@ class MainActivity : ComponentActivity() {
                 .background(splashBg),
             contentAlignment = Alignment.Center
         ) {
+            val splashShape = themeCircleOrSquare()
             Box(
                 modifier = Modifier
                     .size(88.dp)
                     .scale(ringScale.value)
                     .alpha(ringAlpha.value)
-                    .border(width = 1.5.dp, color = splashRingColor, shape = CircleShape)
+                    .border(
+                        width = if (ThemeState.isCrimsonTheme) 3.dp else 1.5.dp,
+                        color = splashRingColor,
+                        shape = splashShape
+                    )
             )
             Box(
                 modifier = Modifier
                     .size(88.dp)
                     .scale(badgeScale.value)
                     .alpha(badgeAlpha.value)
-                    .clip(CircleShape)
-                    .background(Color.White),
+                    .brutalistShadow(offsetX = 5.dp, offsetY = 5.dp, shadowColor = CrimsonDayInk)
+                    .clip(splashShape)
+                    .background(Color.White)
+                    .then(
+                        if (ThemeState.isCrimsonTheme) {
+                            Modifier.border(width = 2.5.dp, color = CrimsonDayInk, shape = splashShape)
+                        } else Modifier
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Image(

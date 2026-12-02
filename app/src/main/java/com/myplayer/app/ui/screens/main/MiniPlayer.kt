@@ -57,15 +57,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import com.myplayer.app.data.local.entity.SongEntity
 import com.myplayer.app.ui.common.AlbumArtImage
-import com.myplayer.app.ui.theme.CrimsonBrightRed
+import androidx.compose.ui.graphics.RectangleShape
 import com.myplayer.app.ui.theme.CrimsonDayInk
-import com.myplayer.app.ui.theme.CrimsonDeepRed
 import com.myplayer.app.ui.theme.CrimsonGold
 import com.myplayer.app.ui.theme.CrimsonHeroRed
-import com.myplayer.app.ui.theme.CrimsonNightBg
-import com.myplayer.app.ui.theme.CrimsonNightGold
-import com.myplayer.app.ui.theme.CrimsonNightHero
-import com.myplayer.app.ui.theme.CrimsonNightSurface
+import com.myplayer.app.ui.theme.brutalistShadow
 import com.myplayer.app.ui.theme.ThemeState
 import kotlin.math.roundToLong
 
@@ -166,43 +162,38 @@ fun MiniPlayer(
                 )
             }
     ) {
-        val cardShape = RoundedCornerShape(cornerRadius)
         val isCrimson = ThemeState.isCrimsonTheme
-        val isDark = ThemeState.isDarkMode
-        val cardGradient = when {
-            isCrimson && isDark -> listOf(CrimsonNightSurface, CrimsonNightHero, Color(0xFF3A1219))
-            isCrimson -> listOf(CrimsonHeroRed, CrimsonBrightRed, CrimsonDeepRed)
-            else -> listOf(MiniPurpleStart, MiniPurpleMid, MiniMagentaEnd)
+        val cardShape = if (isCrimson) RectangleShape else RoundedCornerShape(cornerRadius)
+        val playBtnShape = if (isCrimson) RectangleShape else CircleShape
+        val artShape = if (isCrimson) RectangleShape else RoundedCornerShape(artCorner)
+        val cardGradient = if (isCrimson) {
+            listOf(CrimsonHeroRed, CrimsonHeroRed)
+        } else {
+            listOf(MiniPurpleStart, MiniPurpleMid, MiniMagentaEnd)
         }
-        val cardBorderWidth = if (isCrimson) 1.5.dp else 1.dp
-        val cardBorderColor = when {
-            isCrimson && isDark -> CrimsonNightGold.copy(alpha = lerpFloat(0.45f, 0.65f, t))
-            isCrimson -> CrimsonDayInk
-            else -> Color.White.copy(alpha = lerpFloat(0.12f, 0.22f, t))
+        val cardBorderWidth = if (isCrimson) 2.5.dp else 1.dp
+        val cardBorderColor = if (isCrimson) {
+            CrimsonDayInk
+        } else {
+            Color.White.copy(alpha = lerpFloat(0.12f, 0.22f, t))
         }
-        val playBtnBg = if (isCrimson && isDark) CrimsonNightGold else Color.White
-        val playBtnTint = when {
-            isCrimson && isDark -> CrimsonNightBg
-            isCrimson -> CrimsonHeroRed
-            else -> MiniPurpleMid
-        }
-        val seekActiveColor = when {
-            isCrimson && isDark -> CrimsonNightGold
-            isCrimson -> CrimsonGold
-            else -> Color.White
-        }
-        val thumbCoreColor = when {
-            isCrimson && isDark -> CrimsonNightBg
-            isCrimson -> CrimsonHeroRed
-            else -> MiniThumbCore
-        }
+        val playBtnBg = Color.White
+        val playBtnTint = if (isCrimson) CrimsonDayInk else MiniPurpleMid
+        val seekActiveColor = if (isCrimson) CrimsonGold else Color.White
+        val thumbCoreColor = if (isCrimson) CrimsonDayInk else MiniThumbCore
 
-        // 1. Main Signature MiniPlayer Gradient Card (Original Purple-Magenta OR Crimson Poster)
+        // 1. Main Signature MiniPlayer Card (Original Purple-Magenta OR Neo-Brutalist Crimson Square)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = topOverhangPadding)
-                .shadow(elevation = 14.dp, shape = cardShape, spotColor = Color.Black)
+                .then(
+                    if (isCrimson) {
+                        Modifier.brutalistShadow(offsetX = 4.dp, offsetY = 4.dp, shadowColor = CrimsonDayInk, enabled = true)
+                    } else {
+                        Modifier.shadow(elevation = 14.dp, shape = cardShape, spotColor = Color.Black)
+                    }
+                )
                 .clip(cardShape)
                 .background(Brush.horizontalGradient(colors = cardGradient))
                 .border(
@@ -316,9 +307,16 @@ fun MiniPlayer(
                             Box(
                                 modifier = Modifier
                                     .size(34.dp)
-                                    .shadow(4.dp, CircleShape)
-                                    .clip(CircleShape)
+                                    .then(
+                                        if (isCrimson) {
+                                            Modifier.brutalistShadow(2.5.dp, 2.5.dp, CrimsonDayInk, enabled = true)
+                                        } else {
+                                            Modifier.shadow(4.dp, playBtnShape)
+                                        }
+                                    )
+                                    .clip(playBtnShape)
                                     .background(playBtnBg)
+                                    .then(if (isCrimson) Modifier.border(2.dp, CrimsonDayInk, playBtnShape) else Modifier)
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
@@ -461,9 +459,16 @@ fun MiniPlayer(
                             Box(
                                 modifier = Modifier
                                     .size(38.dp)
-                                    .shadow(4.dp, CircleShape)
-                                    .clip(CircleShape)
+                                    .then(
+                                        if (isCrimson) {
+                                            Modifier.brutalistShadow(3.dp, 3.dp, CrimsonDayInk, enabled = true)
+                                        } else {
+                                            Modifier.shadow(4.dp, playBtnShape)
+                                        }
+                                    )
+                                    .clip(playBtnShape)
                                     .background(playBtnBg)
+                                    .then(if (isCrimson) Modifier.border(2.dp, CrimsonDayInk, playBtnShape) else Modifier)
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
@@ -519,10 +524,20 @@ fun MiniPlayer(
                 .align(Alignment.TopStart)
                 .padding(start = artStartPad, top = artTopPad)
                 .size(width = artWidth, height = artHeight)
-                .shadow(elevation = lerpDp(10.dp, 4.dp, t), shape = RoundedCornerShape(artCorner))
-                .clip(RoundedCornerShape(artCorner))
-                .background(Color(0xFF28123D))
-                .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(artCorner))
+                .then(
+                    if (isCrimson) {
+                        Modifier.brutalistShadow(3.dp, 3.dp, CrimsonDayInk, enabled = true)
+                    } else {
+                        Modifier.shadow(elevation = lerpDp(10.dp, 4.dp, t), shape = artShape)
+                    }
+                )
+                .clip(artShape)
+                .background(if (isCrimson) CrimsonGold else Color(0xFF28123D))
+                .border(
+                    if (isCrimson) 2.dp else 1.dp,
+                    if (isCrimson) CrimsonDayInk else Color.White.copy(alpha = 0.22f),
+                    artShape
+                )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,

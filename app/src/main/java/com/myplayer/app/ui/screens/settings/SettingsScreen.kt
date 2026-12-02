@@ -54,6 +54,7 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Equalizer
@@ -216,7 +217,7 @@ private val SETTINGS_CATEGORY_LIST = listOf(
     SettingsCategoryMeta(
         key = "look",
         title = "Appearance",
-        summary = "UI Style (Original / Crimson Poster), Light & Dark mode, OLED and colors",
+        summary = "UI Style (Original / Crimson Light-Only), Light & Dark mode, OLED and colors",
         icon = Icons.Filled.Palette
     ),
     SettingsCategoryMeta(
@@ -1311,17 +1312,17 @@ fun SettingsScreen(
             categoryKey = "look",
             categoryTitle = "Appearance",
             groupTitle = "UI Theme Style",
-            title = "App UI Theme (Original vs Crimson Poster)",
-            summary = "Active: ${ThemeState.uiTheme.displayName} • Switch between Original UI and Crimson Poster UI",
+            title = "App UI Theme (Original vs Crimson UI)",
+            summary = "Active: ${ThemeState.uiTheme.displayName} • Switch between Original UI and Light-only Neo-Brutalist Crimson UI",
             render = {
                 OpenTuneSettingRow(
                     title = "UI Theme Style",
-                    summary = "Active: ${ThemeState.uiTheme.displayName} — switch freely anytime",
+                    summary = "Active: ${ThemeState.uiTheme.displayName} — Crimson UI runs exclusively in Light Mode",
                     icon = Icons.Filled.Palette,
                     below = {
                         UiThemePickerSection(
                             selectedTheme = ThemeState.uiTheme,
-                            isDarkMode = ThemeState.isDarkMode,
+                            isDarkMode = ThemeState.effectiveDarkMode,
                             onSelectTheme = { ThemeState.setUiTheme(it) },
                             modifier = Modifier.padding(top = 6.dp)
                         )
@@ -1334,21 +1335,33 @@ fun SettingsScreen(
             categoryTitle = "Appearance",
             groupTitle = "Theme",
             title = "Theme Mode",
-            summary = if (ThemeState.isDarkMode) "Dark theme active" else "Light theme active",
+            summary = when {
+                ThemeState.isCrimsonTheme -> "Light Mode locked (Crimson UI is Light Mode only)"
+                ThemeState.isDarkMode -> "Dark theme active"
+                else -> "Light theme active"
+            },
             render = {
-                OpenTuneSettingRow(
-                    title = "Theme",
-                    summary = "Switch between Light and Dark appearance",
-                    icon = Icons.Filled.DarkMode,
-                    below = {
-                        OpenTunePillSegmented(
-                            options = listOf(false, true),
-                            selected = ThemeState.isDarkMode,
-                            label = { isDark -> if (isDark) "Dark" else "Light" },
-                            onSelect = { isDark -> ThemeState.setDark(isDark) }
-                        )
-                    }
-                )
+                if (ThemeState.isCrimsonTheme) {
+                    OpenTuneSettingRow(
+                        title = "Theme",
+                        summary = "Crimson UI is strictly Light Mode only • Switch to Original UI to use Dark Mode",
+                        icon = Icons.Filled.LightMode
+                    )
+                } else {
+                    OpenTuneSettingRow(
+                        title = "Theme",
+                        summary = "Switch between Light and Dark appearance",
+                        icon = Icons.Filled.DarkMode,
+                        below = {
+                            OpenTunePillSegmented(
+                                options = listOf(false, true),
+                                selected = ThemeState.isDarkMode,
+                                label = { isDark -> if (isDark) "Dark" else "Light" },
+                                onSelect = { isDark -> ThemeState.setDark(isDark) }
+                            )
+                        }
+                    )
+                }
             }
         ),
         SearchableSettingEntry(

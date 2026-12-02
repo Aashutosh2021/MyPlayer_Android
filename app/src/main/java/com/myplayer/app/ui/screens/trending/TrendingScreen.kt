@@ -93,6 +93,7 @@ import com.myplayer.app.ui.screens.home.HomeViewModel
 import com.myplayer.app.ui.screens.home.TasteOnboardingDialog
 import com.myplayer.app.ui.theme.NeonLimePrimary
 import com.myplayer.app.ui.theme.ThemeState
+import com.myplayer.app.ui.theme.brutalistShadow
 import com.myplayer.app.ui.theme.bouncyPopClick
 import com.myplayer.app.ui.theme.slidePopIn
 
@@ -858,17 +859,22 @@ private fun ExploreFeatureActionCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val block = if (ThemeState.isCrimsonTheme) {
+    val isCrimsonExp = ThemeState.isCrimsonTheme
+    val block = if (isCrimsonExp) {
         com.myplayer.app.ui.theme.crimsonPosterBlock(posterBlockIndex)
     } else null
+    val cardShape = com.myplayer.app.ui.theme.themeShape(20.dp)
+    val iconShape = com.myplayer.app.ui.theme.themeShape(12.dp)
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = cardShape,
         color = block?.bg ?: MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(
-            if (block != null) 1.5.dp else 1.dp,
+            if (isCrimsonExp) 2.dp else 1.dp,
             block?.border ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
         ),
-        modifier = modifier.bouncyPopClick(onClick = onClick)
+        modifier = modifier
+            .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
+            .bouncyPopClick(onClick = onClick)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
@@ -877,8 +883,9 @@ private fun ExploreFeatureActionCard(
             Box(
                 modifier = Modifier
                     .size(38.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(block?.badgeBg ?: accent.copy(alpha = 0.18f)),
+                    .clip(iconShape)
+                    .background(block?.badgeBg ?: accent.copy(alpha = 0.18f))
+                    .then(if (isCrimsonExp) Modifier.border(BorderStroke(1.5.dp, com.myplayer.app.ui.theme.CrimsonDayInk), iconShape) else Modifier),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -968,14 +975,16 @@ private fun OpenTuneMoodTile(
         }
     }
 
+    val moodShape = com.myplayer.app.ui.theme.themeShape(22.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(height)
-            .clip(RoundedCornerShape(22.dp))
+            .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
+            .clip(moodShape)
             .background(Brush.linearGradient(listOf(moodColor, moodAccent)))
             .then(
-                if (posterBlock != null) Modifier.border(BorderStroke(1.5.dp, posterBlock.border), RoundedCornerShape(22.dp))
+                if (posterBlock != null) Modifier.border(BorderStroke(2.5.dp, posterBlock.border), moodShape)
                 else Modifier
             )
             .bouncyPopClick(onClick = onClick)
