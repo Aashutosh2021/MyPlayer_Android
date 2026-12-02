@@ -249,7 +249,7 @@ fun NowPlayingScreen(
                 onOptionsClick = { showMoreSheet = true },
                 onLyricsClick = { showLyricsDialog = true }
             )
-        } else if (myplayerState.playerStyle == PlayerStyleMode.RADIAL_MYPLAYER) {
+        } else if (ThemeState.isCrimsonTheme || myplayerState.playerStyle == PlayerStyleMode.RADIAL_MYPLAYER) {
             NowPlayingVisual(
                 title = title,
                 artist = artist,
@@ -543,10 +543,15 @@ fun SleepTimerDialog(
                             row.forEach { minutes ->
                                 OutlinedButton(
                                     onClick = { onStart(minutes) },
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
-                                    border = BorderStroke(1.dp, CardBorderOlive)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .brutalistShadow(offsetX = 2.5.dp, offsetY = 2.5.dp),
+                                    shape = themeShape(12.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = if (ThemeState.isCrimsonTheme) Color.White else Color.Transparent,
+                                        contentColor = MaterialTheme.colorScheme.primary
+                                    ),
+                                    border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, CardBorderOlive)
                                 ) {
                                     Text("${minutes}m", fontWeight = FontWeight.SemiBold)
                                 }
@@ -643,7 +648,7 @@ fun CustomLyricsDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(220.dp),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = themeShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = MaterialTheme.colorScheme.primary,
                         unfocusedBorderColor = CardBorderOlive,
@@ -700,7 +705,9 @@ fun CustomLyricsDialog(
                     disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     disabledContentColor = TextMuted
                 ),
-                shape = RoundedCornerShape(10.dp)
+                shape = themeShape(10.dp),
+                border = if (ThemeState.isCrimsonTheme) BorderStroke(2.dp, CrimsonDayInk) else null,
+                modifier = Modifier.brutalistShadow(offsetX = 2.5.dp, offsetY = 2.5.dp)
             ) {
                 Text("Save Lyrics", fontWeight = FontWeight.Bold)
             }

@@ -11,7 +11,9 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -64,13 +66,40 @@ fun LyricsTab(
     onRetryLyrics: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val isDark = ThemeState.isDarkMode
-    val textColor = if (isDark) Color.White else CharcoalPrimary
-    val textMuted = if (isDark) Color.White.copy(alpha = 0.7f) else SlateSecondary
-    val iconBg = if (isDark) Color.White.copy(alpha = 0.08f) else CharcoalPrimary.copy(alpha = 0.06f)
-    val iconTint = if (isDark) Color.White.copy(alpha = 0.6f) else CharcoalPrimary.copy(alpha = 0.6f)
-    val btnBg = if (isDark) Color.White.copy(alpha = 0.15f) else CharcoalPrimary
-    val btnText = if (isDark) Color.White else PureWhite
+    val isCrimson = ThemeState.isCrimsonTheme
+    val isDark = ThemeState.effectiveDarkMode
+    val textColor = when {
+        isCrimson -> PureWhite
+        isDark -> Color.White
+        else -> CharcoalPrimary
+    }
+    val textMuted = when {
+        isCrimson -> PureWhite.copy(alpha = 0.85f)
+        isDark -> Color.White.copy(alpha = 0.7f)
+        else -> SlateSecondary
+    }
+    val iconBg = when {
+        isCrimson -> CrimsonGold
+        isDark -> Color.White.copy(alpha = 0.08f)
+        else -> CharcoalPrimary.copy(alpha = 0.06f)
+    }
+    val iconTint = when {
+        isCrimson -> CrimsonDayInk
+        isDark -> Color.White.copy(alpha = 0.6f)
+        else -> CharcoalPrimary.copy(alpha = 0.6f)
+    }
+    val btnBg = when {
+        isCrimson -> CrimsonGold
+        isDark -> Color.White.copy(alpha = 0.15f)
+        else -> CharcoalPrimary
+    }
+    val btnText = when {
+        isCrimson -> CrimsonDayInk
+        isDark -> Color.White
+        else -> PureWhite
+    }
+    val iconCircleShape = themeCircleOrSquare()
+    val btnShape = themeShape(14.dp)
 
     Box(
         modifier = modifier
@@ -94,8 +123,10 @@ fun LyricsTab(
                         Box(
                             modifier = Modifier
                                 .size(64.dp)
-                                .clip(CircleShape)
-                                .background(iconBg),
+                                .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                                .clip(iconCircleShape)
+                                .background(iconBg)
+                                .then(if (isCrimson) Modifier.border(BorderStroke(2.dp, CrimsonDayInk), iconCircleShape) else Modifier),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(Icons.Filled.MusicNote, null, tint = iconTint, modifier = Modifier.size(32.dp))
@@ -117,8 +148,10 @@ fun LyricsTab(
                     Box(
                         modifier = Modifier
                             .size(64.dp)
-                            .clip(CircleShape)
-                            .background(iconBg),
+                            .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                            .clip(iconCircleShape)
+                            .background(iconBg)
+                            .then(if (isCrimson) Modifier.border(BorderStroke(2.dp, CrimsonDayInk), iconCircleShape) else Modifier),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(Icons.Filled.MusicNote, null, tint = iconTint, modifier = Modifier.size(32.dp))
@@ -142,8 +175,10 @@ fun LyricsTab(
                                 containerColor = btnBg,
                                 contentColor = btnText
                             ),
-                            shape = RoundedCornerShape(14.dp),
-                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
+                            border = if (isCrimson) BorderStroke(2.dp, CrimsonDayInk) else null,
+                            shape = btnShape,
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                            modifier = Modifier.brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Refresh,
@@ -162,11 +197,16 @@ fun LyricsTab(
                         OutlinedButton(
                             onClick = onAddCustomLyrics,
                             colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = textColor
+                                containerColor = if (isCrimson) PureWhite else Color.Transparent,
+                                contentColor = if (isCrimson) CrimsonDayInk else textColor
                             ),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, textColor.copy(alpha = 0.3f)),
-                            shape = RoundedCornerShape(14.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                            border = BorderStroke(
+                                if (isCrimson) 2.dp else 1.dp,
+                                if (isCrimson) CrimsonDayInk else textColor.copy(alpha = 0.3f)
+                            ),
+                            shape = btnShape,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            modifier = Modifier.brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
                         ) {
                             Icon(
                                 Icons.Filled.EditNote,
@@ -178,7 +218,7 @@ fun LyricsTab(
                                 "Add Custom",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
-                                color = textColor
+                                color = if (isCrimson) CrimsonDayInk else textColor
                             )
                         }
                     }
@@ -255,8 +295,9 @@ private fun SyncedLyricsView(
     positionMs: State<Long>,
     onSeek: (Long) -> Unit
 ) {
-    val isDark = ThemeState.isDarkMode
-    val baseColor = if (isDark) Color.White else CharcoalPrimary
+    val isCrimson = ThemeState.isCrimsonTheme
+    val isDark = ThemeState.effectiveDarkMode
+    val baseColor = if (isCrimson || isDark) Color.White else CharcoalPrimary
     val myplayerState = rememberMyPlayerUiStateHolder()
 
     val infinite = rememberInfiniteTransition(label = "lyricsShaderAnim")
@@ -329,29 +370,40 @@ private fun SyncedLyricsView(
                 label = "lyricColor"
             )
 
+            val lyricBoxShape = themeShape(14.dp)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
                     .then(
-                        if (isActive && myplayerState.highQualityBloom) {
-                            Modifier.background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        MyPlayerAccentGreen.copy(alpha = 0.18f),
-                                        MyPlayerAccentPurple.copy(alpha = 0.16f),
-                                        Color.Transparent
-                                    )
+                        if (isCrimson && isActive) {
+                            Modifier
+                                .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp, shadowColor = CrimsonDayInk, enabled = true)
+                                .background(CrimsonGold, lyricBoxShape)
+                                .border(BorderStroke(2.dp, CrimsonDayInk), lyricBoxShape)
+                        } else {
+                            Modifier
+                                .clip(lyricBoxShape)
+                                .then(
+                                    if (!isCrimson && isActive && myplayerState.highQualityBloom) {
+                                        Modifier.background(
+                                            Brush.horizontalGradient(
+                                                colors = listOf(
+                                                    Color.Transparent,
+                                                    MyPlayerAccentGreen.copy(alpha = 0.18f),
+                                                    MyPlayerAccentPurple.copy(alpha = 0.16f),
+                                                    Color.Transparent
+                                                )
+                                            )
+                                        )
+                                    } else Modifier
                                 )
-                            )
-                        } else Modifier
+                        }
                     )
                     .clickable { onSeek(timestampMs) }
-                    .padding(vertical = 6.dp, horizontal = 10.dp),
+                    .padding(vertical = if (isCrimson && isActive) 10.dp else 6.dp, horizontal = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
-                val activeShadow = if (isActive && myplayerState.highQualityBloom) {
+                val activeShadow = if (!isCrimson && isActive && myplayerState.highQualityBloom) {
                     Shadow(
                         color = MyPlayerAccentGreen.copy(alpha = 0.72f),
                         offset = Offset.Zero,
@@ -359,8 +411,14 @@ private fun SyncedLyricsView(
                     )
                 } else null
 
-                val textStyle = if (isActive && myplayerState.lyricsShader) {
-                    MaterialTheme.typography.bodyLarge.copy(
+                val textStyle = when {
+                    isCrimson && isActive -> MaterialTheme.typography.bodyLarge.copy(
+                        color = CrimsonDayInk,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 17.sp,
+                        lineHeight = 26.sp
+                    )
+                    !isCrimson && isActive && myplayerState.lyricsShader -> MaterialTheme.typography.bodyLarge.copy(
                         brush = Brush.linearGradient(
                             colors = listOf(
                                 baseColor,
@@ -376,10 +434,9 @@ private fun SyncedLyricsView(
                         lineHeight = 26.sp,
                         shadow = activeShadow
                     )
-                } else {
-                    MaterialTheme.typography.bodyLarge.copy(
+                    else -> MaterialTheme.typography.bodyLarge.copy(
                         color = color,
-                        fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Normal,
+                        fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,
                         fontSize = 16.sp,
                         lineHeight = 26.sp,
                         shadow = activeShadow
@@ -402,8 +459,9 @@ private fun SyncedLyricsView(
 
 @Composable
 private fun PlainLyricsView(text: String) {
-    val isDark = ThemeState.isDarkMode
-    val textColor = if (isDark) Color.White else CharcoalPrimary
+    val isCrimson = ThemeState.isCrimsonTheme
+    val isDark = ThemeState.effectiveDarkMode
+    val textColor = if (isCrimson || isDark) Color.White else CharcoalPrimary
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -430,12 +488,14 @@ private fun LyricsScriptPicker(modifier: Modifier = Modifier, viewModel: LyricsV
     if (!detected.convertible) return
     val mode by viewModel.scriptMode.collectAsStateWithLifecycle()
     val converting by viewModel.converting.collectAsStateWithLifecycle()
-    val isDark = ThemeState.isDarkMode
-    val fg = if (isDark) Color.White else CharcoalPrimary
+    val isCrimson = ThemeState.isCrimsonTheme
+    val isDark = ThemeState.effectiveDarkMode
+    val fg = if (isCrimson || isDark) Color.White else CharcoalPrimary
+    val chipShape = themeShape(50.dp)
 
     Row(
         modifier = modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         LyricsScript.values().forEach { option ->
@@ -443,11 +503,24 @@ private fun LyricsScriptPicker(modifier: Modifier = Modifier, viewModel: LyricsV
             Text(
                 text = option.label,
                 fontSize = 12.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = if (selected) (if (isDark) CharcoalPrimary else PureWhite) else fg.copy(alpha = 0.75f),
+                fontWeight = if (selected || isCrimson) FontWeight.ExtraBold else FontWeight.Medium,
+                color = when {
+                    isCrimson -> CrimsonDayInk
+                    selected -> if (isDark) CharcoalPrimary else PureWhite
+                    else -> fg.copy(alpha = 0.75f)
+                },
                 modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(if (selected) fg else fg.copy(alpha = 0.10f))
+                    .brutalistShadow(offsetX = 2.dp, offsetY = 2.dp)
+                    .clip(chipShape)
+                    .background(
+                        when {
+                            isCrimson && selected -> CrimsonGold
+                            isCrimson -> PureWhite
+                            selected -> fg
+                            else -> fg.copy(alpha = 0.10f)
+                        }
+                    )
+                    .then(if (isCrimson) Modifier.border(BorderStroke(2.dp, CrimsonDayInk), chipShape) else Modifier)
                     .clickable { viewModel.setScriptMode(option) }
                     .padding(horizontal = 12.dp, vertical = 6.dp)
             )

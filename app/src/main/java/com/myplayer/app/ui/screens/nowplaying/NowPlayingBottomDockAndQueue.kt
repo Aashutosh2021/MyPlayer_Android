@@ -75,6 +75,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -91,7 +92,20 @@ import com.myplayer.app.data.local.entity.SongEntity
 import com.myplayer.app.playback.BitPerfectUsbController
 import com.myplayer.app.ui.common.AlbumArtImage
 import com.myplayer.app.ui.theme.CharcoalPrimary
+import com.myplayer.app.ui.theme.CrimsonDayBg
+import com.myplayer.app.ui.theme.CrimsonDayInk
+import com.myplayer.app.ui.theme.CrimsonDayMuted
+import com.myplayer.app.ui.theme.CrimsonEmerald
+import com.myplayer.app.ui.theme.CrimsonGold
+import com.myplayer.app.ui.theme.CrimsonHeroRed
+import com.myplayer.app.ui.theme.CrimsonRoyalBlue
+import com.myplayer.app.ui.theme.PureWhite
 import com.myplayer.app.ui.theme.ThemeState
+import com.myplayer.app.ui.theme.bouncyPopClick
+import com.myplayer.app.ui.theme.brutalistShadow
+import com.myplayer.app.ui.theme.crimsonPosterBand
+import com.myplayer.app.ui.theme.themeCircleOrSquare
+import com.myplayer.app.ui.theme.themeShape
 
 /**
  * Active overlay mode for ALL Now Playing screens (Radial, Default, Turntable,
@@ -156,14 +170,33 @@ fun NowPlayingBottomDockBar(
     modifier: Modifier = Modifier
 ) {
     val (outputLabel, outputIcon) = rememberActiveAudioOutput()
-    val useDarkPalette = ThemeState.isDarkMode || overlayMode != NowPlayingOverlayMode.PLAYER
+    val isCrimson = ThemeState.isCrimsonTheme
+    val useDarkPalette = !isCrimson && (ThemeState.isDarkMode || overlayMode != NowPlayingOverlayMode.PLAYER)
 
-    val glassFill = if (useDarkPalette) Color(0xFF1A1D26).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.86f)
-    val glassBorder = if (useDarkPalette) Color.White.copy(alpha = 0.16f) else CharcoalPrimary.copy(alpha = 0.12f)
-    val inactiveIconTint = if (useDarkPalette) Color.White.copy(alpha = 0.86f) else CharcoalPrimary.copy(alpha = 0.85f)
+    val glassFill = when {
+        isCrimson -> PureWhite
+        useDarkPalette -> Color(0xFF1A1D26).copy(alpha = 0.72f)
+        else -> Color.White.copy(alpha = 0.86f)
+    }
+    val glassBorder = when {
+        isCrimson -> CrimsonDayInk
+        useDarkPalette -> Color.White.copy(alpha = 0.16f)
+        else -> CharcoalPrimary.copy(alpha = 0.12f)
+    }
+    val inactiveIconTint = when {
+        isCrimson -> CrimsonDayInk
+        useDarkPalette -> Color.White.copy(alpha = 0.86f)
+        else -> CharcoalPrimary.copy(alpha = 0.85f)
+    }
     val activePillBg = if (useDarkPalette) Color.White else CharcoalPrimary
     val activePillIcon = if (useDarkPalette) Color(0xFF12141A) else Color.White
-    val captionTint = if (useDarkPalette) Color.White.copy(alpha = 0.72f) else CharcoalPrimary.copy(alpha = 0.68f)
+    val captionTint = when {
+        isCrimson -> CrimsonDayInk
+        useDarkPalette -> Color.White.copy(alpha = 0.72f)
+        else -> CharcoalPrimary.copy(alpha = 0.68f)
+    }
+    val sideBtnShape = themeShape(14.dp)
+    val centerShape = themeShape(26.dp)
 
     Column(
         modifier = modifier
@@ -180,30 +213,44 @@ fun NowPlayingBottomDockBar(
         ) {
             // Left: Synced Lyrics Toggle Button
             val lyricsActive = overlayMode == NowPlayingOverlayMode.LYRICS
+            val lyricsBg = when {
+                isCrimson && lyricsActive -> CrimsonRoyalBlue
+                lyricsActive -> activePillBg
+                else -> glassFill
+            }
+            val lyricsTint = when {
+                isCrimson && lyricsActive -> PureWhite
+                lyricsActive -> activePillIcon
+                else -> inactiveIconTint
+            }
             Surface(
                 onClick = onToggleLyrics,
-                shape = RoundedCornerShape(14.dp),
-                color = if (lyricsActive) activePillBg else glassFill,
-                border = if (lyricsActive) null else BorderStroke(1.dp, glassBorder),
-                modifier = Modifier.size(44.dp)
+                shape = sideBtnShape,
+                color = lyricsBg,
+                border = if (isCrimson) BorderStroke(2.dp, CrimsonDayInk) else if (lyricsActive) null else BorderStroke(1.dp, glassBorder),
+                modifier = Modifier
+                    .size(44.dp)
+                    .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Filled.Lyrics,
                         contentDescription = "Lyrics",
-                        tint = if (lyricsActive) activePillIcon else inactiveIconTint,
+                        tint = lyricsTint,
                         modifier = Modifier.size(21.dp)
                     )
                 }
             }
 
-            // Center: Frosted Audio Output Glass Capsule
+            // Center: Audio Output Button
             Surface(
                 onClick = onOutputClick,
-                shape = RoundedCornerShape(26.dp),
-                color = glassFill,
-                border = BorderStroke(1.dp, glassBorder),
-                modifier = Modifier.height(46.dp)
+                shape = centerShape,
+                color = if (isCrimson) CrimsonGold else glassFill,
+                border = BorderStroke(if (isCrimson) 2.dp else 1.dp, glassBorder),
+                modifier = Modifier
+                    .height(46.dp)
+                    .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
             ) {
                 Box(
                     modifier = Modifier.padding(horizontal = 18.dp),
@@ -220,18 +267,30 @@ fun NowPlayingBottomDockBar(
 
             // Right: Queue / Up Next Toggle Button
             val queueActive = overlayMode == NowPlayingOverlayMode.QUEUE
+            val queueBg = when {
+                isCrimson && queueActive -> CrimsonEmerald
+                queueActive -> activePillBg
+                else -> glassFill
+            }
+            val queueTint = when {
+                isCrimson && queueActive -> PureWhite
+                queueActive -> activePillIcon
+                else -> inactiveIconTint
+            }
             Surface(
                 onClick = onToggleQueue,
-                shape = RoundedCornerShape(14.dp),
-                color = if (queueActive) activePillBg else glassFill,
-                border = if (queueActive) null else BorderStroke(1.dp, glassBorder),
-                modifier = Modifier.size(44.dp)
+                shape = sideBtnShape,
+                color = queueBg,
+                border = if (isCrimson) BorderStroke(2.dp, CrimsonDayInk) else if (queueActive) null else BorderStroke(1.dp, glassBorder),
+                modifier = Modifier
+                    .size(44.dp)
+                    .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.QueueMusic,
                         contentDescription = if (queueCount > 0) "Queue ($queueCount)" else "Queue",
-                        tint = if (queueActive) activePillIcon else inactiveIconTint,
+                        tint = queueTint,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -244,7 +303,7 @@ fun NowPlayingBottomDockBar(
             text = outputLabel,
             color = captionTint,
             fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
+            fontWeight = if (isCrimson) FontWeight.ExtraBold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -289,56 +348,67 @@ fun NowPlayingInlineOverlay(
         exit = fadeOut(tween(180)) + slideOutVertically(tween(200)) { it / 18 },
         modifier = modifier
     ) {
+        val isCrimson = ThemeState.isCrimsonTheme
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF0E1016))
+                .background(if (isCrimson) CrimsonDayBg else Color(0xFF0E1016))
         ) {
-            // Blurred Album Art Atmospheric Backdrop
-            if (!artUri.isNullOrBlank()) {
-                AsyncImage(
-                    model = artUri,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
+            if (!isCrimson) {
+                // Blurred Album Art Atmospheric Backdrop (Original UI)
+                if (!artUri.isNullOrBlank()) {
+                    AsyncImage(
+                        model = artUri,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .blur(48.dp)
+                    )
+                }
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .blur(48.dp)
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xD911141C),
-                                Color(0xEB0E1016),
-                                Color(0xF70A0C11)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color(0xD911141C),
+                                    Color(0xEB0E1016),
+                                    Color(0xF70A0C11)
+                                )
                             )
                         )
-                    )
-            )
+                )
+            }
 
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
+                modifier = Modifier.fillMaxSize()
             ) {
-                // 1. Mini Now-Playing Top Header
+                // 1. Mini Now-Playing Top Header (Crimson Red band in Crimson UI)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .crimsonPosterBand(0, topBorder = false, bottomBorder = true)
+                        .statusBarsPadding()
                         .padding(horizontal = 20.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    AlbumArtImage(
-                        uri = artUri,
-                        contentDescription = title,
+                    val miniArtShape = themeShape(10.dp)
+                    Box(
                         modifier = Modifier
                             .size(50.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                            .clip(miniArtShape)
+                            .then(if (isCrimson) Modifier.border(BorderStroke(2.dp, CrimsonDayInk), miniArtShape) else Modifier)
                             .clickable(onClick = onCloseOverlay)
-                    )
+                    ) {
+                        AlbumArtImage(
+                            uri = artUri,
+                            contentDescription = title,
+                            shape = miniArtShape,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                     Spacer(Modifier.width(12.dp))
                     Column(
                         modifier = Modifier
@@ -349,30 +419,35 @@ fun NowPlayingInlineOverlay(
                             text = title?.ifBlank { "Not Playing" } ?: "Not Playing",
                             color = Color.White,
                             fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = if (isCrimson) FontWeight.Black else FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = artist?.ifBlank { "Unknown Artist" } ?: "Unknown Artist",
-                            color = Color.White.copy(alpha = 0.68f),
+                            color = Color.White.copy(alpha = if (isCrimson) 0.90f else 0.68f),
                             fontSize = 13.sp,
+                            fontWeight = if (isCrimson) FontWeight.SemiBold else FontWeight.Normal,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    val optShape = themeCircleOrSquare()
                     Surface(
                         onClick = onOptionsClick,
-                        shape = CircleShape,
-                        color = Color.White.copy(alpha = 0.14f),
-                        modifier = Modifier.size(36.dp)
+                        shape = optShape,
+                        color = if (isCrimson) CrimsonGold else Color.White.copy(alpha = 0.14f),
+                        border = if (isCrimson) BorderStroke(2.dp, CrimsonDayInk) else null,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .brutalistShadow(offsetX = 2.5.dp, offsetY = 2.5.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Filled.MoreHoriz,
                                 contentDescription = "More options",
-                                tint = Color.White,
+                                tint = if (isCrimson) CrimsonDayInk else Color.White,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -407,6 +482,7 @@ fun NowPlayingInlineOverlay(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
+                                        .crimsonPosterBand(2, topBorder = false, bottomBorder = true)
                                         .padding(horizontal = 16.dp)
                                 ) {
                                     lyricsContent()
@@ -473,25 +549,27 @@ private fun InlineQueueContent(
         }
     }
 
+    val isCrimsonQueue = ThemeState.isCrimsonTheme
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 20.dp)
+            .background(if (isCrimsonQueue) CrimsonDayBg else Color.Transparent)
     ) {
-        // Queue Title Row
+        // Queue Title Row (Emerald Green band in Crimson UI)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 4.dp, bottom = 10.dp),
+                .crimsonPosterBand(1, topBorder = false, bottomBorder = true)
+                .padding(horizontal = 20.dp, vertical = if (isCrimsonQueue) 12.dp else 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Queue",
+                    text = if (isCrimsonQueue) "UP NEXT QUEUE" else "Queue",
                     color = Color.White,
                     fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = if (isCrimsonQueue) FontWeight.Black else FontWeight.Bold
                 )
                 Spacer(Modifier.height(2.dp))
                 val subtitle = when {
@@ -501,8 +579,9 @@ private fun InlineQueueContent(
                 }
                 Text(
                     text = subtitle,
-                    color = Color.White.copy(alpha = 0.65f),
+                    color = Color.White.copy(alpha = if (isCrimsonQueue) 0.90f else 0.65f),
                     fontSize = 13.sp,
+                    fontWeight = if (isCrimsonQueue) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -511,9 +590,13 @@ private fun InlineQueueContent(
             if (upcomingEntries.isNotEmpty()) {
                 Surface(
                     onClick = onSkipNext,
-                    shape = RoundedCornerShape(18.dp),
-                    color = Color.White.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
+                    shape = themeShape(18.dp),
+                    color = if (isCrimsonQueue) CrimsonGold else Color.White.copy(alpha = 0.14f),
+                    border = BorderStroke(
+                        if (isCrimsonQueue) 2.dp else 1.dp,
+                        if (isCrimsonQueue) CrimsonDayInk else Color.White.copy(alpha = 0.16f)
+                    ),
+                    modifier = Modifier.brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -523,14 +606,14 @@ private fun InlineQueueContent(
                         Icon(
                             imageVector = Icons.Filled.SkipNext,
                             contentDescription = "Skip to next",
-                            tint = Color.White,
+                            tint = if (isCrimsonQueue) CrimsonDayInk else Color.White,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = "Skip",
-                            color = Color.White,
+                            color = if (isCrimsonQueue) CrimsonDayInk else Color.White,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.ExtraBold
                         )
                     }
                 }
@@ -548,20 +631,20 @@ private fun InlineQueueContent(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.QueueMusic,
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.35f),
+                        tint = if (isCrimsonQueue) CrimsonDayInk else Color.White.copy(alpha = 0.35f),
                         modifier = Modifier.size(44.dp)
                     )
                     Spacer(Modifier.height(10.dp))
                     Text(
                         text = "Your Up Next queue is empty",
-                        color = Color.White.copy(alpha = 0.82f),
+                        color = if (isCrimsonQueue) CrimsonDayInk else Color.White.copy(alpha = 0.82f),
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = "Play a playlist, album, or radio to see and reorder upcoming tracks.",
-                        color = Color.White.copy(alpha = 0.55f),
+                        color = if (isCrimsonQueue) CrimsonDayMuted else Color.White.copy(alpha = 0.55f),
                         fontSize = 13.sp,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 24.dp)
@@ -576,8 +659,8 @@ private fun InlineQueueContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                contentPadding = PaddingValues(bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = if (isCrimsonQueue) 12.dp else 4.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isCrimsonQueue) 10.dp else 4.dp)
             ) {
                 if (upcomingEntries.isNotEmpty()) {
                     itemsIndexed(
@@ -612,11 +695,14 @@ private fun InlineQueueContent(
                 if (earlierEntries.isNotEmpty()) {
                     item(key = "earlier_header") {
                         Column(modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)) {
-                            HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+                            HorizontalDivider(
+                                thickness = if (isCrimsonQueue) 2.dp else 1.dp,
+                                color = if (isCrimsonQueue) CrimsonDayInk else Color.White.copy(alpha = 0.10f)
+                            )
                             Spacer(Modifier.height(10.dp))
                             Text(
                                 text = "Earlier in Queue",
-                                color = Color.White.copy(alpha = 0.55f),
+                                color = if (isCrimsonQueue) CrimsonDayInk else Color.White.copy(alpha = 0.55f),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -667,21 +753,35 @@ private fun QueueSongItemRow(
     var dragAccumulatedPx by remember(originalIndex, song.id) { mutableFloatStateOf(0f) }
     val stepThresholdPx = with(LocalDensity.current) { 46.dp.toPx() }
 
+    val isCrimsonRow = ThemeState.isCrimsonTheme
+    val rowShape = themeShape(14.dp)
+    val artShape = themeShape(10.dp)
+    val rowBg = when {
+        isCrimsonRow && isUpNextFirst -> CrimsonGold
+        isCrimsonRow -> PureWhite
+        isUpNextFirst -> Color.White.copy(alpha = 0.10f)
+        else -> Color.Transparent
+    }
+    val rowFg = if (isCrimsonRow) CrimsonDayInk else Color.White
+    val rowMuted = if (isCrimsonRow) CrimsonDayMuted else Color.White.copy(alpha = if (dimmed) 0.45f else 0.65f)
+    val menuBg = if (isCrimsonRow) PureWhite else Color(0xFF1E222D)
+    val menuFg = if (isCrimsonRow) CrimsonDayInk else Color.White
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
                 translationY = dragAccumulatedPx.coerceIn(-stepThresholdPx, stepThresholdPx) * 0.35f
             }
-            .clip(RoundedCornerShape(14.dp))
-            .background(
-                if (isUpNextFirst) Color.White.copy(alpha = 0.10f) else Color.Transparent
-            )
-            .clickable(onClick = onPlayClick)
-            .padding(horizontal = 4.dp, vertical = 7.dp),
+            .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+            .clip(rowShape)
+            .background(rowBg)
+            .then(if (isCrimsonRow) Modifier.border(BorderStroke(2.dp, CrimsonDayInk), rowShape) else Modifier)
+            .bouncyPopClick(onClick = onPlayClick)
+            .padding(horizontal = if (isCrimsonRow) 8.dp else 4.dp, vertical = if (isCrimsonRow) 8.dp else 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Left Drag / Reorder Handle (= icon from reference recording)
+        // Left Drag / Reorder Handle
         Box(
             modifier = Modifier
                 .size(width = 32.dp, height = 42.dp)
@@ -708,20 +808,26 @@ private fun QueueSongItemRow(
             Icon(
                 imageVector = Icons.Filled.DragHandle,
                 contentDescription = "Reorder track",
-                tint = Color.White.copy(alpha = if (dimmed) 0.32f else 0.55f),
+                tint = if (isCrimsonRow) CrimsonDayInk.copy(alpha = if (dimmed) 0.45f else 0.78f) else Color.White.copy(alpha = if (dimmed) 0.32f else 0.55f),
                 modifier = Modifier.size(20.dp)
             )
         }
 
         Spacer(Modifier.width(4.dp))
 
-        AlbumArtImage(
-            uri = song.albumArt,
-            contentDescription = song.title,
+        Box(
             modifier = Modifier
                 .size(46.dp)
-                .clip(RoundedCornerShape(10.dp))
-        )
+                .clip(artShape)
+                .then(if (isCrimsonRow) Modifier.border(BorderStroke(1.5.dp, CrimsonDayInk), artShape) else Modifier)
+        ) {
+            AlbumArtImage(
+                uri = song.albumArt,
+                contentDescription = song.title,
+                shape = artShape,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         Spacer(Modifier.width(12.dp))
 
@@ -729,9 +835,9 @@ private fun QueueSongItemRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = song.title,
-                    color = Color.White.copy(alpha = if (dimmed) 0.72f else 1f),
+                    color = rowFg.copy(alpha = if (dimmed) 0.72f else 1f),
                     fontSize = 15.sp,
-                    fontWeight = if (isUpNextFirst) FontWeight.Bold else FontWeight.SemiBold,
+                    fontWeight = if (isUpNextFirst || isCrimsonRow) FontWeight.ExtraBold else FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
@@ -739,14 +845,15 @@ private fun QueueSongItemRow(
                 if (isUpNextFirst) {
                     Spacer(Modifier.width(6.dp))
                     Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = Color.White.copy(alpha = 0.20f)
+                        shape = themeShape(6.dp),
+                        color = if (isCrimsonRow) CrimsonHeroRed else Color.White.copy(alpha = 0.20f),
+                        border = if (isCrimsonRow) BorderStroke(1.5.dp, CrimsonDayInk) else null
                     ) {
                         Text(
                             text = "NEXT",
                             color = Color.White,
                             fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Black,
                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                         )
                     }
@@ -755,8 +862,9 @@ private fun QueueSongItemRow(
             Spacer(Modifier.height(2.dp))
             Text(
                 text = song.artist,
-                color = Color.White.copy(alpha = if (dimmed) 0.45f else 0.65f),
+                color = rowMuted,
                 fontSize = 12.5.sp,
+                fontWeight = if (isCrimsonRow) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -770,7 +878,7 @@ private fun QueueSongItemRow(
             Icon(
                 imageVector = Icons.Filled.Close,
                 contentDescription = "Remove from queue",
-                tint = Color.White.copy(alpha = 0.52f),
+                tint = if (isCrimsonRow) CrimsonDayInk else Color.White.copy(alpha = 0.52f),
                 modifier = Modifier.size(17.dp)
             )
         }
@@ -784,7 +892,7 @@ private fun QueueSongItemRow(
                 Icon(
                     imageVector = Icons.Filled.MoreVert,
                     contentDescription = "Track queue actions",
-                    tint = Color.White.copy(alpha = 0.68f),
+                    tint = if (isCrimsonRow) CrimsonDayInk else Color.White.copy(alpha = 0.68f),
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -792,37 +900,39 @@ private fun QueueSongItemRow(
             DropdownMenu(
                 expanded = showRowMenu,
                 onDismissRequest = { showRowMenu = false },
-                modifier = Modifier.background(Color(0xFF1E222D))
+                modifier = Modifier
+                    .background(menuBg)
+                    .then(if (isCrimsonRow) Modifier.border(BorderStroke(2.dp, CrimsonDayInk)) else Modifier)
             ) {
                 DropdownMenuItem(
-                    text = { Text("Play Now", color = Color.White) },
-                    leadingIcon = { Icon(Icons.Filled.PlayArrow, null, tint = Color.White) },
+                    text = { Text("Play Now", color = menuFg, fontWeight = if (isCrimsonRow) FontWeight.Bold else FontWeight.Normal) },
+                    leadingIcon = { Icon(Icons.Filled.PlayArrow, null, tint = menuFg) },
                     onClick = { showRowMenu = false; onPlayClick() }
                 )
                 if (canPlayNext) {
                     DropdownMenuItem(
-                        text = { Text("Play Next", color = Color.White) },
-                        leadingIcon = { Icon(Icons.Filled.PlaylistPlay, null, tint = Color.White) },
+                        text = { Text("Play Next", color = menuFg, fontWeight = if (isCrimsonRow) FontWeight.Bold else FontWeight.Normal) },
+                        leadingIcon = { Icon(Icons.Filled.PlaylistPlay, null, tint = menuFg) },
                         onClick = { showRowMenu = false; onPlayNextClick() }
                     )
                 }
                 if (canMoveUp) {
                     DropdownMenuItem(
-                        text = { Text("Move Up", color = Color.White) },
-                        leadingIcon = { Icon(Icons.Filled.ArrowUpward, null, tint = Color.White) },
+                        text = { Text("Move Up", color = menuFg, fontWeight = if (isCrimsonRow) FontWeight.Bold else FontWeight.Normal) },
+                        leadingIcon = { Icon(Icons.Filled.ArrowUpward, null, tint = menuFg) },
                         onClick = { showRowMenu = false; onMoveUpClick() }
                     )
                 }
                 if (canMoveDown) {
                     DropdownMenuItem(
-                        text = { Text("Move Down", color = Color.White) },
-                        leadingIcon = { Icon(Icons.Filled.ArrowDownward, null, tint = Color.White) },
+                        text = { Text("Move Down", color = menuFg, fontWeight = if (isCrimsonRow) FontWeight.Bold else FontWeight.Normal) },
+                        leadingIcon = { Icon(Icons.Filled.ArrowDownward, null, tint = menuFg) },
                         onClick = { showRowMenu = false; onMoveDownClick() }
                     )
                 }
                 DropdownMenuItem(
-                    text = { Text("Remove from Queue", color = Color(0xFFFF6B6B)) },
-                    leadingIcon = { Icon(Icons.Filled.Close, null, tint = Color(0xFFFF6B6B)) },
+                    text = { Text("Remove from Queue", color = if (isCrimsonRow) CrimsonHeroRed else Color(0xFFFF6B6B), fontWeight = FontWeight.Bold) },
+                    leadingIcon = { Icon(Icons.Filled.Close, null, tint = if (isCrimsonRow) CrimsonHeroRed else Color(0xFFFF6B6B)) },
                     onClick = { showRowMenu = false; onRemoveClick() }
                 )
             }
@@ -847,11 +957,18 @@ private fun OverlayTransportControls(
     val displayFraction = if (isScrubbing) scrubFraction else liveFraction
     val displayPosMs = if (isScrubbing) (scrubFraction * safeDuration).toLong() else positionMs
 
+    val isCrimsonCtrl = ThemeState.isCrimsonTheme
+    val playBtnShape = themeCircleOrSquare()
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (isCrimsonCtrl) {
+                    Modifier.crimsonPosterBand(6, topBorder = true, bottomBorder = false)
+                } else Modifier
+            )
             .padding(horizontal = 22.dp)
-            .padding(top = 6.dp, bottom = 4.dp)
+            .padding(top = 8.dp, bottom = 6.dp)
     ) {
         Slider(
             value = displayFraction,
@@ -866,9 +983,9 @@ private fun OverlayTransportControls(
                 isScrubbing = false
             },
             colors = SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = Color.White,
-                inactiveTrackColor = Color.White.copy(alpha = 0.24f)
+                thumbColor = if (isCrimsonCtrl) CrimsonDayInk else Color.White,
+                activeTrackColor = if (isCrimsonCtrl) CrimsonHeroRed else Color.White,
+                inactiveTrackColor = if (isCrimsonCtrl) CrimsonDayInk.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.24f)
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -881,62 +998,89 @@ private fun OverlayTransportControls(
         ) {
             Text(
                 text = formatDuration(displayPosMs),
-                color = Color.White.copy(alpha = 0.65f),
+                color = if (isCrimsonCtrl) CrimsonDayInk else Color.White.copy(alpha = 0.65f),
                 fontSize = 11.sp,
-                fontWeight = FontWeight.Medium
+                fontWeight = if (isCrimsonCtrl) FontWeight.ExtraBold else FontWeight.Medium
             )
             Text(
                 text = if (durationMs > 0L) formatDuration(durationMs) else "--:--",
-                color = Color.White.copy(alpha = 0.65f),
+                color = if (isCrimsonCtrl) CrimsonDayMuted else Color.White.copy(alpha = 0.65f),
                 fontSize = 11.sp,
-                fontWeight = FontWeight.Medium
+                fontWeight = if (isCrimsonCtrl) FontWeight.Bold else FontWeight.Medium
             )
         }
 
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(
-                onClick = onPreviousClick,
-                modifier = Modifier.size(48.dp)
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                    .then(
+                        if (isCrimsonCtrl) {
+                            Modifier
+                                .background(PureWhite, RectangleShape)
+                                .border(BorderStroke(2.dp, CrimsonDayInk), RectangleShape)
+                                .bouncyPopClick(onClick = onPreviousClick)
+                        } else {
+                            Modifier.clickable(onClick = onPreviousClick)
+                        }
+                    ),
+                contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Filled.SkipPrevious,
                     contentDescription = "Previous",
-                    tint = Color.White,
-                    modifier = Modifier.size(34.dp)
+                    tint = if (isCrimsonCtrl) CrimsonDayInk else Color.White,
+                    modifier = Modifier.size(if (isCrimsonCtrl) 28.dp else 34.dp)
                 )
             }
 
             Surface(
                 onClick = onPlayPauseClick,
-                shape = CircleShape,
-                color = Color.White,
-                modifier = Modifier.size(56.dp)
+                shape = playBtnShape,
+                color = if (isCrimsonCtrl) CrimsonHeroRed else Color.White,
+                border = if (isCrimsonCtrl) BorderStroke(2.5.dp, CrimsonDayInk) else null,
+                modifier = Modifier
+                    .size(56.dp)
+                    .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         contentDescription = if (isPlaying) "Pause" else "Play",
-                        tint = Color(0xFF101218),
+                        tint = if (isCrimsonCtrl) PureWhite else Color(0xFF101218),
                         modifier = Modifier.size(32.dp)
                     )
                 }
             }
 
-            IconButton(
-                onClick = onNextClick,
-                modifier = Modifier.size(48.dp)
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                    .then(
+                        if (isCrimsonCtrl) {
+                            Modifier
+                                .background(PureWhite, RectangleShape)
+                                .border(BorderStroke(2.dp, CrimsonDayInk), RectangleShape)
+                                .bouncyPopClick(onClick = onNextClick)
+                        } else {
+                            Modifier.clickable(onClick = onNextClick)
+                        }
+                    ),
+                contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Filled.SkipNext,
                     contentDescription = "Next",
-                    tint = Color.White,
-                    modifier = Modifier.size(34.dp)
+                    tint = if (isCrimsonCtrl) CrimsonDayInk else Color.White,
+                    modifier = Modifier.size(if (isCrimsonCtrl) 28.dp else 34.dp)
                 )
             }
         }
