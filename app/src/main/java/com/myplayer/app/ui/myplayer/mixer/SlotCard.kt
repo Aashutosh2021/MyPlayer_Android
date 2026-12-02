@@ -3,6 +3,20 @@
 
 package com.myplayer.app.ui.myplayer.mixer
 
+import androidx.compose.ui.graphics.RectangleShape
+import com.myplayer.app.ui.theme.CrimsonDayBg
+import com.myplayer.app.ui.theme.CrimsonDayInk
+import com.myplayer.app.ui.theme.CrimsonDayMuted
+import com.myplayer.app.ui.theme.CrimsonDaySurface
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceHigh
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceLow
+import com.myplayer.app.ui.theme.CrimsonGold
+import com.myplayer.app.ui.theme.CrimsonHeroRed
+import com.myplayer.app.ui.theme.CrimsonRoyalBlue
+import com.myplayer.app.ui.theme.ThemeState
+import com.myplayer.app.ui.theme.brutalistShadow
+import com.myplayer.app.ui.theme.themeCircleOrSquare
+import com.myplayer.app.ui.theme.themeShape
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -155,7 +169,7 @@ private fun SlotHeader(
 ) {
     Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
-            Modifier.size(24.dp).clip(CircleShape).background(if (on) accent else LabColors.Row),
+            Modifier.size(24.dp).clip(themeCircleOrSquare()).background(if (on) accent else LabColors.Row),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -194,7 +208,7 @@ private fun HeaderIcon(icon: ImageVector, description: String, onClick: (() -> U
     Box(
         Modifier
             .size(36.dp)
-            .clip(CircleShape)
+            .clip(themeCircleOrSquare())
             .clickable(enabled = onClick != null) { onClick?.invoke() },
         contentAlignment = Alignment.Center,
     ) {
@@ -380,7 +394,7 @@ private fun ScriptFooter(uid: Long, onEdit: () -> Unit) {
             color = LabColors.Secondary,
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(themeShape(12.dp))
                 .background(LabColors.Stage)
                 .padding(10.dp),
         )
@@ -414,7 +428,7 @@ private fun ProblemNote(code: String, onResume: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .padding(vertical = 6.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(themeShape(14.dp))
             .background(Color(0x33F26B6B))
             .padding(12.dp),
     ) {

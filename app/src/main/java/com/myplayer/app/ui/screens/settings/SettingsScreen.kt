@@ -148,6 +148,8 @@ import com.myplayer.app.ui.myplayer.MyPlayerAccentGreen
 import com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge
 import com.myplayer.app.ui.myplayer.MyPlayerFunnyVibeCheckSettingsCard
 import com.myplayer.app.ui.myplayer.MyPlayerInteractiveFeatureTour
+import com.myplayer.app.ui.theme.DualUiInteractiveTourOverlay
+import com.myplayer.app.ui.theme.DualUiTourPrefs
 import com.myplayer.app.ui.myplayer.MyPlayerRemoteNotificationManager
 import com.myplayer.app.ui.myplayer.MyPlayerUiStateHolder
 import com.myplayer.app.ui.opentune.OpenTuneAutoEqDialog
@@ -327,6 +329,7 @@ fun SettingsScreen(
     var showUserManualDialog by remember { mutableStateOf(false) }
     var showDonateDialog by remember { mutableStateOf(false) }
     var showInteractiveTour by remember { mutableStateOf(false) }
+    var showDualUiTour by remember { mutableStateOf(false) }
     var showAudioSettingsDialog by remember { mutableStateOf(false) }
     var showAudioPlaybackScreen by remember { mutableStateOf(false) }
 
@@ -364,6 +367,24 @@ fun SettingsScreen(
                 onFinishTour = {
                     myplayerState.completeFeatureTour()
                     showInteractiveTour = false
+                }
+            )
+        }
+    }
+
+    if (showDualUiTour) {
+        Dialog(
+            onDismissRequest = { /* Strictly click-gated until walkthrough completes */ },
+            properties = DialogProperties(
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false,
+                usePlatformDefaultWidth = false
+            )
+        ) {
+            DualUiInteractiveTourOverlay(
+                onComplete = {
+                    DualUiTourPrefs.markCompleted(context)
+                    showDualUiTour = false
                 }
             )
         }
@@ -1319,7 +1340,7 @@ fun SettingsScreen(
             render = {
                 OpenTuneSettingRow(
                     title = "UI Theme Style",
-                    summary = "Active: ${ThemeState.uiTheme.displayName} — Crimson UI runs in Light Mode & switches the app icon",
+                    summary = "Active: ${ThemeState.uiTheme.displayName} — switches live in-place without restarting",
                     icon = Icons.Filled.Palette,
                     below = {
                         UiThemePickerSection(
@@ -1353,7 +1374,7 @@ fun SettingsScreen(
                 } else {
                     OpenTuneSettingRow(
                         title = "Crimson UI Colors",
-                        summary = "Select Crimson UI above to customize band, navbar & surface colors (also switches the app icon)",
+                        summary = "Select Crimson UI above to customize band, navbar & surface colors live",
                         icon = Icons.Filled.ColorLens
                     )
                 }
@@ -1693,6 +1714,21 @@ fun SettingsScreen(
                     summary = "Complete guide to gestures, audio engine, equalizer, styles & access paths",
                     icon = Icons.AutoMirrored.Filled.MenuBook,
                     onClick = { showUserManualDialog = true }
+                )
+            }
+        ),
+        SearchableSettingEntry(
+            categoryKey = "support",
+            categoryTitle = "Help, Tour & Support",
+            groupTitle = "Guides & interactive tour",
+            title = "v7.2 Dual UI Guided Tour",
+            summary = "Replay the click-through walkthrough for Original UI, Crimson UI & Color Studio",
+            render = {
+                OpenTuneNavRow(
+                    title = "v7.2 Dual UI Guided Tour",
+                    summary = "Step-by-step interactive tour of Original UI, Crimson UI & Color Studio",
+                    icon = Icons.Filled.Palette,
+                    onClick = { showDualUiTour = true }
                 )
             }
         ),

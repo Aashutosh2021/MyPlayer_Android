@@ -415,7 +415,7 @@ val MyPlayerTextPrimary: Color get() = if (ThemeState.isCrimsonTheme) {
 val MyPlayerTextSecondary: Color get() = if (ThemeState.isCrimsonTheme) {
     CrimsonDayMuted
 } else if (ThemeState.isDarkMode) Color(0xFF9A9AA6) else Color(0xFF6B6B76)
-val MyPlayerAccentGreen: Color get() = MyPlayerAppearanceThemeBridge.accentOption.color
+val MyPlayerAccentGreen: Color get() = if (ThemeState.isCrimsonTheme) CrimsonHeroRed else MyPlayerAppearanceThemeBridge.accentOption.color
 val MyPlayerAccentPurple = Color(0xFF8B5CF6)
 
 
@@ -1679,11 +1679,11 @@ fun MyPlayerProfileIdCard(
 
 
 
-            .shadow(16.dp, RoundedCornerShape(22.dp))
+            .shadow(16.dp, themeShape(22.dp))
 
 
 
-            .clip(RoundedCornerShape(22.dp))
+            .clip(themeShape(22.dp))
 
 
 
@@ -1691,7 +1691,7 @@ fun MyPlayerProfileIdCard(
 
 
 
-            .border(1.dp, Color.White.copy(alpha = if (metallicLight) 0.6f else 0.12f), RoundedCornerShape(22.dp))
+            .border(1.dp, Color.White.copy(alpha = if (metallicLight) 0.6f else 0.12f), themeShape(22.dp))
 
 
 
@@ -3100,7 +3100,7 @@ fun MyPlayerOnboardingFlow(
 
 
 
-                                shape = RoundedCornerShape(18.dp),
+                                shape = themeShape(18.dp),
 
 
 
@@ -3496,7 +3496,7 @@ fun MyPlayerOnboardingFlow(
 
 
 
-                            shape = RoundedCornerShape(24.dp),
+                            shape = themeShape(24.dp),
 
 
 
@@ -4140,7 +4140,7 @@ fun MyPlayerOnboardingFlow(
 
 
 
-                                    shape = RoundedCornerShape(24.dp),
+                                    shape = themeShape(24.dp),
 
 
 
@@ -4148,7 +4148,7 @@ fun MyPlayerOnboardingFlow(
 
 
 
-                                    border = BorderStroke(1.dp, MyPlayerCardBorder),
+                                    border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
 
 
 
@@ -4288,7 +4288,7 @@ fun MyPlayerOnboardingFlow(
 
 
 
-                                    shape = RoundedCornerShape(24.dp),
+                                    shape = themeShape(24.dp),
 
 
 
@@ -4296,7 +4296,7 @@ fun MyPlayerOnboardingFlow(
 
 
 
-                                    border = BorderStroke(1.dp, MyPlayerCardBorder),
+                                    border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
 
 
 
@@ -4960,7 +4960,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-                                shape = RoundedCornerShape(22.dp),
+                                shape = themeShape(22.dp),
 
 
 
@@ -5060,7 +5060,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-                            shape = RoundedCornerShape(24.dp),
+                            shape = themeShape(24.dp),
 
 
 
@@ -5068,7 +5068,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-                            border = BorderStroke(1.dp, MyPlayerCardBorder),
+                            border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
 
 
 
@@ -5332,7 +5332,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-                                    shape = RoundedCornerShape(26.dp),
+                                    shape = themeShape(26.dp),
 
 
 
@@ -5460,7 +5460,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-                                shape = RoundedCornerShape(26.dp),
+                                shape = themeShape(26.dp),
 
 
 
@@ -5468,7 +5468,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-                                border = BorderStroke(1.dp, MyPlayerCardBorder),
+                                border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
 
 
 
@@ -5624,7 +5624,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-                                shape = RoundedCornerShape(26.dp),
+                                shape = themeShape(26.dp),
 
 
 
@@ -5632,7 +5632,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-                                border = BorderStroke(1.dp, MyPlayerCardBorder),
+                                border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
 
 
 
@@ -5724,7 +5724,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-                                    shape = RoundedCornerShape(26.dp),
+                                    shape = themeShape(26.dp),
 
 
 
@@ -5957,7 +5957,7 @@ fun MyPlayerInteractiveFeatureTour(
                         }
 
                         Surface(
-                            shape = RoundedCornerShape(24.dp),
+                            shape = themeShape(24.dp),
                             color = MyPlayerSurface,
                             border = BorderStroke(1.5.dp, MyPlayerAccentPurple),
                             modifier = Modifier
@@ -5997,7 +5997,7 @@ fun MyPlayerInteractiveFeatureTour(
                                     )
                                 }
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = themeShape(12.dp),
                                     color = MyPlayerAccentPurple
                                 ) {
                                     Text(
@@ -6019,7 +6019,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-                            shape = RoundedCornerShape(24.dp),
+                            shape = themeShape(24.dp),
 
 
 
@@ -6027,7 +6027,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-                            border = BorderStroke(1.dp, MyPlayerCardBorder),
+                            border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
 
 
 
@@ -6151,7 +6151,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-                            shape = RoundedCornerShape(24.dp),
+                            shape = themeShape(24.dp),
 
 
 
@@ -6159,7 +6159,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-                            border = BorderStroke(1.dp, MyPlayerCardBorder),
+                            border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
 
 
 
@@ -6263,7 +6263,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-                            shape = RoundedCornerShape(28.dp),
+                            shape = themeShape(28.dp),
 
 
 
@@ -6499,7 +6499,7 @@ private fun MyPlayerTourCoachmarkHeader(
 
 
 
-                                .clip(RoundedCornerShape(3.dp))
+                                .clip(themeShape(3.dp))
 
 
 
@@ -6659,7 +6659,7 @@ private fun MyPlayerTourCoachmarkHeader(
 
 
 
-                    shape = RoundedCornerShape(20.dp),
+                    shape = themeShape(20.dp),
 
 
 
@@ -6851,7 +6851,7 @@ private fun MyPlayerTourSpotlightBox(
 
 
 
-            shape = RoundedCornerShape(16.dp),
+            shape = themeShape(16.dp),
 
 
 
@@ -6935,7 +6935,7 @@ private fun MyPlayerTourSpotlightBox(
 
 
 
-                .clip(RoundedCornerShape(24.dp))
+                .clip(themeShape(24.dp))
 
 
 
@@ -6951,7 +6951,7 @@ private fun MyPlayerTourSpotlightBox(
 
 
 
-                    shape = RoundedCornerShape(24.dp)
+                    shape = themeShape(24.dp)
 
 
 
@@ -7147,7 +7147,7 @@ private fun MyPlayerTourSettingsRootPreview(
 
 
 
-                        shape = RoundedCornerShape(22.dp),
+                        shape = themeShape(22.dp),
 
 
 
@@ -7267,7 +7267,7 @@ private fun MyPlayerTourSettingsRootPreview(
 
 
 
-                    shape = RoundedCornerShape(22.dp),
+                    shape = themeShape(22.dp),
 
 
 
@@ -7275,7 +7275,7 @@ private fun MyPlayerTourSettingsRootPreview(
 
 
 
-                    border = BorderStroke(1.dp, MyPlayerCardBorder),
+                    border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
 
 
 
@@ -7851,7 +7851,7 @@ fun CrossfadeWaveformGraphic(
 
 
 
-            .clip(RoundedCornerShape(16.dp))
+            .clip(themeShape(16.dp))
 
 
 
@@ -7859,7 +7859,7 @@ fun CrossfadeWaveformGraphic(
 
 
 
-            .border(1.dp, MyPlayerCardBorder, RoundedCornerShape(16.dp))
+            .border(1.dp, MyPlayerCardBorder, themeShape(16.dp))
 
 
 
@@ -9350,7 +9350,7 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
-                        shape = RoundedCornerShape(0.dp),
+                        shape = themeShape(0.dp),
 
 
 
@@ -9995,7 +9995,7 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
-                        shape = RoundedCornerShape(24.dp),
+                        shape = themeShape(24.dp),
 
 
 
@@ -11066,7 +11066,7 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
-                        shape = RoundedCornerShape(24.dp),
+                        shape = themeShape(24.dp),
 
 
 
@@ -11267,7 +11267,7 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
-                        shape = RoundedCornerShape(0.dp),
+                        shape = themeShape(0.dp),
 
 
 
@@ -11923,7 +11923,7 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
-                                shape = RoundedCornerShape(10.dp),
+                                shape = themeShape(10.dp),
 
 
 
@@ -12574,7 +12574,7 @@ fun MyPlayerPlayerStylesPickerScreen(
 
 
 
-                shape = RoundedCornerShape(32.dp),
+                shape = themeShape(32.dp),
 
 
 
@@ -12602,7 +12602,7 @@ fun MyPlayerPlayerStylesPickerScreen(
 
 
 
-                    .clip(RoundedCornerShape(32.dp))
+                    .clip(themeShape(32.dp))
 
 
 
@@ -13906,7 +13906,7 @@ fun MyPlayerMoodGenreCard(
 
 
 
-            .clip(RoundedCornerShape(18.dp))
+            .clip(themeShape(18.dp))
 
 
 
@@ -14030,7 +14030,7 @@ fun MyPlayerMoodGenreCard(
 
 
 
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(themeShape(10.dp))
 
 
 
@@ -14038,7 +14038,7 @@ fun MyPlayerMoodGenreCard(
 
 
 
-                    .border(0.8.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.16f), themeShape(10.dp))
 
 
 
@@ -14070,7 +14070,7 @@ fun MyPlayerMoodGenreCard(
 
 
 
-                        shape = RoundedCornerShape(10.dp),
+                        shape = themeShape(10.dp),
 
 
 
@@ -14130,7 +14130,7 @@ fun MyPlayerMoodGenreCard(
 
 
 
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(themeShape(10.dp))
 
 
 
@@ -14138,7 +14138,7 @@ fun MyPlayerMoodGenreCard(
 
 
 
-                    .border(0.8.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.22f), themeShape(10.dp))
 
 
 
@@ -14170,7 +14170,7 @@ fun MyPlayerMoodGenreCard(
 
 
 
-                        shape = RoundedCornerShape(10.dp),
+                        shape = themeShape(10.dp),
 
 
 
@@ -14306,7 +14306,7 @@ fun MyPlayerEqualizerScreen(
 
 
 
-                shape = RoundedCornerShape(20.dp),
+                shape = themeShape(20.dp),
 
 
 
@@ -14390,7 +14390,7 @@ fun MyPlayerEqualizerScreen(
 
 
 
-            shape = RoundedCornerShape(24.dp),
+            shape = themeShape(24.dp),
 
 
 
@@ -14398,7 +14398,7 @@ fun MyPlayerEqualizerScreen(
 
 
 
-            border = BorderStroke(1.dp, MyPlayerCardBorder),
+            border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
 
 
 
@@ -14554,7 +14554,7 @@ fun MyPlayerEqualizerScreen(
 
 
 
-            shape = RoundedCornerShape(26.dp),
+            shape = themeShape(26.dp),
 
 
 
@@ -14594,7 +14594,7 @@ fun MyPlayerEqualizerScreen(
 
 
 
-                            .clip(RoundedCornerShape(22.dp))
+                            .clip(themeShape(22.dp))
 
 
 
@@ -14810,7 +14810,7 @@ fun MyPlayerEqualizerScreen(
 
 
 
-                        shape = RoundedCornerShape(20.dp),
+                        shape = themeShape(20.dp),
 
 
 
@@ -14926,7 +14926,7 @@ fun MyPlayerEqualizerScreen(
 
 
 
-                    shape = RoundedCornerShape(24.dp),
+                    shape = themeShape(24.dp),
 
 
 
@@ -14934,7 +14934,7 @@ fun MyPlayerEqualizerScreen(
 
 
 
-                    border = BorderStroke(1.dp, MyPlayerCardBorder),
+                    border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
 
 
 
@@ -15122,7 +15122,7 @@ fun MyPlayerEqualizerScreen(
 
 
 
-                    shape = RoundedCornerShape(24.dp),
+                    shape = themeShape(24.dp),
 
 
 
@@ -15130,7 +15130,7 @@ fun MyPlayerEqualizerScreen(
 
 
 
-                    border = BorderStroke(1.dp, MyPlayerCardBorder),
+                    border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
 
 
 
@@ -15234,7 +15234,7 @@ fun MyPlayerEqualizerScreen(
 
 
 
-                    shape = RoundedCornerShape(24.dp),
+                    shape = themeShape(24.dp),
 
 
 
@@ -15242,7 +15242,7 @@ fun MyPlayerEqualizerScreen(
 
 
 
-                    border = BorderStroke(1.dp, MyPlayerCardBorder),
+                    border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
 
 
 
@@ -15487,7 +15487,7 @@ fun MyPlayerEqualizerScreen(
 
 
 
-                    shape = RoundedCornerShape(24.dp),
+                    shape = themeShape(24.dp),
 
 
 
@@ -15495,7 +15495,7 @@ fun MyPlayerEqualizerScreen(
 
 
 
-                    border = BorderStroke(1.dp, MyPlayerCardBorder),
+                    border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
 
 
 
@@ -15567,7 +15567,7 @@ fun MyPlayerEqualizerScreen(
 
 
 
-                            shape = RoundedCornerShape(16.dp),
+                            shape = themeShape(16.dp),
 
 
 
@@ -16571,7 +16571,7 @@ fun MyPlayerPrimaryPillButton(
 
 
 
-        shape = RoundedCornerShape(28.dp),
+        shape = themeShape(28.dp),
 
 
 
@@ -16579,7 +16579,7 @@ fun MyPlayerPrimaryPillButton(
 
 
 
-            containerColor = if (isDark) Color(0xFF3A3A42) else Color(0xFF1E1E24),
+            containerColor = if (ThemeState.isCrimsonTheme) CrimsonHeroRed else if (isDark) Color(0xFF3A3A42) else Color(0xFF1E1E24),
 
 
 
@@ -16599,7 +16599,8 @@ fun MyPlayerPrimaryPillButton(
 
 
 
-        modifier = modifier.height(56.dp)
+        border = if (ThemeState.isCrimsonTheme) BorderStroke(2.dp, CrimsonDayInk) else null,
+        modifier = modifier.height(56.dp).brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
 
 
 
@@ -16659,7 +16660,7 @@ fun MyPlayerSecondaryPillButton(
 
 
 
-        shape = RoundedCornerShape(28.dp),
+        shape = themeShape(28.dp),
 
 
 
@@ -16667,7 +16668,7 @@ fun MyPlayerSecondaryPillButton(
 
 
 
-            containerColor = if (isDark) Color(0xFF1B1B20) else Color(0xFFEAEBED),
+            containerColor = if (ThemeState.isCrimsonTheme) CrimsonDaySurface else if (isDark) Color(0xFF1B1B20) else Color(0xFFEAEBED),
 
 
 
@@ -16679,7 +16680,8 @@ fun MyPlayerSecondaryPillButton(
 
 
 
-        modifier = modifier.height(56.dp)
+        border = if (ThemeState.isCrimsonTheme) BorderStroke(2.dp, CrimsonDayInk) else null,
+        modifier = modifier.height(56.dp).brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
 
 
 
@@ -16715,16 +16717,17 @@ fun MyPlayerFormatBadge(formatText: String, sampleRateHz: Int? = null) {
         val khzStr = if (khz % 1.0 == 0.0) "${khz.toInt()} kHz" else "${"%.1f".format(khz)} kHz"
         " • $khzStr"
     } else ""
+    val isCrimson = ThemeState.isCrimsonTheme
     Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = if (isDark) MyPlayerAccentGreen.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.10f),
-        border = BorderStroke(0.8.dp, MyPlayerAccentGreen.copy(alpha = 0.45f))
+        shape = themeShape(6.dp),
+        color = if (isCrimson) CrimsonGold else if (isDark) MyPlayerAccentGreen.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.10f),
+        border = BorderStroke(if (isCrimson) 1.5.dp else 0.8.dp, if (isCrimson) CrimsonDayInk else MyPlayerAccentGreen.copy(alpha = 0.45f))
     ) {
         Text(
             text = "$cleanFormat$rateSuffix",
             fontSize = 10.sp,
             fontWeight = FontWeight.ExtraBold,
-            color = if (isDark) MyPlayerAccentGreen else CharcoalPrimary,
+            color = if (isCrimson) CrimsonDayInk else if (isDark) MyPlayerAccentGreen else CharcoalPrimary,
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
         )
     }
@@ -16773,21 +16776,14 @@ fun MyPlayerCircleIconButton(
 
 
         modifier = modifier
-
-
-
             .size(42.dp)
-
-
-
-            .clip(CircleShape)
-
-
-
-            .background(circleBg)
-
-
-
+            .brutalistShadow(offsetX = 2.dp, offsetY = 2.dp)
+            .clip(themeCircleOrSquare())
+            .background(if (ThemeState.isCrimsonTheme) CrimsonDaySurface else circleBg)
+            .then(
+                if (ThemeState.isCrimsonTheme) Modifier.border(2.dp, CrimsonDayInk, RectangleShape)
+                else Modifier
+            )
             .clickable(onClick = onClick),
 
 
@@ -16868,7 +16864,7 @@ fun MyPlayerPillControlButton(
 
 
 
-            .clip(RoundedCornerShape(22.dp))
+            .clip(themeShape(22.dp))
 
 
 
@@ -16888,7 +16884,7 @@ fun MyPlayerPillControlButton(
 
 
 
-                RoundedCornerShape(22.dp)
+                themeShape(22.dp)
 
 
 
@@ -17076,6 +17072,7 @@ fun MyPlayerAppearanceSettingsScreen(
     onOpenStylesPicker: () -> Unit,
     onBack: () -> Unit
 ) {
+    val isCrimson = ThemeState.isCrimsonTheme
     val infinite = rememberInfiniteTransition(label = "appearanceShaderPreview")
     val shaderShift by infinite.animateFloat(
         initialValue = 0f,
@@ -17086,6 +17083,8 @@ fun MyPlayerAppearanceSettingsScreen(
         ),
         label = "shaderShift"
     )
+    val cardShape = themeShape(24.dp)
+    val cardBorderWidth = if (isCrimson) 2.dp else 1.dp
 
     LazyColumn(
         modifier = Modifier
@@ -17093,23 +17092,54 @@ fun MyPlayerAppearanceSettingsScreen(
             .background(MyPlayerBlack)
             .statusBarsPadding(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier.size(42.dp).clip(CircleShape).background(MyPlayerSurface)
+            Column(
+                modifier = if (isCrimson) {
+                    Modifier
+                        .fillMaxWidth()
+                        .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
+                        .background(CrimsonHeroRed, RectangleShape)
+                        .border(2.dp, CrimsonDayInk, RectangleShape)
+                        .padding(16.dp)
+                } else {
+                    Modifier.fillMaxWidth()
+                }
             ) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = MyPlayerTextPrimary)
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                        .clip(themeCircleOrSquare())
+                        .background(if (isCrimson) CrimsonDaySurface else MyPlayerSurface)
+                        .then(
+                            if (isCrimson) Modifier.border(2.dp, CrimsonDayInk, RectangleShape)
+                            else Modifier
+                        )
+                        .clickable(onClick = onBack),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = if (isCrimson) CrimsonDayInk else MyPlayerTextPrimary
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Appearance",
+                    fontSize = 32.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (isCrimson) Color.White else MyPlayerTextPrimary
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Every setting below updates your player, lyrics & theme live in real time",
+                    fontSize = 13.sp,
+                    color = if (isCrimson) Color.White.copy(alpha = 0.92f) else MyPlayerTextSecondary
+                )
             }
-            Spacer(Modifier.height(10.dp))
-            Text("Appearance", fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, color = MyPlayerTextPrimary)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "Every setting below updates your player, lyrics & theme live in real time",
-                fontSize = 13.sp,
-                color = MyPlayerTextSecondary
-            )
         }
 
         // ── LIVE INTERACTIVE PREVIEW STAGE (Reacts immediately to every toggle & slider!) ──
@@ -17117,34 +17147,46 @@ fun MyPlayerAppearanceSettingsScreen(
             val blurRatio = if (myplayerState.glassBlur || myplayerState.progressiveBlur) {
                 (myplayerState.blurStrengthPx / 50f).coerceIn(0f, 1f)
             } else 0f
+            val previewShape = themeShape(26.dp)
             Surface(
-                shape = RoundedCornerShape(26.dp),
-                color = MyPlayerSurface,
-                border = BorderStroke(1.dp, MyPlayerAccentGreen.copy(alpha = 0.45f)),
-                modifier = Modifier.fillMaxWidth()
+                shape = previewShape,
+                color = if (isCrimson) CrimsonRoyalBlue else MyPlayerSurface,
+                border = BorderStroke(
+                    width = if (isCrimson) 2.5.dp else 1.dp,
+                    color = if (isCrimson) CrimsonDayInk else MyPlayerAccentGreen.copy(alpha = 0.45f)
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .brutalistShadow(offsetX = 5.dp, offsetY = 5.dp)
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(188.dp)
-                        .clip(RoundedCornerShape(26.dp))
+                        .height(194.dp)
+                        .clip(previewShape)
                         .background(
-                            Brush.linearGradient(
-                                colors = listOf(
-                                    MyPlayerSurfaceHigh,
-                                    MyPlayerBlack,
-                                    MyPlayerSurface
+                            if (isCrimson) {
+                                Brush.linearGradient(
+                                    colors = listOf(CrimsonRoyalBlue, CrimsonInkNavy)
                                 )
-                            )
+                            } else {
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        MyPlayerSurfaceHigh,
+                                        MyPlayerBlack,
+                                        MyPlayerSurface
+                                    )
+                                )
+                            }
                         )
                 ) {
-                    // Animated Canvas live preview
-                    MyPlayerAnimatedCanvasOverlay(
-                        enabled = myplayerState.enableAnimatedCanvas,
-                        isPlaying = true
-                    )
-                    // Blur & Progressive Blur live preview
-                    MyPlayerAtmosphereBlurBox(state = myplayerState)
+                    if (!isCrimson) {
+                        MyPlayerAnimatedCanvasOverlay(
+                            enabled = myplayerState.enableAnimatedCanvas,
+                            isPlaying = true
+                        )
+                        MyPlayerAtmosphereBlurBox(state = myplayerState)
+                    }
 
                     Column(
                         modifier = Modifier
@@ -17162,15 +17204,18 @@ fun MyPlayerAppearanceSettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = MyPlayerAccentGreen.copy(alpha = 0.18f),
-                                    border = BorderStroke(1.dp, MyPlayerAccentGreen.copy(alpha = 0.5f))
+                                    shape = themeCircleOrSquare(),
+                                    color = if (isCrimson) CrimsonGold else MyPlayerAccentGreen.copy(alpha = 0.18f),
+                                    border = BorderStroke(
+                                        width = if (isCrimson) 2.dp else 1.dp,
+                                        color = if (isCrimson) CrimsonDayInk else MyPlayerAccentGreen.copy(alpha = 0.5f)
+                                    )
                                 ) {
                                     Text(
                                         text = "LIVE PREVIEW • ${myplayerState.playerStyle.title.uppercase()}",
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = MyPlayerAccentGreen,
+                                        color = if (isCrimson) CrimsonDayInk else MyPlayerAccentGreen,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                     )
                                 }
@@ -17178,7 +17223,8 @@ fun MyPlayerAppearanceSettingsScreen(
                                     Text(
                                         text = "Blur ${(blurRatio * 50).toInt()}px",
                                         fontSize = 11.sp,
-                                        color = MyPlayerTextSecondary
+                                        fontWeight = if (isCrimson) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (isCrimson) Color.White else MyPlayerTextSecondary
                                     )
                                 }
                             }
@@ -17192,12 +17238,12 @@ fun MyPlayerAppearanceSettingsScreen(
                             modifier = Modifier.fillMaxWidth(),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (myplayerState.highQualityBloom) {
+                            if (myplayerState.highQualityBloom && !isCrimson) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth(0.85f)
                                         .height(44.dp)
-                                        .clip(RoundedCornerShape(22.dp))
+                                        .clip(themeShape(22.dp))
                                         .background(
                                             Brush.horizontalGradient(
                                                 colors = listOf(
@@ -17210,15 +17256,20 @@ fun MyPlayerAppearanceSettingsScreen(
                                         )
                                 )
                             }
+                            val previewBaseColor = if (isCrimson) Color.White else MyPlayerTextPrimary
                             val previewTextStyle = if (myplayerState.lyricsShader) {
                                 androidx.compose.ui.text.TextStyle(
                                     brush = Brush.linearGradient(
-                                        colors = listOf(
-                                            MyPlayerTextPrimary,
-                                            MyPlayerAccentGreen,
-                                            Color(0xFF38BDF8),
-                                            MyPlayerTextPrimary
-                                        ),
+                                        colors = if (isCrimson) {
+                                            listOf(Color.White, CrimsonGold, Color.White)
+                                        } else {
+                                            listOf(
+                                                MyPlayerTextPrimary,
+                                                MyPlayerAccentGreen,
+                                                Color(0xFF38BDF8),
+                                                MyPlayerTextPrimary
+                                            )
+                                        },
                                         start = Offset(shaderShift, 0f),
                                         end = Offset(shaderShift + 260f, 80f)
                                     ),
@@ -17226,22 +17277,22 @@ fun MyPlayerAppearanceSettingsScreen(
                                     fontWeight = FontWeight.ExtraBold,
                                     shadow = if (myplayerState.highQualityBloom) {
                                         Shadow(
-                                            color = MyPlayerAccentGreen.copy(alpha = 0.75f),
-                                            offset = Offset.Zero,
-                                            blurRadius = 24f
+                                            color = if (isCrimson) CrimsonDayInk else MyPlayerAccentGreen.copy(alpha = 0.75f),
+                                            offset = if (isCrimson) Offset(2f, 2f) else Offset.Zero,
+                                            blurRadius = if (isCrimson) 0f else 24f
                                         )
                                     } else null
                                 )
                             } else {
                                 androidx.compose.ui.text.TextStyle(
-                                    color = MyPlayerTextPrimary,
+                                    color = previewBaseColor,
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     shadow = if (myplayerState.highQualityBloom) {
                                         Shadow(
-                                            color = MyPlayerAccentGreen.copy(alpha = 0.65f),
-                                            offset = Offset.Zero,
-                                            blurRadius = 22f
+                                            color = if (isCrimson) CrimsonDayInk else MyPlayerAccentGreen.copy(alpha = 0.65f),
+                                            offset = if (isCrimson) Offset(2f, 2f) else Offset.Zero,
+                                            blurRadius = if (isCrimson) 0f else 22f
                                         )
                                     } else null
                                 )
@@ -17266,13 +17317,14 @@ fun MyPlayerAppearanceSettingsScreen(
                                     if (myplayerState.smoothAnimations) add("60fps Anim")
                                 }.joinToString(" • ").ifBlank { "Standard Visuals" },
                                 fontSize = 11.sp,
-                                color = MyPlayerTextSecondary
+                                fontWeight = if (isCrimson) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (isCrimson) Color.White.copy(alpha = 0.9f) else MyPlayerTextSecondary
                             )
                             Text(
                                 text = "Switch Style →",
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MyPlayerAccentGreen,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (isCrimson) CrimsonGold else MyPlayerAccentGreen,
                                 modifier = Modifier.clickable(onClick = onOpenStylesPicker)
                             )
                         }
@@ -17283,14 +17335,20 @@ fun MyPlayerAppearanceSettingsScreen(
 
         // 1. Customize Player Row -> Opens the 6-Style Pager (including Radial MyPlayer!)
         item {
-            Text("Player appearance", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MyPlayerTextSecondary)
+            Text(
+                if (isCrimson) "PLAYER APPEARANCE" else "Player appearance",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = if (isCrimson) CrimsonDayInk else MyPlayerTextSecondary
+            )
             Spacer(Modifier.height(6.dp))
             Surface(
-                shape = RoundedCornerShape(22.dp),
+                shape = themeShape(22.dp),
                 color = MyPlayerSurface,
-                border = BorderStroke(1.dp, MyPlayerCardBorder),
+                border = BorderStroke(cardBorderWidth, MyPlayerCardBorder),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
                     .clickable(onClick = onOpenStylesPicker)
             ) {
                 Row(
@@ -17299,23 +17357,41 @@ fun MyPlayerAppearanceSettingsScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(MyPlayerAccentGreen.copy(alpha = 0.16f)),
+                            .size(44.dp)
+                            .brutalistShadow(offsetX = 2.dp, offsetY = 2.dp)
+                            .clip(themeCircleOrSquare())
+                            .background(if (isCrimson) CrimsonGold else MyPlayerAccentGreen.copy(alpha = 0.16f))
+                            .then(
+                                if (isCrimson) Modifier.border(2.dp, CrimsonDayInk, RectangleShape)
+                                else Modifier
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Default.Album, null, tint = MyPlayerAccentGreen)
+                        Icon(
+                            Icons.Default.Album,
+                            null,
+                            tint = if (isCrimson) CrimsonDayInk else MyPlayerAccentGreen
+                        )
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Customize player style", fontWeight = FontWeight.Bold, color = MyPlayerTextPrimary)
+                        Text(
+                            "Customize player style",
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MyPlayerTextPrimary
+                        )
                         Text(
                             "Active: ${myplayerState.playerStyle.title} • Tap to switch (Radial, Turntable, Poster, Timeline, Lyrics)",
                             fontSize = 12.sp,
-                            color = MyPlayerAccentGreen
+                            fontWeight = if (isCrimson) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (isCrimson) CrimsonHeroRed else MyPlayerAccentGreen
                         )
                     }
-                    Icon(Icons.Default.ChevronRight, null, tint = MyPlayerTextSecondary)
+                    Icon(
+                        Icons.Default.ChevronRight,
+                        null,
+                        tint = if (isCrimson) CrimsonDayInk else MyPlayerTextSecondary
+                    )
                 }
             }
         }
@@ -17323,10 +17399,12 @@ fun MyPlayerAppearanceSettingsScreen(
         // 2. Player & Lyrics Visual Toggles
         item {
             Surface(
-                shape = RoundedCornerShape(24.dp),
+                shape = cardShape,
                 color = MyPlayerSurface,
-                border = BorderStroke(1.dp, MyPlayerCardBorder),
-                modifier = Modifier.fillMaxWidth()
+                border = BorderStroke(cardBorderWidth, MyPlayerCardBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     MyPlayerSwitchRow(
@@ -17380,19 +17458,26 @@ fun MyPlayerAppearanceSettingsScreen(
 
         // 3. Theme Mode & Accent Palette
         item {
-            Text("Theme & Accent Palette", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MyPlayerTextSecondary)
+            Text(
+                if (isCrimson) "THEME & ACCENT PALETTE" else "Theme & Accent Palette",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = if (isCrimson) CrimsonDayInk else MyPlayerTextSecondary
+            )
             Spacer(Modifier.height(6.dp))
             Surface(
-                shape = RoundedCornerShape(24.dp),
+                shape = cardShape,
                 color = MyPlayerSurface,
-                border = BorderStroke(1.dp, MyPlayerCardBorder),
-                modifier = Modifier.fillMaxWidth()
+                border = BorderStroke(cardBorderWidth, MyPlayerCardBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("UI Theme Style", fontWeight = FontWeight.Bold, color = MyPlayerTextPrimary, fontSize = 15.sp)
+                        Text("UI Theme Style", fontWeight = FontWeight.ExtraBold, color = MyPlayerTextPrimary, fontSize = 15.sp)
                         Text(
-                            text = "Choose Original UI or Light-only Neo-Brutalist Crimson UI",
+                            text = "Switch live between Original UI and Light-only Neo-Brutalist Crimson UI (no restart)",
                             color = MyPlayerTextSecondary,
                             fontSize = 12.sp
                         )
@@ -17402,7 +17487,7 @@ fun MyPlayerAppearanceSettingsScreen(
                             onSelectTheme = { ThemeState.setUiTheme(it) }
                         )
                     }
-                    if (!ThemeState.isCrimsonTheme) {
+                    if (!isCrimson) {
                         MyPlayerSwitchRow(
                             title = "Dark Mode",
                             subtitle = if (ThemeState.isDarkMode) "Night theme active across all screens" else "Day light theme active",
@@ -17423,27 +17508,39 @@ fun MyPlayerAppearanceSettingsScreen(
                     } else {
                         Text(
                             text = "Crimson UI runs strictly in Light Mode. Switch to Original UI to use Dark Mode.",
-                            color = MyPlayerTextSecondary,
+                            color = CrimsonHeroRed,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.Bold
+                        )
+                        CrimsonColorCustomizerSection(
+                            palette = ThemeState.crimsonPalette,
+                            onUpdateSlot = { slot, color -> ThemeState.updateCrimsonColor(slot, color) },
+                            onApplyPreset = { chosen -> ThemeState.setCrimsonPalette(chosen) },
+                            onReset = { ThemeState.resetCrimsonPalette() }
                         )
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Accent Color", fontWeight = FontWeight.Bold, color = MyPlayerTextPrimary, fontSize = 15.sp)
+                        Text("Accent Color", fontWeight = FontWeight.ExtraBold, color = MyPlayerTextPrimary, fontSize = 15.sp)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             items(MyPlayerAccentOption.entries) { option ->
                                 val selected = myplayerState.accentOption == option
                                 Surface(
-                                    shape = RoundedCornerShape(20.dp),
-                                    color = if (selected) option.color.copy(alpha = 0.22f) else MyPlayerSurfaceHigh,
+                                    shape = themeShape(20.dp),
+                                    color = if (isCrimson) {
+                                        if (selected) CrimsonGold else CrimsonDaySurface
+                                    } else {
+                                        if (selected) option.color.copy(alpha = 0.22f) else MyPlayerSurfaceHigh
+                                    },
                                     border = BorderStroke(
-                                        width = if (selected) 1.5.dp else 1.dp,
-                                        color = if (selected) option.color else MyPlayerCardBorder
+                                        width = if (isCrimson) 2.dp else if (selected) 1.5.dp else 1.dp,
+                                        color = if (isCrimson) CrimsonDayInk else if (selected) option.color else MyPlayerCardBorder
                                     ),
-                                    modifier = Modifier.clickable {
-                                        myplayerState.accentOption = option
-                                        myplayerState.saveAppearanceToPrefs()
-                                    }
+                                    modifier = Modifier
+                                        .brutalistShadow(offsetX = 2.dp, offsetY = 2.dp)
+                                        .clickable {
+                                            myplayerState.accentOption = option
+                                            myplayerState.saveAppearanceToPrefs()
+                                        }
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
@@ -17453,14 +17550,18 @@ fun MyPlayerAppearanceSettingsScreen(
                                         Box(
                                             modifier = Modifier
                                                 .size(14.dp)
-                                                .clip(CircleShape)
+                                                .clip(themeCircleOrSquare())
                                                 .background(option.color)
+                                                .then(
+                                                    if (isCrimson) Modifier.border(1.5.dp, CrimsonDayInk, RectangleShape)
+                                                    else Modifier
+                                                )
                                         )
                                         Text(
                                             text = option.label,
                                             fontSize = 12.sp,
-                                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
-                                            color = if (selected) option.color else MyPlayerTextPrimary
+                                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                            color = if (isCrimson) CrimsonDayInk else if (selected) option.color else MyPlayerTextPrimary
                                         )
                                     }
                                 }
@@ -17473,13 +17574,20 @@ fun MyPlayerAppearanceSettingsScreen(
 
         // 4. Global Appearance (Blur, Progressive Blur, Blur Strength, Smooth Animations)
         item {
-            Text("Global Appearance", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MyPlayerTextSecondary)
+            Text(
+                if (isCrimson) "GLOBAL APPEARANCE" else "Global Appearance",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = if (isCrimson) CrimsonDayInk else MyPlayerTextSecondary
+            )
             Spacer(Modifier.height(6.dp))
             Surface(
-                shape = RoundedCornerShape(24.dp),
+                shape = cardShape,
                 color = MyPlayerSurface,
-                border = BorderStroke(1.dp, MyPlayerCardBorder),
-                modifier = Modifier.fillMaxWidth()
+                border = BorderStroke(cardBorderWidth, MyPlayerCardBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     MyPlayerSwitchRow(
@@ -17506,7 +17614,11 @@ fun MyPlayerAppearanceSettingsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text("Blur strength", fontWeight = FontWeight.Bold, color = MyPlayerTextPrimary)
-                            Text("${myplayerState.blurStrengthPx.toInt()}px", color = MyPlayerAccentGreen, fontWeight = FontWeight.Bold)
+                            Text(
+                                "${myplayerState.blurStrengthPx.toInt()}px",
+                                color = if (isCrimson) CrimsonHeroRed else MyPlayerAccentGreen,
+                                fontWeight = FontWeight.ExtraBold
+                            )
                         }
                         Slider(
                             value = myplayerState.blurStrengthPx,
@@ -17518,8 +17630,9 @@ fun MyPlayerAppearanceSettingsScreen(
                             },
                             valueRange = 0f..50f,
                             colors = SliderDefaults.colors(
-                                thumbColor = MyPlayerAccentGreen,
-                                activeTrackColor = MyPlayerAccentGreen
+                                thumbColor = if (isCrimson) CrimsonDayInk else MyPlayerAccentGreen,
+                                activeTrackColor = if (isCrimson) CrimsonHeroRed else MyPlayerAccentGreen,
+                                inactiveTrackColor = if (isCrimson) CrimsonDaySurfaceHigh else Color.Unspecified
                             )
                         )
                     }
@@ -17771,6 +17884,22 @@ fun MyPlayerAudioFxScreen(
     var lowCrossoverHz by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.lowCrossoverHz) }
     var highCrossoverHz by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.highCrossoverHz) }
     var headphoneSurroundPlus by remember { mutableStateOf(MyPlayerAudioFxDspBridge.headphoneSurroundPlus) }
+    var soundstageWidth by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.soundstageWidth) }
+    var band1SubDepth by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band1SubDepth) }
+    var band1SubSpeedHz by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band1SubSpeedHz) }
+    var band1SubAngleDeg by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band1SubAngleDeg) }
+    var band2BassDepth by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band2BassDepth) }
+    var band2BassSpeedHz by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band2BassSpeedHz) }
+    var band2BassAngleDeg by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band2BassAngleDeg) }
+    var band3MidDepth by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band3MidDepth) }
+    var band3MidSpeedHz by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band3MidSpeedHz) }
+    var band3MidAngleDeg by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band3MidAngleDeg) }
+    var band4PresenceDepth by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band4PresenceDepth) }
+    var band4PresenceSpeedHz by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band4PresenceSpeedHz) }
+    var band4PresenceAngleDeg by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band4PresenceAngleDeg) }
+    var band5AirDepth by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band5AirDepth) }
+    var band5AirSpeedHz by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band5AirSpeedHz) }
+    var band5AirAngleDeg by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band5AirAngleDeg) }
     var eightDEnabled by remember { mutableStateOf(MyPlayerAudioFxDspBridge.eightDEnabled) }
     var eightDRotationSpeedHz by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.eightDRotationSpeedHz) }
     var eightDDepth by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.eightDDepth) }
@@ -17793,7 +17922,12 @@ fun MyPlayerAudioFxScreen(
         midOrbitDepth, midOrbitSpeedHz, midOrbitAngleDeg,
         highOrbitDepth, highOrbitSpeedHz, highOrbitAngleDeg,
         stereoImagerEnabled,
-        lowWidth, midWidth, highWidth, lowCrossoverHz, highCrossoverHz, headphoneSurroundPlus,
+        lowWidth, midWidth, highWidth, lowCrossoverHz, highCrossoverHz, headphoneSurroundPlus, soundstageWidth,
+        band1SubDepth, band1SubSpeedHz, band1SubAngleDeg,
+        band2BassDepth, band2BassSpeedHz, band2BassAngleDeg,
+        band3MidDepth, band3MidSpeedHz, band3MidAngleDeg,
+        band4PresenceDepth, band4PresenceSpeedHz, band4PresenceAngleDeg,
+        band5AirDepth, band5AirSpeedHz, band5AirAngleDeg,
         eightDEnabled, eightDRotationSpeedHz, eightDDepth, eightDReverbLevel,
         volumeExponent, volumeLimit
     ) {
@@ -17823,6 +17957,22 @@ fun MyPlayerAudioFxScreen(
         MyPlayerAudioFxDspBridge.lowCrossoverHz = lowCrossoverHz
         MyPlayerAudioFxDspBridge.highCrossoverHz = highCrossoverHz
         MyPlayerAudioFxDspBridge.headphoneSurroundPlus = headphoneSurroundPlus
+        MyPlayerAudioFxDspBridge.soundstageWidth = soundstageWidth
+        MyPlayerAudioFxDspBridge.band1SubDepth = band1SubDepth
+        MyPlayerAudioFxDspBridge.band1SubSpeedHz = band1SubSpeedHz
+        MyPlayerAudioFxDspBridge.band1SubAngleDeg = band1SubAngleDeg
+        MyPlayerAudioFxDspBridge.band2BassDepth = band2BassDepth
+        MyPlayerAudioFxDspBridge.band2BassSpeedHz = band2BassSpeedHz
+        MyPlayerAudioFxDspBridge.band2BassAngleDeg = band2BassAngleDeg
+        MyPlayerAudioFxDspBridge.band3MidDepth = band3MidDepth
+        MyPlayerAudioFxDspBridge.band3MidSpeedHz = band3MidSpeedHz
+        MyPlayerAudioFxDspBridge.band3MidAngleDeg = band3MidAngleDeg
+        MyPlayerAudioFxDspBridge.band4PresenceDepth = band4PresenceDepth
+        MyPlayerAudioFxDspBridge.band4PresenceSpeedHz = band4PresenceSpeedHz
+        MyPlayerAudioFxDspBridge.band4PresenceAngleDeg = band4PresenceAngleDeg
+        MyPlayerAudioFxDspBridge.band5AirDepth = band5AirDepth
+        MyPlayerAudioFxDspBridge.band5AirSpeedHz = band5AirSpeedHz
+        MyPlayerAudioFxDspBridge.band5AirAngleDeg = band5AirAngleDeg
         MyPlayerAudioFxDspBridge.eightDEnabled = eightDEnabled
         MyPlayerAudioFxDspBridge.eightDRotationSpeedHz = eightDRotationSpeedHz
         MyPlayerAudioFxDspBridge.eightDDepth = eightDDepth
@@ -18010,7 +18160,7 @@ fun MyPlayerAudioFxScreen(
                     // Quick jump to 10-Band Rainbow ISO Equalizer & AutoEQ
                     Surface(
                         onClick = { onOpenEqualizer?.invoke() ?: run { subScreen = AudioFxSubScreen.Equalizer10 } },
-                        shape = RoundedCornerShape(24.dp),
+                        shape = themeShape(24.dp),
                         color = MyPlayerSurface,
                         border = BorderStroke(1.dp, if (myplayerState.eqEnabled) MyPlayerAccentGreen.copy(alpha = 0.65f) else MyPlayerCardBorder),
                         modifier = Modifier.fillMaxWidth()
@@ -18027,7 +18177,7 @@ fun MyPlayerAudioFxScreen(
                                     text = "10-Band ISO Equalizer & AutoEQ",
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    color = MyPlayerTextPrimary
                                 )
                                 Text(
                                     text = if (myplayerState.eqEnabled) "Active • Graph Editor, 10-Band Sliders & Headphone AutoEQ"
@@ -18059,7 +18209,7 @@ fun MyPlayerAudioFxScreen(
 
         // ── CARD 0: APPLE MUSIC STYLE EQUAL-POWER CROSSFADE ────────────────
         Surface(
-                shape = RoundedCornerShape(28.dp),
+                shape = themeShape(28.dp),
                 color = MyPlayerSurface,
                 border = BorderStroke(1.dp, if (myplayerState.autoCrossfade || myplayerState.manualCrossfade) MyPlayerAccentGreen.copy(alpha = 0.65f) else MyPlayerCardBorder),
                 modifier = Modifier.fillMaxWidth()
@@ -18121,7 +18271,7 @@ fun MyPlayerAudioFxScreen(
                                 com.myplayer.app.playback.dsp.MyPlayerCrossmixStyle.entries.forEach { styleOption ->
                                     val isSelected = selectedCrossmixStyle == styleOption
                                     Surface(
-                                        shape = RoundedCornerShape(50),
+                                        shape = themeCircleOrSquare(),
                                         color = if (isSelected) MyPlayerAccentGreen.copy(alpha = 0.22f) else MyPlayerSurfaceHigh,
                                         border = BorderStroke(
                                             1.dp,
@@ -18169,7 +18319,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                shape = RoundedCornerShape(28.dp),
+                shape = themeShape(28.dp),
 
 
 
@@ -18177,7 +18327,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                border = BorderStroke(1.dp, MyPlayerCardBorder),
+                border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
 
 
 
@@ -18213,7 +18363,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(themeShape(18.dp))
 
 
 
@@ -18221,7 +18371,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                            .border(1.dp, if (ThemeState.isDarkMode) Color(0xFF181820) else Color(0xFF22232B), RoundedCornerShape(18.dp))
+                            .border(1.dp, if (ThemeState.isDarkMode) Color(0xFF181820) else Color(0xFF22232B), themeShape(18.dp))
 
 
 
@@ -18333,7 +18483,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                                        shape = RoundedCornerShape(20.dp),
+                                        shape = themeShape(20.dp),
 
 
 
@@ -18680,7 +18830,7 @@ fun MyPlayerAudioFxScreen(
 
         // ── CARD 1B: UNIFIED 8D / 16D SPATIAL ORBIT & 3-BAND STEREO IMAGER ────
         Surface(
-            shape = RoundedCornerShape(28.dp),
+            shape = themeShape(28.dp),
             color = MyPlayerSurface,
             border = BorderStroke(
                 1.dp,
@@ -18700,10 +18850,10 @@ fun MyPlayerAudioFxScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "8D / 16D Spatial & 3-Band Imager",
+                            text = "8D / 16D / 5-Band Split & Soundstage",
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = MyPlayerTextPrimary
                         )
                         Text(
                             text = when (orbitMode) {
@@ -18711,8 +18861,10 @@ fun MyPlayerAudioFxScreen(
                                     "Full-mix 360° binaural orbit around your head (use headphones)"
                                 com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.MODE_16D ->
                                     "Bass anchored deep, Vocals orbiting clockwise, Highs counter-orbiting"
+                                com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.MODE_5BAND_SPLIT ->
+                                    "5 independent rotating bands (20–40, 60–150, 150–2k, 2k–8k, 8k–16k Hz) + wide soundstage"
                                 else ->
-                                    "Rotating 8D/16D orbit + independent Bass, Mid & Treble 3D width"
+                                    "Rotating 8D/16D/5-Band Split orbit + wide out-of-head soundstage"
                             },
                             fontSize = 12.sp,
                             color = MyPlayerTextSecondary
@@ -18738,6 +18890,12 @@ fun MyPlayerAudioFxScreen(
                             eightDReverbLevel = 0.4f
                             stereoImagerEnabled = false
                             headphoneSurroundPlus = false
+                            soundstageWidth = 1.0f
+                            band1SubDepth = 0.55f; band1SubSpeedHz = 0.05f; band1SubAngleDeg = 0f
+                            band2BassDepth = 0.75f; band2BassSpeedHz = -0.09f; band2BassAngleDeg = 72f
+                            band3MidDepth = 0.88f; band3MidSpeedHz = 0.13f; band3MidAngleDeg = 144f
+                            band4PresenceDepth = 0.92f; band4PresenceSpeedHz = -0.18f; band4PresenceAngleDeg = 216f
+                            band5AirDepth = 0.95f; band5AirSpeedHz = 0.24f; band5AirAngleDeg = 288f
                         },
                         modifier = Modifier.size(40.dp)
                     ) {
@@ -18761,24 +18919,41 @@ fun MyPlayerAudioFxScreen(
 
                 Spacer(Modifier.height(10.dp))
 
-                // Mode Selector Pills: Off | 8D Audio | 16D Split
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Mode Selector Pills: Off | 8D Audio | 16D Split | 5-Band Split
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.entries.forEach { mode ->
                         val selected = orbitMode == mode
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = if (selected) MyPlayerTextPrimary else MyPlayerSurfaceHigh,
-                            modifier = Modifier.clickable {
-                                orbitMode = mode
-                                eightDEnabled = mode != com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.OFF
-                            }
+                            shape = themeShape(20.dp),
+                            color = when {
+                                selected && ThemeState.isCrimsonTheme -> CrimsonHeroRed
+                                selected -> MyPlayerTextPrimary
+                                else -> MyPlayerSurfaceHigh
+                            },
+                            border = if (ThemeState.isCrimsonTheme) BorderStroke(2.dp, CrimsonDayInk) else null,
+                            modifier = Modifier
+                                .brutalistShadow(offsetX = 2.dp, offsetY = 2.dp)
+                                .clickable {
+                                    orbitMode = mode
+                                    eightDEnabled = mode != com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.OFF
+                                    if (mode == com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.MODE_5BAND_SPLIT && soundstageWidth < 1.50f) {
+                                        soundstageWidth = 1.55f
+                                    }
+                                }
                         ) {
                             Text(
                                 text = mode.label,
                                 fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (selected) Color.Black else Color.White,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                fontWeight = FontWeight.Bold,
+                                color = when {
+                                    selected && ThemeState.isCrimsonTheme -> Color.White
+                                    selected -> if (ThemeState.isDarkMode) Color.Black else Color.White
+                                    else -> MyPlayerTextPrimary
+                                },
+                                modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp)
                             )
                         }
                     }
@@ -18797,7 +18972,7 @@ fun MyPlayerAudioFxScreen(
                                 val (d, rev) = depthRev
                                 val active = kotlin.math.abs(orbitSpeedHz - spd) < 0.01f && kotlin.math.abs(orbitDepth - d) < 0.02f
                                 Surface(
-                                    shape = RoundedCornerShape(16.dp),
+                                    shape = themeShape(16.dp),
                                     color = if (active) MyPlayerAccentGreen else MyPlayerSurfaceHigh,
                                     modifier = Modifier.clickable {
                                         orbitSpeedHz = spd
@@ -18811,7 +18986,7 @@ fun MyPlayerAudioFxScreen(
                                         text = label,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (active) Color.Black else Color.White,
+                                        color = if (active) (if (ThemeState.isCrimsonTheme) Color.White else Color.Black) else MyPlayerTextPrimary,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                     )
                                 }
@@ -18859,7 +19034,7 @@ fun MyPlayerAudioFxScreen(
                                 text = "16D Per-Frequency Depth, Rotation & Angle",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = MyPlayerTextPrimary
                             )
                             Spacer(Modifier.height(8.dp))
 
@@ -18874,9 +19049,9 @@ fun MyPlayerAudioFxScreen(
                                 onAngleChange: (Float) -> Unit
                             ) {
                                 Surface(
-                                    shape = RoundedCornerShape(16.dp),
+                                    shape = themeShape(16.dp),
                                     color = MyPlayerSurfaceHigh.copy(alpha = 0.55f),
-                                    border = BorderStroke(1.dp, MyPlayerCardBorder),
+                                    border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
                                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                                 ) {
                                     Column(modifier = Modifier.padding(12.dp)) {
@@ -18945,6 +19120,112 @@ fun MyPlayerAudioFxScreen(
                                 onAngleChange = { highOrbitAngleDeg = it }
                             )
                         }
+
+                        if (orbitMode == com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.MODE_5BAND_SPLIT) {
+                            Spacer(Modifier.height(12.dp))
+                            HorizontalDivider(color = MyPlayerCardBorder)
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                text = "5-Band Split Independent Rotation (Wide Stage)",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MyPlayerTextPrimary
+                            )
+                            Text(
+                                text = "Each frequency zone rotates independently with progressive stereo widening",
+                                fontSize = 11.sp,
+                                color = MyPlayerTextSecondary
+                            )
+                            Spacer(Modifier.height(8.dp))
+
+                            @Composable
+                            fun fiveBandOrbitCard(
+                                title: String,
+                                bandDepth: Float,
+                                onDepthChange: (Float) -> Unit,
+                                bandSpeed: Float,
+                                onSpeedChange: (Float) -> Unit,
+                                bandAngle: Float,
+                                onAngleChange: (Float) -> Unit
+                            ) {
+                                Surface(
+                                    shape = themeShape(16.dp),
+                                    color = MyPlayerSurfaceHigh.copy(alpha = 0.65f),
+                                    border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp)
+                                        .brutalistShadow(offsetX = 2.dp, offsetY = 2.dp)
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp)) {
+                                        Text(
+                                            text = title,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = MyPlayerAccentGreen
+                                        )
+                                        Spacer(Modifier.height(6.dp))
+                                        MyPlayerLabeledSlider(
+                                            label = "Orbit Depth",
+                                            valueText = "${(bandDepth * 100).roundToInt()}%",
+                                            value = bandDepth,
+                                            valueRange = 0f..1f,
+                                            onValueChange = onDepthChange
+                                        )
+                                        val dir = when {
+                                            bandSpeed > 0.01f -> "CW"
+                                            bandSpeed < -0.01f -> "CCW"
+                                            else -> "Fixed"
+                                        }
+                                        MyPlayerLabeledSlider(
+                                            label = "Rotation Speed",
+                                            valueText = "${"%.2f".format(bandSpeed)} Hz ($dir)",
+                                            value = bandSpeed,
+                                            valueRange = -0.45f..0.45f,
+                                            onValueChange = onSpeedChange
+                                        )
+                                        MyPlayerLabeledSlider(
+                                            label = "Start Angle",
+                                            valueText = "${bandAngle.roundToInt()}°",
+                                            value = bandAngle,
+                                            valueRange = -180f..180f,
+                                            onValueChange = onAngleChange
+                                        )
+                                    }
+                                }
+                            }
+
+                            fiveBandOrbitCard(
+                                title = "Band 1 · Sub-Bass (20 – 40 Hz)",
+                                bandDepth = band1SubDepth, onDepthChange = { band1SubDepth = it },
+                                bandSpeed = band1SubSpeedHz, onSpeedChange = { band1SubSpeedHz = it },
+                                bandAngle = band1SubAngleDeg, onAngleChange = { band1SubAngleDeg = it }
+                            )
+                            fiveBandOrbitCard(
+                                title = "Band 2 · Punch Bass (60 – 150 Hz)",
+                                bandDepth = band2BassDepth, onDepthChange = { band2BassDepth = it },
+                                bandSpeed = band2BassSpeedHz, onSpeedChange = { band2BassSpeedHz = it },
+                                bandAngle = band2BassAngleDeg, onAngleChange = { band2BassAngleDeg = it }
+                            )
+                            fiveBandOrbitCard(
+                                title = "Band 3 · Mids & Vocals (150 – 2000 Hz)",
+                                bandDepth = band3MidDepth, onDepthChange = { band3MidDepth = it },
+                                bandSpeed = band3MidSpeedHz, onSpeedChange = { band3MidSpeedHz = it },
+                                bandAngle = band3MidAngleDeg, onAngleChange = { band3MidAngleDeg = it }
+                            )
+                            fiveBandOrbitCard(
+                                title = "Band 4 · Presence (2000 – 8000 Hz)",
+                                bandDepth = band4PresenceDepth, onDepthChange = { band4PresenceDepth = it },
+                                bandSpeed = band4PresenceSpeedHz, onSpeedChange = { band4PresenceSpeedHz = it },
+                                bandAngle = band4PresenceAngleDeg, onAngleChange = { band4PresenceAngleDeg = it }
+                            )
+                            fiveBandOrbitCard(
+                                title = "Band 5 · Air & Brilliance (8000 – 16000 Hz)",
+                                bandDepth = band5AirDepth, onDepthChange = { band5AirDepth = it },
+                                bandSpeed = band5AirSpeedHz, onSpeedChange = { band5AirSpeedHz = it },
+                                bandAngle = band5AirAngleDeg, onAngleChange = { band5AirAngleDeg = it }
+                            )
+                        }
                     }
                 }
 
@@ -19005,6 +19286,61 @@ fun MyPlayerAudioFxScreen(
                 HorizontalDivider(color = MyPlayerCardBorder)
                 Spacer(Modifier.height(12.dp))
 
+                // Master Soundstage Widener (Mid/Side + Haas Out-of-Head Stage)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Soundstage Widener",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MyPlayerTextPrimary
+                    )
+                    Text(
+                        text = "Expands stereo width & out-of-head binaural depth across all bands",
+                        fontSize = 12.sp,
+                        color = MyPlayerTextSecondary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            "Normal" to 1.0f,
+                            "Wide" to 1.50f,
+                            "Concert" to 1.85f,
+                            "Ultra Wide" to 2.20f
+                        ).forEach { (label, wVal) ->
+                            val active = kotlin.math.abs(soundstageWidth - wVal) < 0.04f
+                            Surface(
+                                shape = themeShape(14.dp),
+                                color = if (active) MyPlayerAccentGreen else MyPlayerSurfaceHigh,
+                                border = if (ThemeState.isCrimsonTheme) BorderStroke(2.dp, CrimsonDayInk) else null,
+                                modifier = Modifier
+                                    .brutalistShadow(offsetX = 2.dp, offsetY = 2.dp)
+                                    .clickable { soundstageWidth = wVal }
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (active) (if (ThemeState.isCrimsonTheme) Color.White else Color.Black) else MyPlayerTextPrimary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                    MyPlayerLabeledSlider(
+                        label = "Soundstage Width",
+                        valueText = "${(soundstageWidth * 100).roundToInt()}%",
+                        value = soundstageWidth,
+                        valueRange = 1.0f..2.2f,
+                        onValueChange = { soundstageWidth = it }
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+                HorizontalDivider(color = MyPlayerCardBorder)
+                Spacer(Modifier.height(10.dp))
+
                 // Headphone Surround+ Toggle
                 MyPlayerSwitchRow(
                     title = "Headphone Surround+",
@@ -19021,7 +19357,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                shape = RoundedCornerShape(28.dp),
+                shape = themeShape(28.dp),
 
 
 
@@ -19029,7 +19365,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                border = BorderStroke(1.dp, MyPlayerCardBorder),
+                border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
 
 
 
@@ -19065,7 +19401,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(themeShape(18.dp))
 
 
 
@@ -19073,7 +19409,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                            .border(1.dp, if (ThemeState.isDarkMode) Color(0xFF181820) else Color(0xFF22232B), RoundedCornerShape(18.dp))
+                            .border(1.dp, if (ThemeState.isDarkMode) Color(0xFF181820) else Color(0xFF22232B), themeShape(18.dp))
 
 
 
@@ -19173,7 +19509,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                                        shape = RoundedCornerShape(20.dp),
+                                        shape = themeShape(20.dp),
 
 
 
@@ -19436,7 +19772,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                                shape = RoundedCornerShape(20.dp),
+                                shape = themeShape(20.dp),
 
 
 
@@ -19531,7 +19867,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                shape = RoundedCornerShape(28.dp),
+                shape = themeShape(28.dp),
 
 
 
@@ -19539,7 +19875,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                border = BorderStroke(1.dp, MyPlayerCardBorder),
+                border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
 
 
 
@@ -19575,7 +19911,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                            .clip(RoundedCornerShape(20.dp))
+                            .clip(themeShape(20.dp))
 
 
 
@@ -19583,7 +19919,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                            .border(1.dp, MyPlayerCardBorder, RoundedCornerShape(20.dp))
+                            .border(1.dp, MyPlayerCardBorder, themeShape(20.dp))
 
 
 
@@ -19679,7 +20015,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                        shape = RoundedCornerShape(24.dp),
+                        shape = themeShape(24.dp),
 
 
 
@@ -19719,7 +20055,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                                        .clip(RoundedCornerShape(20.dp))
+                                        .clip(themeShape(20.dp))
 
 
 
@@ -19839,7 +20175,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                                    shape = RoundedCornerShape(20.dp),
+                                    shape = themeShape(20.dp),
 
 
 
@@ -20075,7 +20411,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                shape = RoundedCornerShape(24.dp),
+                shape = themeShape(24.dp),
 
 
 
@@ -20083,7 +20419,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                border = BorderStroke(1.dp, MyPlayerCardBorder),
+                border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
 
 
 
@@ -20126,7 +20462,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                shape = RoundedCornerShape(28.dp),
+                shape = themeShape(28.dp),
 
 
 
@@ -20134,7 +20470,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                border = BorderStroke(1.dp, MyPlayerCardBorder),
+                border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
 
 
 
@@ -20170,7 +20506,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                            .clip(RoundedCornerShape(20.dp))
+                            .clip(themeShape(20.dp))
 
 
 
@@ -20178,7 +20514,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                            .border(1.dp, MyPlayerCardBorder, RoundedCornerShape(20.dp))
+                            .border(1.dp, MyPlayerCardBorder, themeShape(20.dp))
 
 
 
@@ -20322,7 +20658,7 @@ fun MyPlayerAudioFxScreen(
                                 text = if (myplayerState.dolbyAtmosSurround) "Head Model 3D" else "Off",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = MyPlayerTextPrimary
                             )
                         }
                     }
@@ -20332,9 +20668,9 @@ fun MyPlayerAudioFxScreen(
 
         // ── CARD 6: PLAYBACK SPEED (NORMAL | SLOWED | SLOWED + REVERB | NIGHTCORE) ──
         Surface(
-            shape = RoundedCornerShape(28.dp),
+            shape = themeShape(28.dp),
             color = MyPlayerSurface,
-            border = BorderStroke(1.dp, MyPlayerCardBorder),
+            border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(18.dp)) {
@@ -20420,7 +20756,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                            shape = RoundedCornerShape(20.dp),
+                            shape = themeShape(20.dp),
 
 
 
@@ -20584,7 +20920,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                                shape = RoundedCornerShape(20.dp),
+                                shape = themeShape(20.dp),
 
 
 
@@ -20931,9 +21267,9 @@ fun MyPlayerAudioFxScreen(
 
         // ── CARD 7: EXPONENTIAL VOLUME ────────────────────────────────────────
         Surface(
-            shape = RoundedCornerShape(28.dp),
+            shape = themeShape(28.dp),
             color = MyPlayerSurface,
-            border = BorderStroke(1.dp, MyPlayerCardBorder),
+            border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(18.dp)) {
@@ -22907,33 +23243,12 @@ private fun MyPlayerSwitchRow(
 
 
             colors = SwitchDefaults.colors(
-
-
-
-                checkedThumbColor = if (ThemeState.isDarkMode) Color(0xFF16161D) else Color.White,
-
-
-
-                checkedTrackColor = if (ThemeState.isDarkMode) Color.White else Color(0xFF17171C),
-
-
-
-                uncheckedThumbColor = if (ThemeState.isDarkMode) Color(0xFF485060) else Color(0xFF9EA3AF),
-
-
-
-                uncheckedTrackColor = if (ThemeState.isDarkMode) Color(0xFF2C3240) else Color(0xFFE2E4E9),
-
-
-
-                uncheckedBorderColor = Color.Transparent,
-
-
-
-                checkedBorderColor = Color.Transparent
-
-
-
+                checkedThumbColor = if (ThemeState.isCrimsonTheme) Color.White else if (ThemeState.isDarkMode) Color(0xFF16161D) else Color.White,
+                checkedTrackColor = if (ThemeState.isCrimsonTheme) CrimsonHeroRed else if (ThemeState.isDarkMode) Color.White else Color(0xFF17171C),
+                uncheckedThumbColor = if (ThemeState.isCrimsonTheme) CrimsonDayInk else if (ThemeState.isDarkMode) Color(0xFF485060) else Color(0xFF9EA3AF),
+                uncheckedTrackColor = if (ThemeState.isCrimsonTheme) CrimsonDaySurfaceHigh else if (ThemeState.isDarkMode) Color(0xFF2C3240) else Color(0xFFE2E4E9),
+                uncheckedBorderColor = if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.Transparent,
+                checkedBorderColor = if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.Transparent
             )
 
 

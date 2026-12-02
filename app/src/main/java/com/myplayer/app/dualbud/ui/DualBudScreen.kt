@@ -1,5 +1,19 @@
 package com.myplayer.app.dualbud.ui
 
+import androidx.compose.ui.graphics.RectangleShape
+import com.myplayer.app.ui.theme.CrimsonDayBg
+import com.myplayer.app.ui.theme.CrimsonDayInk
+import com.myplayer.app.ui.theme.CrimsonDayMuted
+import com.myplayer.app.ui.theme.CrimsonDaySurface
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceHigh
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceLow
+import com.myplayer.app.ui.theme.CrimsonGold
+import com.myplayer.app.ui.theme.CrimsonHeroRed
+import com.myplayer.app.ui.theme.CrimsonRoyalBlue
+import com.myplayer.app.ui.theme.ThemeState
+import com.myplayer.app.ui.theme.brutalistShadow
+import com.myplayer.app.ui.theme.themeCircleOrSquare
+import com.myplayer.app.ui.theme.themeShape
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
@@ -104,7 +118,7 @@ fun DualBudScreen(
                     }
                     // Status Badge
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = themeShape(12.dp),
                         color = if (uiState.isEnabled) ClayPrimary.copy(alpha = 0.2f) else Color.Gray.copy(alpha = 0.2f),
                         modifier = Modifier.padding(end = 12.dp)
                     ) {
@@ -175,7 +189,7 @@ fun DualBudScreen(
                             containerColor = SurfaceLight,
                             contentColor = ClayPrimary
                         ),
-                        shape = RoundedCornerShape(20.dp),
+                        shape = themeShape(20.dp),
                         modifier = Modifier.padding(vertical = 4.dp)
                     ) {
                         Icon(Icons.Filled.SwapVert, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -222,7 +236,7 @@ fun DualBudScreen(
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (uiState.isEnabled) Color(0xFFD32F2F) else ClayPrimary
                         ),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = themeShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp)
@@ -284,7 +298,7 @@ fun DualBudScreen(
                     }
 
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
+                        shape = themeShape(10.dp),
                         color = ClayPrimary.copy(alpha = 0.15f)
                     ) {
                         Text(
@@ -317,7 +331,7 @@ fun DualBudScreen(
                         }
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = themeShape(16.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = ClayPrimary,
                         unfocusedBorderColor = SurfaceContainerHigh,
@@ -334,7 +348,7 @@ fun DualBudScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(themeShape(16.dp))
                         .background(SurfaceContainerLow)
                         .padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -346,7 +360,7 @@ fun DualBudScreen(
                     tabs.forEachIndexed { index, (label, icon) ->
                         val active = selectedPickerTab == index
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = themeShape(12.dp),
                             color = if (active) SurfaceLight else Color.Transparent,
                             modifier = Modifier
                                 .weight(1f)
@@ -608,7 +622,7 @@ private fun ChannelControlCard(
                 Box(
                     modifier = Modifier
                         .size(10.dp)
-                        .clip(CircleShape)
+                        .clip(themeCircleOrSquare())
                         .background(accentColor)
                 )
                 Spacer(Modifier.width(8.dp))
@@ -644,7 +658,7 @@ private fun ChannelControlCard(
                 album = song?.album,
                 modifier = Modifier
                     .size(64.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(themeShape(12.dp))
             )
 
             Spacer(Modifier.width(12.dp))
@@ -787,7 +801,7 @@ private fun OnlineSongPickerRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(themeShape(16.dp))
             .background(SurfaceContainerLow)
             .clickable(enabled = !isResolving, onClick = onClick)
             .padding(10.dp),
@@ -796,7 +810,7 @@ private fun OnlineSongPickerRow(
         Box(
             modifier = Modifier
                 .size(48.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(themeShape(10.dp))
                 .background(SurfaceContainerHigh),
             contentAlignment = Alignment.Center
         ) {
@@ -843,7 +857,7 @@ private fun OnlineSongPickerRow(
                 )
                 Spacer(Modifier.height(2.dp))
                 Surface(
-                    shape = RoundedCornerShape(6.dp),
+                    shape = themeShape(6.dp),
                     color = ClayPrimary.copy(alpha = 0.15f)
                 ) {
                     Text(
@@ -866,7 +880,7 @@ private fun DownloadedSongPickerRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(themeShape(16.dp))
             .background(SurfaceContainerLow)
             .clickable(onClick = onClick)
             .padding(10.dp),
@@ -875,7 +889,7 @@ private fun DownloadedSongPickerRow(
         Box(
             modifier = Modifier
                 .size(48.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(themeShape(10.dp))
                 .background(SurfaceContainerHigh),
             contentAlignment = Alignment.Center
         ) {
@@ -912,7 +926,7 @@ private fun DownloadedSongPickerRow(
             )
             Spacer(Modifier.height(2.dp))
             Surface(
-                shape = RoundedCornerShape(6.dp),
+                shape = themeShape(6.dp),
                 color = NeonLimePrimary.copy(alpha = 0.15f)
             ) {
                 Text(
@@ -946,20 +960,20 @@ private fun DualBudUserManualCard(
         colors = CardDefaults.cardColors(
             containerColor = SurfaceContainerLow
         ),
-        shape = RoundedCornerShape(16.dp)
+        shape = themeShape(16.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(themeShape(8.dp))
                     .clickable(onClick = onToggle),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
                         .size(40.dp)
-                        .clip(CircleShape)
+                        .clip(themeCircleOrSquare())
                         .background(ClayPrimary.copy(alpha = 0.15f)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -1045,7 +1059,7 @@ private fun DualBudManualStep(
         Box(
             modifier = Modifier
                 .size(24.dp)
-                .clip(CircleShape)
+                .clip(themeCircleOrSquare())
                 .background(ClayPrimary),
             contentAlignment = Alignment.Center
         ) {

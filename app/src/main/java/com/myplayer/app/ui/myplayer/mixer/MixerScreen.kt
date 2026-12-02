@@ -3,6 +3,20 @@
 
 package com.myplayer.app.ui.myplayer.mixer
 
+import androidx.compose.ui.graphics.RectangleShape
+import com.myplayer.app.ui.theme.CrimsonDayBg
+import com.myplayer.app.ui.theme.CrimsonDayInk
+import com.myplayer.app.ui.theme.CrimsonDayMuted
+import com.myplayer.app.ui.theme.CrimsonDaySurface
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceHigh
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceLow
+import com.myplayer.app.ui.theme.CrimsonGold
+import com.myplayer.app.ui.theme.CrimsonHeroRed
+import com.myplayer.app.ui.theme.CrimsonRoyalBlue
+import com.myplayer.app.ui.theme.ThemeState
+import com.myplayer.app.ui.theme.brutalistShadow
+import com.myplayer.app.ui.theme.themeCircleOrSquare
+import com.myplayer.app.ui.theme.themeShape
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -379,7 +393,7 @@ internal fun MixerScaffold(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(themeShape(12.dp))
                     .clickable(onClick = onBack)
                     .padding(horizontal = 4.dp, vertical = 6.dp),
             ) {
@@ -455,7 +469,7 @@ internal fun MixerIconAction(
 ) {
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(themeShape(12.dp))
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,

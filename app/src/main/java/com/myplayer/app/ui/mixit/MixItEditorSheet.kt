@@ -1,5 +1,19 @@
 package com.myplayer.app.ui.mixit
 
+import androidx.compose.ui.graphics.RectangleShape
+import com.myplayer.app.ui.theme.CrimsonDayBg
+import com.myplayer.app.ui.theme.CrimsonDayInk
+import com.myplayer.app.ui.theme.CrimsonDayMuted
+import com.myplayer.app.ui.theme.CrimsonDaySurface
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceHigh
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceLow
+import com.myplayer.app.ui.theme.CrimsonGold
+import com.myplayer.app.ui.theme.CrimsonHeroRed
+import com.myplayer.app.ui.theme.CrimsonRoyalBlue
+import com.myplayer.app.ui.theme.ThemeState
+import com.myplayer.app.ui.theme.brutalistShadow
+import com.myplayer.app.ui.theme.themeCircleOrSquare
+import com.myplayer.app.ui.theme.themeShape
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -44,8 +58,8 @@ import kotlin.math.sin
 
 private val MixGold = Color(0xFFFFC145)
 private val MixCyan = Color(0xFF43D8EE)
-private val SheetBg = Color(0xFF121319)
-private val DeckBg = Color(0xFF1A1C25)
+private val SheetBg: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayBg else Color(0xFF121319)
+private val DeckBg: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDaySurface else Color(0xFF1A1C25)
 
 /** Status banner displayed on a playlist when Mix It mode is active. */
 @Composable
@@ -56,7 +70,7 @@ fun MixItActiveBanner(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = themeShape(14.dp),
         color = MixGold.copy(alpha = 0.12f),
         border = BorderStroke(1.dp, MixGold.copy(alpha = 0.35f)),
         modifier = modifier
@@ -130,7 +144,7 @@ fun MixItTransitionConnectorRow(
                 Box(
                     Modifier
                         .size(if (isCustom) 7.dp else 5.dp)
-                        .clip(CircleShape)
+                        .clip(themeCircleOrSquare())
                         .background(if (isCustom) MixGold else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f))
                 )
                 Text(
@@ -177,12 +191,12 @@ fun MixItTransitionConnectorRow(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .height(28.dp)
-                .clip(CircleShape)
+                .clip(themeCircleOrSquare())
                 .background(if (isCustom) MixGold.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceContainerHigh)
                 .border(
                     width = 1.dp,
                     color = if (isCustom) MixGold.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant,
-                    shape = CircleShape
+                    shape = themeCircleOrSquare()
                 )
                 .clickable(onClick = onEditClick)
                 .padding(horizontal = 12.dp)
@@ -259,7 +273,7 @@ fun MixItEditorSheet(
                     Text(
                         "${outSong.title}  →  ${inSong.title}",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White,
+                        color = (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -272,7 +286,7 @@ fun MixItEditorSheet(
                 Button(
                     onClick = { onSave(draft.copy(updatedAt = System.currentTimeMillis())); onDismiss() },
                     colors = ButtonDefaults.buttonColors(containerColor = MixGold, contentColor = Color.Black),
-                    shape = RoundedCornerShape(20.dp)
+                    shape = themeShape(20.dp)
                 ) {
                     Text("Save", fontWeight = FontWeight.Bold)
                 }
@@ -297,7 +311,7 @@ fun MixItEditorSheet(
 
             // Cue Points & Transition Length Sliders
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = themeShape(14.dp),
                 color = DeckBg,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -333,7 +347,7 @@ fun MixItEditorSheet(
                         valueText = String.format(java.util.Locale.US, "%.1fs", draft.durationMs / 1000f),
                         value = draft.durationMs.toFloat(),
                         range = MixItLimits.MinDurationMs.toFloat()..MixItLimits.MaxDurationMs.toFloat(),
-                        tint = Color.White,
+                        tint = (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White),
                         onValueChange = { raw ->
                             draft = draft.copy(durationMs = raw.toLong().coerceIn(MixItLimits.MinDurationMs, MixItLimits.MaxDurationMs))
                         }
@@ -355,7 +369,7 @@ fun MixItEditorSheet(
 
             when (selectedTab) {
                 0 -> {
-                    Text("Quick DJ Presets", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.78f))
+                    Text("Quick DJ Presets", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White).copy(alpha = 0.78f))
                     val beatMs = outAnalysis?.beatMs?.toDouble() ?: 500.0
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(MixItPreset.entries) { preset ->
@@ -392,7 +406,7 @@ fun MixItEditorSheet(
                 }
 
                 1 -> {
-                    Surface(shape = RoundedCornerShape(14.dp), color = DeckBg, modifier = Modifier.fillMaxWidth()) {
+                    Surface(shape = themeShape(14.dp), color = DeckBg, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Bass Swap at ${(draft.swapFrac * 100).roundToInt()}%", modifier = Modifier.weight(1f), fontSize = 13.sp)
@@ -420,7 +434,7 @@ fun MixItEditorSheet(
 
                 2 -> {
                     val tempoMatch = MixItPlanner.describeTempoMatch(outAnalysis, inAnalysis, MixItBeatMatchMode.fromName(draft.beatMatchMode))
-                    Surface(shape = RoundedCornerShape(14.dp), color = DeckBg, modifier = Modifier.fillMaxWidth()) {
+                    Surface(shape = themeShape(14.dp), color = DeckBg, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(tempoMatch.detail, fontSize = 12.sp, color = MixCyan)
                             MixItBeatMatchMode.entries.forEach { mode ->
@@ -428,14 +442,14 @@ fun MixItEditorSheet(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .clip(themeShape(10.dp))
                                         .clickable { draft = draft.copy(beatMatchMode = mode.name) }
                                         .padding(vertical = 6.dp, horizontal = 4.dp)
                                 ) {
                                     RadioButton(selected = draft.beatMatchMode == mode.name, onClick = { draft = draft.copy(beatMatchMode = mode.name) })
                                     Column {
                                         Text(mode.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                        Text(mode.subtitle, fontSize = 11.sp, color = Color.White.copy(alpha = 0.6f))
+                                        Text(mode.subtitle, fontSize = 11.sp, color = (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White).copy(alpha = 0.6f))
                                     }
                                 }
                             }
@@ -471,7 +485,7 @@ private fun MixItWaveformCanvas(
         modifier = Modifier
             .fillMaxWidth()
             .height(148.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(themeShape(16.dp))
             .background(DeckBg)
     ) {
         Canvas(modifier = Modifier.fillMaxSize().padding(10.dp)) {
@@ -542,7 +556,7 @@ private fun CueSliderRow(
 ) {
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, fontSize = 12.sp, color = Color.White.copy(alpha = 0.8f), modifier = Modifier.weight(1f))
+            Text(label, fontSize = 12.sp, color = (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White).copy(alpha = 0.8f), modifier = Modifier.weight(1f))
             Text(valueText, fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = tint)
         }
         Slider(
@@ -557,7 +571,7 @@ private fun CueSliderRow(
 @Composable
 private fun StemRow(label: String, value: Float, tint: Color, onChange: (Float) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, fontSize = 11.sp, color = Color.White.copy(alpha = 0.75f), modifier = Modifier.width(42.dp))
+        Text(label, fontSize = 11.sp, color = (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White).copy(alpha = 0.75f), modifier = Modifier.width(42.dp))
         Slider(
             value = value.coerceIn(0f, 1f),
             onValueChange = onChange,

@@ -1,5 +1,19 @@
 package com.myplayer.app.sync.ui
 
+import androidx.compose.ui.graphics.RectangleShape
+import com.myplayer.app.ui.theme.CrimsonDayBg
+import com.myplayer.app.ui.theme.CrimsonDayInk
+import com.myplayer.app.ui.theme.CrimsonDayMuted
+import com.myplayer.app.ui.theme.CrimsonDaySurface
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceHigh
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceLow
+import com.myplayer.app.ui.theme.CrimsonGold
+import com.myplayer.app.ui.theme.CrimsonHeroRed
+import com.myplayer.app.ui.theme.CrimsonRoyalBlue
+import com.myplayer.app.ui.theme.ThemeState
+import com.myplayer.app.ui.theme.brutalistShadow
+import com.myplayer.app.ui.theme.themeCircleOrSquare
+import com.myplayer.app.ui.theme.themeShape
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -111,9 +125,9 @@ fun SyncPlayScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(themeShape(18.dp))
                     .background(SurfaceContainer)
-                    .border(BorderStroke(1.dp, CardBorderOlive), RoundedCornerShape(18.dp))
+                    .border(BorderStroke(1.dp, CardBorderOlive), themeShape(18.dp))
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -164,7 +178,7 @@ private fun ModeTabButton(
     Box(
         modifier = modifier
             .height(42.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(themeShape(14.dp))
             .background(if (selected) NeonLimePrimary else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp),
@@ -212,7 +226,7 @@ private fun OnlineListenTogetherSection(
         ltState.errorMessage?.let { err ->
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                shape = RoundedCornerShape(14.dp),
+                shape = themeShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -228,7 +242,7 @@ private fun OnlineListenTogetherSection(
             Card(
                 colors = CardDefaults.cardColors(containerColor = SurfaceLight),
                 border = BorderStroke(1.dp, CardBorderOlive),
-                shape = RoundedCornerShape(20.dp),
+                shape = themeShape(20.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -238,7 +252,7 @@ private fun OnlineListenTogetherSection(
                     Box(
                         modifier = Modifier
                             .size(52.dp)
-                            .clip(CircleShape)
+                            .clip(themeCircleOrSquare())
                             .background(NeonLimePrimary),
                         contentAlignment = Alignment.Center
                     ) {
@@ -267,7 +281,7 @@ private fun OnlineListenTogetherSection(
                         placeholder = { Text("e.g. Aashutosh") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = themeShape(14.dp)
                     )
 
                     Spacer(Modifier.height(14.dp))
@@ -276,7 +290,7 @@ private fun OnlineListenTogetherSection(
                         onClick = { viewModel.createOnlineRoom(usernameInput) },
                         enabled = ltState.connectionState != LtConnectionState.CONNECTING,
                         modifier = Modifier.fillMaxWidth().height(50.dp),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = themeShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = NeonLimePrimary,
                             contentColor = OnNeonLime
@@ -298,7 +312,7 @@ private fun OnlineListenTogetherSection(
             Card(
                 colors = CardDefaults.cardColors(containerColor = SurfaceLight),
                 border = BorderStroke(1.dp, CardBorderOlive),
-                shape = RoundedCornerShape(20.dp),
+                shape = themeShape(20.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
@@ -316,7 +330,7 @@ private fun OnlineListenTogetherSection(
                         placeholder = { Text("e.g. AB12CD") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = themeShape(14.dp)
                     )
 
                     Spacer(Modifier.height(12.dp))
@@ -325,7 +339,7 @@ private fun OnlineListenTogetherSection(
                         onClick = { viewModel.joinOnlineRoom(roomCodeInput, usernameInput) },
                         enabled = roomCodeInput.isNotBlank() && !ltState.waitingForApproval,
                         modifier = Modifier.fillMaxWidth().height(50.dp),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = themeShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = SurfaceContainerHigh,
                             contentColor = OnSurface
@@ -350,7 +364,7 @@ private fun OnlineListenTogetherSection(
             Card(
                 colors = CardDefaults.cardColors(containerColor = SurfaceLight),
                 border = BorderStroke(1.dp, NeonLimePrimary),
-                shape = RoundedCornerShape(22.dp),
+                shape = themeShape(22.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -380,7 +394,7 @@ private fun OnlineListenTogetherSection(
                                 cm.setPrimaryClip(ClipData.newPlainText("Room Code", ltState.roomCode))
                                 Toast.makeText(context, "Room code ${ltState.roomCode} copied!", Toast.LENGTH_SHORT).show()
                             },
-                            shape = RoundedCornerShape(12.dp)
+                            shape = themeShape(12.dp)
                         ) {
                             Icon(Icons.Filled.ContentCopy, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -398,7 +412,7 @@ private fun OnlineListenTogetherSection(
                                 }
                                 context.startActivity(Intent.createChooser(sendIntent, "Share Room Code"))
                             },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = themeShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = NeonLimePrimary,
                                 contentColor = OnNeonLime
@@ -436,7 +450,7 @@ private fun OnlineListenTogetherSection(
                 Card(
                     colors = CardDefaults.cardColors(containerColor = SurfaceLight),
                     border = BorderStroke(1.dp, CardBorderOlive),
-                    shape = RoundedCornerShape(18.dp),
+                    shape = themeShape(18.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onNavigateToNowPlaying() }
@@ -450,7 +464,7 @@ private fun OnlineListenTogetherSection(
                             title = activeTitle,
                             artist = activeArtist,
                             size = 50.dp,
-                            shape = RoundedCornerShape(10.dp)
+                            shape = themeShape(10.dp)
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -461,7 +475,7 @@ private fun OnlineListenTogetherSection(
                         if (!isHost && currentSong != null) {
                             OutlinedButton(
                                 onClick = { viewModel.suggestCurrentSong() },
-                                shape = RoundedCornerShape(12.dp)
+                                shape = themeShape(12.dp)
                             ) {
                                 Text("Suggest", fontSize = 12.sp)
                             }
@@ -474,7 +488,7 @@ private fun OnlineListenTogetherSection(
             if (isHost && ltState.pendingJoinRequests.isNotEmpty()) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = SurfaceLight),
-                    shape = RoundedCornerShape(18.dp),
+                    shape = themeShape(18.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -504,7 +518,7 @@ private fun OnlineListenTogetherSection(
             if (isHost && ltState.pendingSuggestions.isNotEmpty()) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = SurfaceLight),
-                    shape = RoundedCornerShape(18.dp),
+                    shape = themeShape(18.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -537,7 +551,7 @@ private fun OnlineListenTogetherSection(
             Card(
                 colors = CardDefaults.cardColors(containerColor = SurfaceLight),
                 border = BorderStroke(1.dp, CardBorderOlive),
-                shape = RoundedCornerShape(18.dp),
+                shape = themeShape(18.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -584,7 +598,7 @@ private fun OnlineListenTogetherSection(
             Button(
                 onClick = { viewModel.leaveOnlineRoom() },
                 modifier = Modifier.fillMaxWidth().height(50.dp),
-                shape = RoundedCornerShape(16.dp),
+                shape = themeShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.error,
                     contentColor = PureWhite
@@ -629,7 +643,7 @@ private fun LocalWifiSyncSection(
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer
                     ),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = themeShape(12.dp)
                 ) {
                     Row(
                         modifier = Modifier.padding(16.dp),
@@ -650,7 +664,7 @@ private fun LocalWifiSyncSection(
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                     ),
-                    shape = RoundedCornerShape(16.dp)
+                    shape = themeShape(16.dp)
                 ) {
                     Column(
                         modifier = Modifier.padding(20.dp),
@@ -684,7 +698,7 @@ private fun LocalWifiSyncSection(
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = themeShape(12.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(14.dp),
@@ -696,7 +710,7 @@ private fun LocalWifiSyncSection(
                                 artist = currentSong.artist,
                                 album = currentSong.album,
                                 size = 42.dp,
-                                shape = RoundedCornerShape(8.dp),
+                                shape = themeShape(8.dp),
                                 iconSize = 20.dp
                             )
                             Spacer(Modifier.width(12.dp))
@@ -712,7 +726,7 @@ private fun LocalWifiSyncSection(
                 Button(
                     onClick = { viewModel.createRoom(Build.MODEL) },
                     modifier = Modifier.fillMaxWidth().height(52.dp),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = themeShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = NeonLimePrimary, contentColor = OnNeonLime)
                 ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null)
@@ -725,7 +739,7 @@ private fun LocalWifiSyncSection(
                 OutlinedButton(
                     onClick = { viewModel.joinNearbyRoom() },
                     modifier = Modifier.fillMaxWidth().height(52.dp),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = themeShape(14.dp)
                 ) {
                     Icon(Icons.Default.Sync, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
@@ -737,7 +751,7 @@ private fun LocalWifiSyncSection(
                 OutlinedButton(
                     onClick = { showJoinByIpDialog = true },
                     modifier = Modifier.fillMaxWidth().height(48.dp),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = themeShape(14.dp)
                 ) {
                     Icon(Icons.Default.SettingsEthernet, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
@@ -749,7 +763,7 @@ private fun LocalWifiSyncSection(
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-                    shape = RoundedCornerShape(16.dp)
+                    shape = themeShape(16.dp)
                 ) {
                     Column(
                         modifier = Modifier.padding(20.dp),
@@ -763,7 +777,7 @@ private fun LocalWifiSyncSection(
                         state.localIpAddress?.let { ip ->
                             Surface(
                                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                                shape = RoundedCornerShape(8.dp)
+                                shape = themeShape(8.dp)
                             ) {
                                 Column(
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -801,7 +815,7 @@ private fun LocalWifiSyncSection(
                     Button(
                         onClick = { viewModel.pause() },
                         modifier = Modifier.fillMaxWidth().height(52.dp),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = themeShape(14.dp)
                     ) {
                         Icon(Icons.Default.Pause, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
@@ -811,7 +825,7 @@ private fun LocalWifiSyncSection(
                     Button(
                         onClick = { viewModel.resume() },
                         modifier = Modifier.fillMaxWidth().height(52.dp),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = themeShape(14.dp)
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
@@ -822,7 +836,7 @@ private fun LocalWifiSyncSection(
                         onClick = { viewModel.startSyncPlayback() },
                         enabled = state.connectionState == SyncConnectionState.CONNECTED,
                         modifier = Modifier.fillMaxWidth().height(52.dp),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = themeShape(14.dp)
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
@@ -835,7 +849,7 @@ private fun LocalWifiSyncSection(
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-                    shape = RoundedCornerShape(16.dp)
+                    shape = themeShape(16.dp)
                 ) {
                     Column(
                         modifier = Modifier.padding(20.dp),
@@ -860,7 +874,7 @@ private fun LocalWifiSyncSection(
                 onClick = { viewModel.leaveRoom() },
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
+                shape = themeShape(12.dp)
             ) {
                 Text("LEAVE WI-FI ROOM", fontWeight = FontWeight.Bold)
             }
@@ -924,12 +938,12 @@ private fun StatusBadge(connectionState: SyncConnectionState) {
         SyncConnectionState.ERROR -> MaterialTheme.colorScheme.error to "Connection error"
     }
 
-    Surface(color = color.copy(alpha = 0.15f), shape = CircleShape) {
+    Surface(color = color.copy(alpha = 0.15f), shape = themeCircleOrSquare()) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(color))
+            Box(modifier = Modifier.size(8.dp).clip(themeCircleOrSquare()).background(color))
             Spacer(Modifier.width(8.dp))
             Text(text = text, style = MaterialTheme.typography.labelMedium, color = color, fontWeight = FontWeight.SemiBold)
         }
@@ -944,7 +958,7 @@ private fun DeviceItemCard(
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(10.dp)
+        shape = themeShape(10.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(12.dp),

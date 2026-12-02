@@ -58,7 +58,6 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -114,22 +113,35 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.myplayer.app.myplayerfx.audio.MyPlayerAudioTap
+import androidx.compose.ui.graphics.RectangleShape
+import com.myplayer.app.ui.theme.CrimsonDayBg
+import com.myplayer.app.ui.theme.CrimsonDayInk
+import com.myplayer.app.ui.theme.CrimsonDayMuted
+import com.myplayer.app.ui.theme.CrimsonDaySurface
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceHigh
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceLow
+import com.myplayer.app.ui.theme.CrimsonGold
+import com.myplayer.app.ui.theme.CrimsonHeroRed
+import com.myplayer.app.ui.theme.ThemeState
+import com.myplayer.app.ui.theme.brutalistShadow
+import com.myplayer.app.ui.theme.themeCircleOrSquare
+import com.myplayer.app.ui.theme.themeShape
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 object LabColors {
-    val Card = Color(0xFF1C1C1E)
-    val Stage = Color(0xFF0E0E10)
-    val StageLine = Color(0xFF2E2E32)
-    val Row = Color(0xFF26262A)
-    val RowSelected = Color(0xFF34343A)
-    val Chip = Color(0xFF232327)
-    val Primary = Color.White
-    val Secondary = Color(0xFF9A9AA0)
-    val Faint = Color(0xFF5C5C63)
-    val Ink = Color(0xFF8A8A92)
+    val Card: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDaySurface else Color(0xFF1C1C1E)
+    val Stage: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDaySurfaceLow else Color(0xFF0E0E10)
+    val StageLine: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color(0xFF2E2E32)
+    val Row: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDaySurfaceHigh else Color(0xFF26262A)
+    val RowSelected: Color get() = if (ThemeState.isCrimsonTheme) CrimsonGold else Color(0xFF34343A)
+    val Chip: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDaySurface else Color(0xFF232327)
+    val Primary: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White
+    val Secondary: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayMuted else Color(0xFF9A9AA0)
+    val Faint: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayMuted.copy(alpha = 0.65f) else Color(0xFF5C5C63)
+    val Ink: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color(0xFF8A8A92)
 
     /** the equalizer's node colours, soft enough to sit on MyPlayer's greys and apart enough to tell */
     val Nodes = listOf(
@@ -147,11 +159,14 @@ fun LabCard(
     padding: Dp = 14.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val isCrimson = ThemeState.isCrimsonTheme
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(26.dp))
+            .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
+            .clip(themeShape(26.dp))
             .background(LabColors.Card)
+            .then(if (isCrimson) Modifier.border(2.dp, CrimsonDayInk, RectangleShape) else Modifier)
             .padding(padding),
         content = content,
     )
@@ -164,13 +179,14 @@ fun LabStage(
     height: Dp = 132.dp,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val stageShape = themeShape(18.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
-            .clip(RoundedCornerShape(18.dp))
+            .clip(stageShape)
             .background(LabColors.Stage)
-            .border(1.dp, LabColors.StageLine, RoundedCornerShape(18.dp))
+            .border(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, LabColors.StageLine, stageShape)
             .damageBoundary(),
     ) {
         content()
@@ -190,17 +206,17 @@ fun LabToggleRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(themeShape(16.dp))
             .clickable(enabled = enabled) { onCheckedChange(!checked) }
             .padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leadingDot) {
-            val dot = animateColorAsState(if (checked) Color.White else Color(0xFFD9D9DE), tween(200), label = "dot")
+            val dot = animateColorAsState(if (checked) (if (ThemeState.isCrimsonTheme) CrimsonHeroRed else Color.White) else (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color(0xFFD9D9DE)), tween(200), label = "dot")
             Box(
                 Modifier
                     .size(20.dp)
-                    .clip(CircleShape)
+                    .clip(themeCircleOrSquare())
                     .drawBehind { drawRect(dot.value) },
             )
             Spacer(Modifier.width(12.dp))
@@ -326,7 +342,7 @@ fun LabPanel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(themeShape(18.dp))
             .background(LabColors.Row)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -383,7 +399,7 @@ fun LabTextAction(
 ) {
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(themeShape(12.dp))
             .clickable(enabled = enabled && !busy, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -397,7 +413,7 @@ fun LabTextAction(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (enabled) Color.White else LabColors.Faint,
+                tint = if (enabled) LabColors.Primary else LabColors.Faint,
                 modifier = Modifier
                     .size(16.dp)
                     .graphicsLayer { rotationZ = turn?.value ?: 0f },
@@ -409,7 +425,7 @@ fun LabTextAction(
             fontFamily = FontFamily.SansSerif,
             fontWeight = FontWeight.SemiBold,
             fontSize = 14.sp,
-            color = if (enabled) Color.White else LabColors.Faint,
+            color = if (enabled) LabColors.Primary else LabColors.Faint,
         )
     }
 }
@@ -455,13 +471,13 @@ private fun LabChipPill(
     onSelect: (String) -> Unit,
     onLongPress: ((String) -> Unit)?,
 ) {
-    val bg by animateColorAsState(if (selected) Color.White else LabColors.Chip, tween(180), label = "chipBg")
-    val fg by animateColorAsState(if (selected) Color.Black else Color.White, tween(180), label = "chipFg")
+    val bg by animateColorAsState(if (selected) (if (ThemeState.isCrimsonTheme) CrimsonHeroRed else Color.White) else LabColors.Chip, tween(180), label = "chipBg")
+    val fg by animateColorAsState(if (selected) (if (ThemeState.isCrimsonTheme) Color.White else Color.Black) else LabColors.Primary, tween(180), label = "chipFg")
     val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .height(38.dp)
-            .clip(RoundedCornerShape(19.dp))
+            .clip(themeShape(19.dp))
             .background(bg)
             .then(
                 if (onLongPress != null) {
@@ -478,11 +494,11 @@ private fun LabChipPill(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (chip.dotColor != null || chip.hasDot) {
-            val resolvedDot = chip.dotColor ?: if (selected) Color.Black else Color.White
+            val resolvedDot = chip.dotColor ?: if (selected) (if (ThemeState.isCrimsonTheme) Color.White else Color.Black) else LabColors.Primary
             Box(
                 Modifier
                     .size(8.dp)
-                    .clip(CircleShape)
+                    .clip(themeCircleOrSquare())
                     .background(resolvedDot),
             )
             Spacer(Modifier.width(8.dp))
@@ -527,9 +543,9 @@ fun LabSegmented(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
-            .clip(RoundedCornerShape(height / 2))
+            .clip(themeShape(height / 2))
             .background(LabColors.Card)
-            .border(1.dp, LabColors.StageLine, RoundedCornerShape(height / 2))
+            .border(1.dp, LabColors.StageLine, themeShape(height / 2))
             .padding(4.dp),
     ) {
         val segment = maxWidth / options.size
@@ -539,8 +555,8 @@ fun LabSegmented(
                 .offset(x = offset)
                 .width(segment)
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(height / 2))
-                .background(Color.White),
+                .clip(themeShape(height / 2))
+                .background(if (ThemeState.isCrimsonTheme) CrimsonHeroRed else Color.White),
         )
         Row(
             Modifier
@@ -553,7 +569,7 @@ fun LabSegmented(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(height / 2))
+                        .clip(themeShape(height / 2))
                         .clickable(remember { MutableInteractionSource() }, null) { onSelect(index) },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -578,7 +594,7 @@ fun LabGlyph(icon: ImageVector, modifier: Modifier = Modifier, size: Dp = 32.dp)
     Box(
         modifier = modifier
             .size(size)
-            .clip(CircleShape)
+            .clip(themeCircleOrSquare())
             .background(Color(0xFFE5E5EA)),
         contentAlignment = Alignment.Center,
     ) {
@@ -887,7 +903,7 @@ fun LabSelect(
             Icon(
                 imageVector = Icons.Default.ExpandMore,
                 contentDescription = contentDescription,
-                tint = if (open) Color.White else LabColors.Secondary,
+                tint = if (open) LabColors.Primary else LabColors.Secondary,
                 modifier = Modifier
                     .size(22.dp)
                     .graphicsLayer { rotationZ = chevron },
@@ -935,7 +951,7 @@ private fun LabSelectRow(label: String, picked: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .height(LabSelectRowHeight)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(themeShape(10.dp))
             .background(if (picked) LabColors.Row else Color.Transparent)
             .selectable(selected = picked, role = Role.RadioButton, onClick = onClick)
             .padding(start = 10.dp, end = 10.dp),
@@ -955,7 +971,7 @@ private fun LabSelectRow(label: String, picked: Boolean, onClick: () -> Unit) {
             Box(
                 Modifier
                     .size(20.dp)
-                    .clip(CircleShape)
+                    .clip(themeCircleOrSquare())
                     .background(Color.White),
                 contentAlignment = Alignment.Center,
             ) {
@@ -972,7 +988,7 @@ private fun LabSelectRow(label: String, picked: Boolean, onClick: () -> Unit) {
 
 private const val LabSelectUnrollMs = 240
 private val LabSelectRowHeight = 44.dp
-private val LabSelectShape = RoundedCornerShape(16.dp)
-private val LabSelectColor = Color(0xFF141416)
-private val LabSelectEdge = Color(0xFF2A2A2F)
-private val LabSelectEdgeOpen = Color(0xFF3C3C42)
+private val LabSelectShape get() = themeShape(16.dp)
+private val LabSelectColor: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDaySurface else Color(0xFF141416)
+private val LabSelectEdge: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color(0xFF2A2A2F)
+private val LabSelectEdgeOpen: Color get() = if (ThemeState.isCrimsonTheme) CrimsonHeroRed else Color(0xFF3C3C42)

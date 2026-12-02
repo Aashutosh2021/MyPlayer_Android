@@ -1,5 +1,19 @@
 package com.myplayer.app.ui.screens.nowplaying
 
+import androidx.compose.ui.graphics.RectangleShape
+import com.myplayer.app.ui.theme.CrimsonDayBg
+import com.myplayer.app.ui.theme.CrimsonDayInk
+import com.myplayer.app.ui.theme.CrimsonDayMuted
+import com.myplayer.app.ui.theme.CrimsonDaySurface
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceHigh
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceLow
+import com.myplayer.app.ui.theme.CrimsonGold
+import com.myplayer.app.ui.theme.CrimsonHeroRed
+import com.myplayer.app.ui.theme.CrimsonRoyalBlue
+import com.myplayer.app.ui.theme.ThemeState
+import com.myplayer.app.ui.theme.brutalistShadow
+import com.myplayer.app.ui.theme.themeCircleOrSquare
+import com.myplayer.app.ui.theme.themeShape
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -49,8 +63,8 @@ import com.myplayer.app.playback.automix.AutoMixTelemetry
 import com.myplayer.app.playback.automix.HarmonicCompatibilityTier
 import kotlin.math.roundToInt
 
-private val StudioSurface = Color(0xFF121319)
-private val StudioPlot = Color(0xFF1B1D26)
+private val StudioSurface: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDaySurface else Color(0xFF121319)
+private val StudioPlot: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDaySurfaceLow else Color(0xFF1B1D26)
 private val OutgoingAmber = Color(0xFFF5A623)
 private val IncomingCyan = Color(0xFF3FD5EB)
 private val PlayheadMint = Color(0xFF42E58B)
@@ -91,7 +105,7 @@ fun AudioQualityMixBadge(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(themeShape(12.dp))
                         .background(
                             Brush.horizontalGradient(
                                 listOf(
@@ -117,7 +131,7 @@ fun AudioQualityMixBadge(
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            color = (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White),
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -131,7 +145,7 @@ fun AudioQualityMixBadge(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(themeShape(12.dp))
                         .background(Color(0xFF142D22).copy(alpha = 0.92f))
                         .padding(horizontal = 9.dp, vertical = 4.dp)
                 ) {
@@ -183,7 +197,7 @@ private fun AnimatedMixBars() {
                 Modifier
                     .width(2.dp)
                     .height(h.dp)
-                    .clip(RoundedCornerShape(1.dp))
+                    .clip(themeShape(1.dp))
                     .background(if (idx == 0) OutgoingAmber else IncomingCyan)
             )
         }
@@ -202,7 +216,7 @@ fun AutoMixPopupDialog(
 ) {
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = themeShape(24.dp),
             color = StudioSurface,
             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
             modifier = Modifier.fillMaxWidth()
@@ -217,7 +231,7 @@ fun AutoMixPopupDialog(
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontWeight = FontWeight.Black,
                             letterSpacing = 1.4.sp,
-                            color = Color.White,
+                            color = (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White),
                         ),
                         modifier = Modifier.weight(1f)
                     )
@@ -225,7 +239,7 @@ fun AutoMixPopupDialog(
                         Icon(
                             Icons.Filled.Close,
                             contentDescription = "Close",
-                            tint = Color.White.copy(alpha = 0.72f),
+                            tint = (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White).copy(alpha = 0.72f),
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -246,13 +260,13 @@ fun AutoMixPopupDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(132.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(themeShape(16.dp))
                         .background(StudioPlot)
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 10.dp)) {
                         val midY = size.height / 2f
                         drawLine(
-                            color = Color.White.copy(alpha = 0.12f),
+                            color = (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White).copy(alpha = 0.12f),
                             start = Offset(0f, midY),
                             end = Offset(size.width, midY),
                             strokeWidth = 1.dp.toPx()
@@ -362,7 +376,7 @@ fun AutoMixPopupDialog(
                         else -> "Queued Next • $barsText$secText"
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.65f)
+                    color = (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White).copy(alpha = 0.65f)
                 )
             }
         }
@@ -417,22 +431,22 @@ private fun DeckRow(
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .size(40.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(themeShape(10.dp))
                 .background(Color.White.copy(alpha = 0.08f))
         )
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(accent))
+                Box(Modifier.size(6.dp).clip(themeCircleOrSquare()).background(accent))
                 Text(label, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = accent)
                 bpm?.let {
-                    Text("${it.roundToInt()} BPM", fontSize = 10.sp, color = Color.White.copy(alpha = 0.6f))
+                    Text("${it.roundToInt()} BPM", fontSize = 10.sp, color = (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White).copy(alpha = 0.6f))
                 }
             }
             Text(
                 text = title.ifBlank { "Track" },
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = Color.White,
+                color = (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -440,7 +454,7 @@ private fun DeckRow(
                 Text(
                     text = artist,
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.6f),
+                    color = (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White).copy(alpha = 0.6f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -459,7 +473,7 @@ private fun StudioTag(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(themeShape(10.dp))
             .background(tint.copy(alpha = 0.14f))
             .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {

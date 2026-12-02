@@ -1,5 +1,19 @@
 package com.myplayer.app.ui.screens.home
 
+import androidx.compose.ui.graphics.RectangleShape
+import com.myplayer.app.ui.theme.CrimsonDayBg
+import com.myplayer.app.ui.theme.CrimsonDayInk
+import com.myplayer.app.ui.theme.CrimsonDayMuted
+import com.myplayer.app.ui.theme.CrimsonDaySurface
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceHigh
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceLow
+import com.myplayer.app.ui.theme.CrimsonGold
+import com.myplayer.app.ui.theme.CrimsonHeroRed
+import com.myplayer.app.ui.theme.CrimsonRoyalBlue
+import com.myplayer.app.ui.theme.ThemeState
+import com.myplayer.app.ui.theme.brutalistShadow
+import com.myplayer.app.ui.theme.themeCircleOrSquare
+import com.myplayer.app.ui.theme.themeShape
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -138,7 +152,7 @@ fun TasteOnboardingDialog(
             modifier = Modifier
                 .fillMaxWidth(0.94f)
                 .fillMaxHeight(0.88f),
-            shape = RoundedCornerShape(28.dp),
+            shape = themeShape(28.dp),
             color = DeepOliveBackground,
             border = BorderStroke(1.dp, CardBorderOlive)
         ) {
@@ -266,7 +280,7 @@ fun TasteOnboardingDialog(
                             singleLine = true,
                             placeholder = { Text("Search any artist (e.g. Pritam, Shubh)...", color = TextMuted) },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = themeShape(14.dp),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = NeonLimePrimary,
                                 unfocusedBorderColor = CardBorderOlive,
@@ -316,7 +330,7 @@ fun TasteOnboardingDialog(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(themeShape(12.dp))
                                         .clickable { addArtist(found.name) }
                                         .padding(vertical = 6.dp, horizontal = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -351,7 +365,7 @@ fun TasteOnboardingDialog(
                             Column(
                                 modifier = Modifier
                                     .width(84.dp)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(themeShape(14.dp))
                                     .clickable { artists = if (selected) artists - artist else artists + artist }
                                     .padding(vertical = 4.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
@@ -365,7 +379,7 @@ fun TasteOnboardingDialog(
                                     )
                                     if (selected) {
                                         Box(
-                                            modifier = Modifier.size(22.dp).clip(CircleShape).background(NeonLimePrimary),
+                                            modifier = Modifier.size(22.dp).clip(themeCircleOrSquare()).background(NeonLimePrimary),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(Icons.Filled.Check, contentDescription = null, tint = OnNeonLime, modifier = Modifier.size(14.dp))
@@ -398,7 +412,7 @@ fun TasteOnboardingDialog(
                     OutlinedButton(
                         onClick = onDismiss,
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = themeShape(14.dp),
                         border = BorderStroke(1.dp, CardBorderOlive)
                     ) {
                         Text("Later", color = OnSurfaceVariant)
@@ -407,7 +421,7 @@ fun TasteOnboardingDialog(
                     Button(
                         onClick = { onSave(languages, genres, artists) },
                         modifier = Modifier.weight(2f),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = themeShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = NeonLimePrimary,
                             contentColor = OnNeonLime
@@ -427,7 +441,7 @@ private fun ArtistPhoto(name: String, imageUrl: String?, size: androidx.compose.
     Box(
         modifier = Modifier
             .size(size)
-            .clip(CircleShape)
+            .clip(themeCircleOrSquare())
             .background(SurfaceLight)
             .let { if (ring != null) it.border(3.dp, ring, CircleShape) else it },
         contentAlignment = Alignment.Center

@@ -1,5 +1,19 @@
 package com.myplayer.app.ui.screens.nowplaying
 
+import androidx.compose.ui.graphics.RectangleShape
+import com.myplayer.app.ui.theme.CrimsonDayBg
+import com.myplayer.app.ui.theme.CrimsonDayInk
+import com.myplayer.app.ui.theme.CrimsonDayMuted
+import com.myplayer.app.ui.theme.CrimsonDaySurface
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceHigh
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceLow
+import com.myplayer.app.ui.theme.CrimsonGold
+import com.myplayer.app.ui.theme.CrimsonHeroRed
+import com.myplayer.app.ui.theme.CrimsonRoyalBlue
+import com.myplayer.app.ui.theme.ThemeState
+import com.myplayer.app.ui.theme.brutalistShadow
+import com.myplayer.app.ui.theme.themeCircleOrSquare
+import com.myplayer.app.ui.theme.themeShape
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -124,7 +138,7 @@ fun SignalPathInspectorDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(themeShape(12.dp))
                             .background(Color.White.copy(alpha = 0.06f))
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -149,9 +163,9 @@ fun SignalPathInspectorDialog(
                                 Surface(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(50))
+                                        .clip(themeCircleOrSquare())
                                         .clickable { onSelectPhoneHiResSampleRate(option.hz) },
-                                    shape = RoundedCornerShape(50),
+                                    shape = themeCircleOrSquare(),
                                     color = if (isSelected) Color(0xFF00E676) else Color.White.copy(alpha = 0.08f),
                                     border = BorderStroke(
                                         1.dp,
@@ -189,7 +203,7 @@ private fun SignalNodeRow(step: String, title: String, subtitle: String) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(themeShape(12.dp))
             .background(Color.White.copy(alpha = 0.06f))
             .padding(12.dp)
     ) {

@@ -1,5 +1,19 @@
 package com.myplayer.app.ui.screens.nowplaying
 
+import androidx.compose.ui.graphics.RectangleShape
+import com.myplayer.app.ui.theme.CrimsonDayBg
+import com.myplayer.app.ui.theme.CrimsonDayInk
+import com.myplayer.app.ui.theme.CrimsonDayMuted
+import com.myplayer.app.ui.theme.CrimsonDaySurface
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceHigh
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceLow
+import com.myplayer.app.ui.theme.CrimsonGold
+import com.myplayer.app.ui.theme.CrimsonHeroRed
+import com.myplayer.app.ui.theme.CrimsonRoyalBlue
+import com.myplayer.app.ui.theme.ThemeState
+import com.myplayer.app.ui.theme.brutalistShadow
+import com.myplayer.app.ui.theme.themeCircleOrSquare
+import com.myplayer.app.ui.theme.themeShape
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -45,15 +59,15 @@ import com.myplayer.app.ui.common.AlbumArtImage
 import java.util.Locale
 
 // ── Theme colors strictly matching the tablet reference screenshot ──────────
-private val TabletBackground      = Color(0xFF0E121A)
-private val QueueSidebarBg        = Color(0xFF111520)
-private val QueueActiveItemBg     = Color(0xFF1B2436)
-private val AccentBlue            = Color(0xFF4D84E8)
-private val TextWhite             = Color(0xFFFFFFFF)
-private val TextSecondary         = Color(0xFF8E99A8)
-private val TextMuted             = Color(0xFF6B7687)
-private val TrackInactiveColor    = Color(0xFF262D3D)
-private val SidebarBorderColor    = Color(0xFF181F2D)
+private val TabletBackground: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayBg else Color(0xFF0E121A)
+private val QueueSidebarBg: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDaySurface else Color(0xFF111520)
+private val QueueActiveItemBg: Color get() = if (ThemeState.isCrimsonTheme) CrimsonGold else Color(0xFF1B2436)
+private val AccentBlue: Color get() = if (ThemeState.isCrimsonTheme) CrimsonHeroRed else Color(0xFF4D84E8)
+private val TextWhite: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color(0xFFFFFFFF)
+private val TextSecondary: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayMuted else Color(0xFF8E99A8)
+private val TextMuted: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayMuted else Color(0xFF6B7687)
+private val TrackInactiveColor: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDaySurfaceHigh else Color(0xFF262D3D)
+private val SidebarBorderColor: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color(0xFF181F2D)
 
 @Composable
 fun TabletPlayerScreen(
@@ -312,11 +326,11 @@ fun TabletPlayerScreen(
                     .size(280.dp)
                     .shadow(
                         elevation = 24.dp,
-                        shape = RoundedCornerShape(26.dp),
+                        shape = themeShape(26.dp),
                         ambientColor = Color.Black.copy(alpha = 0.6f),
                         spotColor = Color.Black.copy(alpha = 0.8f)
                     )
-                    .clip(RoundedCornerShape(26.dp)),
+                    .clip(themeShape(26.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 AlbumArtImage(
@@ -431,7 +445,7 @@ fun TabletPlayerScreen(
                 // Large white circular Play/Pause button
                 Surface(
                     onClick = onPlayPauseClick,
-                    shape = CircleShape,
+                    shape = themeCircleOrSquare(),
                     color = TextWhite,
                     modifier = Modifier.size(64.dp),
                     shadowElevation = 8.dp
@@ -501,7 +515,7 @@ private fun QueueSongRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(themeShape(12.dp))
             .background(containerColor)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -603,19 +617,19 @@ private fun EqualizerBars(
             Modifier
                 .width(3.dp)
                 .fillMaxHeight(h1)
-                .background(color, RoundedCornerShape(1.dp))
+                .background(color, themeShape(1.dp))
         )
         Box(
             Modifier
                 .width(3.dp)
                 .fillMaxHeight(h2)
-                .background(color, RoundedCornerShape(1.dp))
+                .background(color, themeShape(1.dp))
         )
         Box(
             Modifier
                 .width(3.dp)
                 .fillMaxHeight(h3)
-                .background(color, RoundedCornerShape(1.dp))
+                .background(color, themeShape(1.dp))
         )
     }
 }

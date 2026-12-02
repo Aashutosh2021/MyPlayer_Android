@@ -1,5 +1,19 @@
 package com.myplayer.app.ui.components
 
+import androidx.compose.ui.graphics.RectangleShape
+import com.myplayer.app.ui.theme.CrimsonDayBg
+import com.myplayer.app.ui.theme.CrimsonDayInk
+import com.myplayer.app.ui.theme.CrimsonDayMuted
+import com.myplayer.app.ui.theme.CrimsonDaySurface
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceHigh
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceLow
+import com.myplayer.app.ui.theme.CrimsonGold
+import com.myplayer.app.ui.theme.CrimsonHeroRed
+import com.myplayer.app.ui.theme.CrimsonRoyalBlue
+import com.myplayer.app.ui.theme.ThemeState
+import com.myplayer.app.ui.theme.brutalistShadow
+import com.myplayer.app.ui.theme.themeCircleOrSquare
+import com.myplayer.app.ui.theme.themeShape
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.animateContentSize
@@ -66,11 +80,11 @@ import com.myplayer.app.data.update.InAppUpdateManager
 import com.myplayer.app.data.update.UpdateChecker
 import com.myplayer.app.data.update.UpdateInfo
 
-private val SheetBg = Color(0xFF121318)
-private val CardBg = Color(0xFF1C1E26)
-private val CardBorder = Color(0xFF2B2E3B)
-private val AccentGreen = Color(0xFF9CF58A)
-private val AccentBlue = Color(0xFF5E9EFF)
+private val SheetBg: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayBg else Color(0xFF121318)
+private val CardBg: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDaySurface else Color(0xFF1C1E26)
+private val CardBorder: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color(0xFF2B2E3B)
+private val AccentGreen: Color get() = if (ThemeState.isCrimsonTheme) CrimsonHeroRed else Color(0xFF9CF58A)
+private val AccentBlue: Color get() = if (ThemeState.isCrimsonTheme) CrimsonRoyalBlue else Color(0xFF5E9EFF)
 
 /**
  * MyPlayer In-App Update Bottom Sheet (`UpdateSheet.kt` + `UpdatePromptSheet.kt` ported to MyPlayer).
@@ -133,14 +147,14 @@ fun MyPlayerInAppUpdateSheet(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(56.dp)
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(themeShape(18.dp))
                             .background(CardBg)
-                            .border(1.dp, CardBorder, RoundedCornerShape(18.dp))
+                            .border(1.dp, CardBorder, themeShape(18.dp))
                     ) {
                         MyPlayerAppIcon(
                             modifier = Modifier
                                 .size(40.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(themeShape(12.dp))
                         )
                     }
                     Spacer(Modifier.width(14.dp))
@@ -148,13 +162,13 @@ fun MyPlayerInAppUpdateSheet(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = "MyPlayer Updater",
-                                color = Color.White.copy(alpha = 0.7f),
+                                color = (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White).copy(alpha = 0.7f),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Spacer(Modifier.width(8.dp))
                             Surface(
-                                shape = CircleShape,
+                                shape = themeCircleOrSquare(),
                                 color = (if (updateInfo.isPreRelease) AccentBlue else AccentGreen).copy(alpha = 0.16f),
                                 border = BorderStroke(
                                     1.dp,
@@ -174,7 +188,7 @@ fun MyPlayerInAppUpdateSheet(
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = if (userName.isBlank()) "Update available!" else "Update available, $userName!",
-                            color = Color.White,
+                            color = (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White),
                             fontSize = 20.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
@@ -186,7 +200,7 @@ fun MyPlayerInAppUpdateSheet(
                         Icon(
                             imageVector = Icons.Filled.Close,
                             contentDescription = "Close",
-                            tint = Color.White.copy(alpha = 0.7f)
+                            tint = (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White).copy(alpha = 0.7f)
                         )
                     }
                 }
@@ -196,7 +210,7 @@ fun MyPlayerInAppUpdateSheet(
 
             // Version Transition Banner Card (Installed -> New Version)
             Surface(
-                shape = RoundedCornerShape(22.dp),
+                shape = themeShape(22.dp),
                 color = CardBg,
                 border = BorderStroke(1.dp, CardBorder),
                 modifier = Modifier.fillMaxWidth()
@@ -211,14 +225,14 @@ fun MyPlayerInAppUpdateSheet(
                     Column {
                         Text(
                             text = "INSTALLED",
-                            color = Color.White.copy(alpha = 0.5f),
+                            color = (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White).copy(alpha = 0.5f),
                             fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = "v${BuildConfig.VERSION_NAME}",
-                            color = Color.White.copy(alpha = 0.85f),
+                            color = (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White).copy(alpha = 0.85f),
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -251,7 +265,7 @@ fun MyPlayerInAppUpdateSheet(
 
             // Changelog Card ("What changed on ...")
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = themeShape(20.dp),
                 color = CardBg,
                 border = BorderStroke(1.dp, CardBorder),
                 modifier = Modifier.fillMaxWidth()
@@ -265,7 +279,7 @@ fun MyPlayerInAppUpdateSheet(
                 ) {
                     Text(
                         text = "What changed on ${updateInfo.versionName}",
-                        color = Color.White,
+                        color = (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White),
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -291,7 +305,7 @@ fun MyPlayerInAppUpdateSheet(
             Spacer(Modifier.height(6.dp))
 
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = themeShape(18.dp),
                 color = CardBg,
                 border = BorderStroke(1.dp, CardBorder),
                 modifier = Modifier.fillMaxWidth()
@@ -305,13 +319,13 @@ fun MyPlayerInAppUpdateSheet(
                     MyPlayerAppIcon(
                         modifier = Modifier
                             .size(46.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(themeShape(12.dp))
                     )
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = updateInfo.apkName ?: "MyPlayer-${updateInfo.tagName}.apk",
-                            color = Color.White,
+                            color = (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -361,7 +375,7 @@ fun MyPlayerInAppUpdateSheet(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(themeShape(8.dp))
                                 .clickable { inAppUpdateManager.cancelDownload() }
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         )
@@ -373,7 +387,7 @@ fun MyPlayerInAppUpdateSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(6.dp)
-                                .clip(RoundedCornerShape(4.dp)),
+                                .clip(themeShape(4.dp)),
                             color = AccentGreen,
                             trackColor = CardBorder
                         )
@@ -382,7 +396,7 @@ fun MyPlayerInAppUpdateSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(6.dp)
-                                .clip(RoundedCornerShape(4.dp)),
+                                .clip(themeShape(4.dp)),
                             color = AccentGreen,
                             trackColor = CardBorder
                         )
@@ -448,14 +462,14 @@ fun MyPlayerInAppUpdateSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
-                    .clip(RoundedCornerShape(50))
+                    .clip(themeCircleOrSquare())
                     .background(
                         if (isDownloading) CardBg else AccentGreen
                     )
                     .border(
                         1.dp,
                         if (isDownloading) AccentGreen.copy(alpha = 0.55f) else Color.Transparent,
-                        RoundedCornerShape(50)
+                        themeCircleOrSquare()
                     )
                     .clickable(enabled = !isDownloading) {
                         when (val st = downloadState) {
@@ -521,9 +535,9 @@ fun MyPlayerInAppUpdateSheet(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
-                        .clip(RoundedCornerShape(50))
+                        .clip(themeCircleOrSquare())
                         .background(CardBg)
-                        .border(1.dp, CardBorder, RoundedCornerShape(50))
+                        .border(1.dp, CardBorder, themeCircleOrSquare())
                         .clickable(enabled = !isDownloading) {
                             val webUrl = updateInfo.githubReleaseUrl?.takeIf { it.isNotBlank() }
                                 ?: updateInfo.releaseUrl.ifBlank { UpdateChecker.UPDATE_WEBSITE_URL }
@@ -534,13 +548,13 @@ fun MyPlayerInAppUpdateSheet(
                         Icon(
                             imageVector = Icons.Filled.OpenInNew,
                             contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.85f),
+                            tint = (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White).copy(alpha = 0.85f),
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
                             text = "Open Web",
-                            color = Color.White.copy(alpha = 0.9f),
+                            color = (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White).copy(alpha = 0.9f),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -552,9 +566,9 @@ fun MyPlayerInAppUpdateSheet(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
-                        .clip(RoundedCornerShape(50))
+                        .clip(themeCircleOrSquare())
                         .background(CardBg)
-                        .border(1.dp, CardBorder, RoundedCornerShape(50))
+                        .border(1.dp, CardBorder, themeCircleOrSquare())
                         .clickable(enabled = !isDownloading) {
                             onSnooze24h?.invoke()
                             onDismiss()
@@ -562,7 +576,7 @@ fun MyPlayerInAppUpdateSheet(
                 ) {
                     Text(
                         text = if (onSnooze24h != null) "Remind in 24h" else "Later",
-                        color = Color.White.copy(alpha = 0.75f),
+                        color = (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White).copy(alpha = 0.75f),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -595,7 +609,7 @@ private fun MyPlayerChangelogBlock(markdown: String) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(themeShape(10.dp))
                             .background(Color.White.copy(alpha = 0.04f))
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.Top
@@ -604,13 +618,13 @@ private fun MyPlayerChangelogBlock(markdown: String) {
                             modifier = Modifier
                                 .padding(top = 6.dp)
                                 .size(5.dp)
-                                .clip(CircleShape)
+                                .clip(themeCircleOrSquare())
                                 .background(AccentGreen)
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
                             text = itemText,
-                            color = Color.White.copy(alpha = 0.88f),
+                            color = (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White).copy(alpha = 0.88f),
                             fontSize = 13.sp,
                             lineHeight = 18.sp
                         )
@@ -619,7 +633,7 @@ private fun MyPlayerChangelogBlock(markdown: String) {
                 else -> {
                     Text(
                         text = rawLine.replace("**", ""),
-                        color = Color.White.copy(alpha = 0.82f),
+                        color = (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White).copy(alpha = 0.82f),
                         fontSize = 13.sp,
                         lineHeight = 18.sp
                     )

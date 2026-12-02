@@ -3,6 +3,20 @@
 
 package com.myplayer.app.ui.myplayer.mixer
 
+import androidx.compose.ui.graphics.RectangleShape
+import com.myplayer.app.ui.theme.CrimsonDayBg
+import com.myplayer.app.ui.theme.CrimsonDayInk
+import com.myplayer.app.ui.theme.CrimsonDayMuted
+import com.myplayer.app.ui.theme.CrimsonDaySurface
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceHigh
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceLow
+import com.myplayer.app.ui.theme.CrimsonGold
+import com.myplayer.app.ui.theme.CrimsonHeroRed
+import com.myplayer.app.ui.theme.CrimsonRoyalBlue
+import com.myplayer.app.ui.theme.ThemeState
+import com.myplayer.app.ui.theme.brutalistShadow
+import com.myplayer.app.ui.theme.themeCircleOrSquare
+import com.myplayer.app.ui.theme.themeShape
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -186,7 +200,7 @@ private fun ChannelEffectsChain(
     if (showChannelHeader) {
         LabCard(padding = 12.dp) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(12.dp).clip(CircleShape).background(accent))
+                Box(Modifier.size(12.dp).clip(themeCircleOrSquare()).background(accent))
                 Spacer(Modifier.width(10.dp))
                 Text(
                     text = label,
@@ -219,7 +233,7 @@ private fun ChannelEffectsChain(
     }
 
     if (slotIds.isEmpty()) {
-        val emptyShape = RoundedCornerShape(22.dp)
+        val emptyShape = themeShape(22.dp)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
@@ -301,7 +315,7 @@ private fun BusSettingsCard(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(themeShape(14.dp))
                     .clickable { expanded = !expanded }
                     .padding(horizontal = 6.dp, vertical = 6.dp),
             ) {

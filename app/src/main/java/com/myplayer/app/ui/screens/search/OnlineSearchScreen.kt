@@ -1,12 +1,23 @@
 package com.myplayer.app.ui.screens.search
 
+import androidx.compose.ui.graphics.RectangleShape
+import com.myplayer.app.ui.theme.CrimsonDayBg
+import com.myplayer.app.ui.theme.CrimsonDayInk
+import com.myplayer.app.ui.theme.CrimsonDayMuted
+import com.myplayer.app.ui.theme.CrimsonDaySurface
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceHigh
+import com.myplayer.app.ui.theme.CrimsonGold
+import com.myplayer.app.ui.theme.CrimsonHeroRed
+import com.myplayer.app.ui.theme.ThemeState
+import com.myplayer.app.ui.theme.brutalistShadow
+import com.myplayer.app.ui.theme.themeCircleOrSquare
+import com.myplayer.app.ui.theme.themeShape
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -414,7 +425,7 @@ fun SearchHistorySection(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = themeShape(12.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier.padding(start = 2.dp)
                         ) {
@@ -642,7 +653,7 @@ fun OnlineSongCard(
                     )
                 },
                 contentDescription = null,
-                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)),
+                modifier = Modifier.fillMaxSize().clip(themeShape(12.dp)),
                 contentScale = ContentScale.Crop
             )
             // Play loading overlay
@@ -650,7 +661,7 @@ fun OnlineSongCard(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(themeShape(12.dp))
                         .background(Color.Black.copy(alpha = 0.5f)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -688,7 +699,7 @@ fun OnlineSongCard(
                 }
                 if (isLinkMatch) {
                     Surface(
-                        shape = RoundedCornerShape(4.dp),
+                        shape = themeShape(4.dp),
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
                         modifier = Modifier.padding(start = 6.dp)
                     ) {

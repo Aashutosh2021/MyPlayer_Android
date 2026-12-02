@@ -32,6 +32,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.myplayer.app.ui.components.WhatsNewDialog
 import com.myplayer.app.ui.components.WhatsNewRepository
+import com.myplayer.app.ui.theme.DualUiInteractiveTourOverlay
+import com.myplayer.app.ui.theme.DualUiTourPrefs
 import androidx.navigation.compose.rememberNavController
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.myplayer.app.ui.components.MorphingBottomChrome
@@ -54,8 +56,10 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
     val myplayerState = rememberMyPlayerUiStateHolder()
     // Audio Lab -> real DSP for the whole UI lifetime (restores saved settings at app start).
     MyPlayerAudioLabEngineSync(myplayerState)
+    val context = LocalContext.current
     var showStylePicker by remember { mutableStateOf(false) }
     var showWhatsNew by remember { mutableStateOf(false) }
+    var showDualUiTour by remember { mutableStateOf(DualUiTourPrefs.shouldShow(context)) }
 
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -70,7 +74,6 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
     // (Scaffold, NavHost, HomeScreen, FloatingNavBar).
 
     // Surface one-shot playback errors (e.g. a downloaded file that is no longer on disk).
-    val context = LocalContext.current
     val playbackError by viewModel.playbackError.collectAsStateWithLifecycle()
     LaunchedEffect(playbackError) {
         playbackError?.let {
@@ -175,6 +178,24 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                 WhatsNewRepository.markSeen(context)
             }
         )
+    }
+
+    if (!showWhatsNew && showDualUiTour) {
+        Dialog(
+            onDismissRequest = { /* Strictly click-gated until walkthrough completes */ },
+            properties = DialogProperties(
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false,
+                usePlatformDefaultWidth = false
+            )
+        ) {
+            DualUiInteractiveTourOverlay(
+                onComplete = {
+                    DualUiTourPrefs.markCompleted(context)
+                    showDualUiTour = false
+                }
+            )
+        }
     }
 
     if (showStylePicker) {

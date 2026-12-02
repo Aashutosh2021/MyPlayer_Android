@@ -402,7 +402,7 @@ fun CrimsonColorCustomizerSection(
                     color = CrimsonDayInk
                 )
                 Text(
-                    text = "Crimson app icon active • Tap any slot to customize",
+                    text = "Live Crimson Studio • Tap any slot to customize instantly",
                     fontSize = 11.sp,
                     color = CrimsonDayMuted
                 )

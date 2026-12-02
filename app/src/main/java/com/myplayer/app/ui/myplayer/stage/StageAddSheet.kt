@@ -1,5 +1,19 @@
 package com.myplayer.app.ui.myplayer.stage
 
+import androidx.compose.ui.graphics.RectangleShape
+import com.myplayer.app.ui.theme.CrimsonDayBg
+import com.myplayer.app.ui.theme.CrimsonDayInk
+import com.myplayer.app.ui.theme.CrimsonDayMuted
+import com.myplayer.app.ui.theme.CrimsonDaySurface
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceHigh
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceLow
+import com.myplayer.app.ui.theme.CrimsonGold
+import com.myplayer.app.ui.theme.CrimsonHeroRed
+import com.myplayer.app.ui.theme.CrimsonRoyalBlue
+import com.myplayer.app.ui.theme.ThemeState
+import com.myplayer.app.ui.theme.brutalistShadow
+import com.myplayer.app.ui.theme.themeCircleOrSquare
+import com.myplayer.app.ui.theme.themeShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -94,7 +108,7 @@ private fun StageAddPicker(stage: StageSettings, onPick: (StageSource) -> Unit) 
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(themeShape(16.dp))
                     .background(LabColors.Row)
                     .graphicsLayer { alpha = if (full) 0.45f else 1f }
                     .clickable(enabled = !full) { onPick(source) }
@@ -129,7 +143,7 @@ private fun SourceDot(source: StageSource) {
         Box(
             Modifier
                 .size(14.dp)
-                .clip(if (source == StageSource.Sub) RoundedCornerShape(4.dp) else CircleShape)
+                .clip(if (source == StageSource.Sub) themeShape(4.dp) else CircleShape)
                 .background(sourceColor(source)),
         )
     }

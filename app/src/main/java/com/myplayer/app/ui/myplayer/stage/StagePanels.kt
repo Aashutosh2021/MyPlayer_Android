@@ -1,5 +1,19 @@
 package com.myplayer.app.ui.myplayer.stage
 
+import androidx.compose.ui.graphics.RectangleShape
+import com.myplayer.app.ui.theme.CrimsonDayBg
+import com.myplayer.app.ui.theme.CrimsonDayInk
+import com.myplayer.app.ui.theme.CrimsonDayMuted
+import com.myplayer.app.ui.theme.CrimsonDaySurface
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceHigh
+import com.myplayer.app.ui.theme.CrimsonDaySurfaceLow
+import com.myplayer.app.ui.theme.CrimsonGold
+import com.myplayer.app.ui.theme.CrimsonHeroRed
+import com.myplayer.app.ui.theme.CrimsonRoyalBlue
+import com.myplayer.app.ui.theme.ThemeState
+import com.myplayer.app.ui.theme.brutalistShadow
+import com.myplayer.app.ui.theme.themeCircleOrSquare
+import com.myplayer.app.ui.theme.themeShape
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -101,7 +115,7 @@ private fun SourceChips(stage: State<StageSettings>, selected: Int?, onSelect: (
     val objects by remember { derivedStateOf { stage.value.objects.map { it.id to it.source } } }
     val labels = labelsOf(objects)
     val chips = objects.map { (id, source) -> LabChip(id.toString(), labels.getValue(id), sourceColor(source)) } +
-        LabChip(YouKey, "You", Color.White)
+        LabChip(YouKey, "You", LabColors.Primary)
     LabChips(
         chips = chips,
         selectedKey = when (selected) {
@@ -189,12 +203,12 @@ private fun ListenerControls(
 /** A small on/off pill, white while on, like the chips. */
 @Composable
 internal fun StagePill(label: String, on: Boolean, onClick: () -> Unit) {
-    val background by animateColorAsState(if (on) Color.White else LabColors.Chip, tween(180), label = "pillBg")
-    val foreground by animateColorAsState(if (on) Color.Black else Color.White, tween(180), label = "pillFg")
+    val background by animateColorAsState(if (on) LabColors.Primary else LabColors.Chip, tween(180), label = "pillBg")
+    val foreground by animateColorAsState(if (on) Color.Black else LabColors.Primary, tween(180), label = "pillFg")
     Box(
         modifier = Modifier
             .height(34.dp)
-            .clip(RoundedCornerShape(17.dp))
+            .clip(themeShape(17.dp))
             .background(background)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp),

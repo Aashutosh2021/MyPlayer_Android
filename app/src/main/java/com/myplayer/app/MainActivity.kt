@@ -103,7 +103,6 @@ class MainActivity : ComponentActivity() {
         ThemeState.uiTheme = initialUiTheme
         ThemeState.isDarkMode = initialDark
         ThemeState.crimsonPalette = CrimsonCustomPalette.deserialize(initialPaletteRaw)
-        AppIconManager.syncForTheme(this, initialUiTheme)
 
         enableEdgeToEdge()
 
@@ -136,13 +135,12 @@ class MainActivity : ComponentActivity() {
                 initialValue = ""
             )
 
-            // 2. When DataStore emits values, keep ThemeState, launcher icon & SharedPreferences synced
+            // 2. When DataStore emits values, keep ThemeState & SharedPreferences synced (no launcher alias toggle so app never restarts)
             LaunchedEffect(dataStoreDark, dataStoreUiThemeKey) {
                 val resolvedTheme = AppUiTheme.fromKey(dataStoreUiThemeKey)
                 val effectiveDark = if (resolvedTheme == AppUiTheme.CRIMSON_POSTER) false else dataStoreDark
                 ThemeState.uiTheme = resolvedTheme
                 ThemeState.isDarkMode = effectiveDark
-                AppIconManager.syncForTheme(this@MainActivity, resolvedTheme)
                 prefs.edit()
                     .putString("app_ui_theme", resolvedTheme.key)
                     .putBoolean("dark_mode_enabled", effectiveDark)
@@ -154,7 +152,7 @@ class MainActivity : ComponentActivity() {
             }
 
             // 3. When HomeScreen or SettingsScreen changes Dark Mode, UI Theme, or Crimson Palette,
-            // automatically persist to both SharedPreferences and DataStore, and update launcher icon!
+            // automatically persist to both SharedPreferences and DataStore seamlessly in-place!
             DisposableEffect(Unit) {
                 ThemeState.onThemeChanged = { enabled ->
                     prefs.edit().putBoolean("dark_mode_enabled", enabled).apply()
@@ -164,7 +162,6 @@ class MainActivity : ComponentActivity() {
                 }
                 ThemeState.onUiThemeChanged = { selectedTheme ->
                     prefs.edit().putString("app_ui_theme", selectedTheme.key).apply()
-                    AppIconManager.syncForTheme(this@MainActivity, selectedTheme)
                     scope.launch {
                         settingsDataStore.setUiThemeKey(selectedTheme.key)
                     }
@@ -327,6 +324,16 @@ class MainActivity : ComponentActivity() {
             } catch (e: Exception) {
                 Log.w("MainActivity", "Launch update check failed: ${e.message}")
             }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Sync the launcher icon ONLY when leaving the app to background (never during live foreground switch
+        // or configuration changes). Keeps Original UI <-> Original Icon and Crimson UI <-> Crimson Icon
+        // 100% in sync while guaranteeing zero app close/restart on theme toggle.
+        if (!isChangingConfigurations) {
+            AppIconManager.syncForTheme(applicationContext, ThemeState.uiTheme)
         }
     }
 
