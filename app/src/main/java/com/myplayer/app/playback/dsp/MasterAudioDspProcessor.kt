@@ -356,7 +356,7 @@ class MasterAudioDspProcessor @Inject constructor() : BaseAudioProcessor() {
                     eqGains = gains,
                     studioClarity = effectiveClarity,
                     clarityPresetOrd = st.clarityOutputPreset.ordinal,
-                    loudnessGainDb = (totalLoudnessAndPreampDb + autoHeadroomDb).coerceIn(-18f, 6f)
+                    loudnessGainDb = totalLoudnessAndPreampDb
                 )
             } catch (t: Throwable) {
                 nativeReady = false
@@ -398,10 +398,9 @@ class MasterAudioDspProcessor @Inject constructor() : BaseAudioProcessor() {
         val isFloat = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
 
         var processed = false
-        // Only the primary singleton uses the single static C++ gDsp instance when no secondary
-        // crossfade deck is concurrently active; secondary crossfade decks use their own isolated
-        // 64-bit KotlinEq instance with identical coefficients so two streams never corrupt gDsp's delay lines!
-        if (!isSecondaryDeckInstance && nativeReady && childDeckProcessors.isEmpty()) {
+        // Primary singleton always uses C++ gDsp; secondary crossfade decks use their own isolated
+        // 64-bit KotlinEq instance with identical coefficients so two streams never corrupt gDsp's delay lines.
+        if (!isSecondaryDeckInstance && nativeReady) {
             try {
                 if (isFloat) {
                     nativeProcessPcmFloat(outputBuffer, positionBefore, frameCount, channelCount)

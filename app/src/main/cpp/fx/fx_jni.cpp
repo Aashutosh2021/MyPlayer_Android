@@ -15,7 +15,7 @@ using fx::Model;
 
 namespace {
 
-Engine* engineOf(jlong handle) { return reinterpret_cast<Engine*>(handle); }
+Engine* engineOf(jlong handle) { return handle == 0 ? nullptr : reinterpret_cast<Engine*>(handle); }
 
 std::string str(JNIEnv* env, jstring s) {
     if (s == nullptr) return std::string();
@@ -29,10 +29,11 @@ std::vector<std::string> strings(JNIEnv* env, jobjectArray array) {
     std::vector<std::string> out;
     if (array == nullptr) return out;
     const jsize count = env->GetArrayLength(array);
+    if (count <= 0) return out;
     for (jsize i = 0; i < count; i++) {
         auto item = static_cast<jstring>(env->GetObjectArrayElement(array, i));
         out.push_back(str(env, item));
-        env->DeleteLocalRef(item);
+        if (item != nullptr) env->DeleteLocalRef(item);
     }
     return out;
 }
@@ -40,8 +41,10 @@ std::vector<std::string> strings(JNIEnv* env, jobjectArray array) {
 std::vector<float> floats(JNIEnv* env, jfloatArray array) {
     std::vector<float> out;
     if (array == nullptr) return out;
-    out.resize(static_cast<size_t>(env->GetArrayLength(array)));
-    if (!out.empty()) env->GetFloatArrayRegion(array, 0, static_cast<jsize>(out.size()), out.data());
+    const jsize count = env->GetArrayLength(array);
+    if (count <= 0) return out;
+    out.resize(static_cast<size_t>(count));
+    env->GetFloatArrayRegion(array, 0, count, out.data());
     return out;
 }
 
@@ -154,13 +157,20 @@ JNIEXPORT jlong JNICALL FX(create)(JNIEnv*, jobject, jint rate, jint channels) {
     return reinterpret_cast<jlong>(new Engine(rate, channels));
 }
 
-JNIEXPORT void JNICALL FX(destroy)(JNIEnv*, jobject, jlong handle) { delete engineOf(handle); }
+JNIEXPORT void JNICALL FX(destroy)(JNIEnv*, jobject, jlong handle) {
+    if (Engine* engine = engineOf(handle)) delete engine;
+}
 
 JNIEXPORT jboolean JNICALL FX(process)(JNIEnv* env, jobject, jlong handle, jobject input, jint offset, jobject output, jint frames) {
+    if (handle == 0 || input == nullptr || output == nullptr || offset < 0 || frames <= 0) return JNI_FALSE;
     Engine* engine = engineOf(handle);
     auto* in = static_cast<uint8_t*>(env->GetDirectBufferAddress(input));
     auto* out = static_cast<int16_t*>(env->GetDirectBufferAddress(output));
-    if (engine == nullptr || in == nullptr || out == nullptr || frames <= 0) return JNI_FALSE;
+    const jlong inCap = env->GetDirectBufferCapacity(input);
+    const jlong outCap = env->GetDirectBufferCapacity(output);
+    if (engine == nullptr || in == nullptr || out == nullptr || inCap < 0 || outCap < 0) return JNI_FALSE;
+    const jlong needed = static_cast<jlong>(frames) * static_cast<jlong>(engine->channels) * 2;
+    if (static_cast<jlong>(offset) + needed > inCap || needed > outCap) return JNI_FALSE;
     return engine->process(reinterpret_cast<const int16_t*>(in + offset), out, frames) ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -169,9 +179,12 @@ JNIEXPORT void JNICALL FX(reset)(JNIEnv*, jobject, jlong handle) {
 }
 
 JNIEXPORT void JNICALL FX(bitstream)(JNIEnv* env, jobject, jlong handle, jobject data, jint offset, jint size, jlong timeUs) {
+    if (handle == 0 || data == nullptr || offset < 0 || size <= 0) return;
     Engine* engine = engineOf(handle);
     auto* bytes = static_cast<uint8_t*>(env->GetDirectBufferAddress(data));
-    if (engine != nullptr && bytes != nullptr && size > 0) engine->bitstream(bytes + offset, size, timeUs);
+    const jlong cap = env->GetDirectBufferCapacity(data);
+    if (engine == nullptr || bytes == nullptr || cap < 0 || static_cast<jlong>(offset) + static_cast<jlong>(size) > cap) return;
+    engine->bitstream(bytes + offset, size, timeUs);
 }
 
 JNIEXPORT void JNICALL FX(begin)(JNIEnv*, jobject) { Model::get().begin(); }
@@ -217,6 +230,7 @@ JNIEXPORT void JNICALL FX(bypass)(JNIEnv*, jobject, jlong uid, jboolean bypassed
 JNIEXPORT void JNICALL FX(metering)(JNIEnv*, jobject, jboolean on) { Model::get().metering.store(on, std::memory_order_relaxed); }
 
 JNIEXPORT void JNICALL FX(peaks)(JNIEnv* env, jobject, jfloatArray out) {
+    if (out == nullptr) return;
     const int count = (fx::MaxBuses + 1) * 2 + 1;
     if (env->GetArrayLength(out) < count) return;
     float values[(fx::MaxBuses + 1) * 2 + 1];
@@ -225,7 +239,7 @@ JNIEXPORT void JNICALL FX(peaks)(JNIEnv* env, jobject, jfloatArray out) {
 }
 
 JNIEXPORT void JNICALL FX(loudness)(JNIEnv* env, jobject, jfloatArray out) {
-    if (env->GetArrayLength(out) < 5) return;
+    if (out == nullptr || env->GetArrayLength(out) < 5) return;
     float values[5];
     Model::get().readLoudness(values);
     env->SetFloatArrayRegion(out, 0, 5, values);
@@ -234,6 +248,7 @@ JNIEXPORT void JNICALL FX(loudness)(JNIEnv* env, jobject, jfloatArray out) {
 JNIEXPORT void JNICALL FX(resetLoudness)(JNIEnv*, jobject) { Model::get().resetLoudness(); }
 
 JNIEXPORT jboolean JNICALL FX(slotReadings)(JNIEnv* env, jobject, jlong uid, jfloatArray out) {
+    if (out == nullptr) return JNI_FALSE;
     auto control = Model::get().control(static_cast<uint64_t>(uid));
     const jsize size = env->GetArrayLength(out);
     if (!control || size < 1) return JNI_FALSE;

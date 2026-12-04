@@ -7,6 +7,7 @@ import coil.fetch.Fetcher
 import coil.request.Options
 import com.myplayer.app.data.artwork.ArtworkRepository
 import com.myplayer.app.data.artwork.model.ArtworkModel
+import java.io.File
 import javax.inject.Provider
 
 /**
@@ -30,7 +31,11 @@ class ArtworkFetcher(
         val targetUrl = result?.url ?: data.localUri
         if (targetUrl.isNullOrBlank()) return null
 
-        val uri = Uri.parse(targetUrl)
+        val uri = if (targetUrl.startsWith("/")) {
+            Uri.fromFile(File(targetUrl))
+        } else {
+            Uri.parse(targetUrl)
+        }
         val (delegateFetcher) = imageLoader.components.newFetcher(uri, options, imageLoader) ?: return null
         return delegateFetcher.fetch()
     }

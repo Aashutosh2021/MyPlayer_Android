@@ -1,7 +1,10 @@
 package com.myplayer.app.data.sponsorblock
 
+import android.content.Context
 import android.util.Log
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,13 +39,21 @@ data class SponsorSegment(
  */
 @Singleton
 class SponsorBlockManager @Inject constructor(
+    @param:ApplicationContext private val context: Context,
     private val okHttpClient: OkHttpClient
 ) {
     companion object {
         private const val TAG = "SponsorBlockManager"
         private const val API_URL = "https://sponsor.ajay.app/api/skipSegments"
         private const val CACHE_SIZE = 200
+        private const val PREFS_NAME = "opentune_merged_ui_prefs"
+        private const val KEY_ENABLED = "sponsorblock_enabled"
+        private const val KEY_CATEGORIES = "sponsorblock_cats"
         val DEFAULT_CATEGORIES = setOf("music_offtopic", "sponsor", "intro", "outro", "selfpromo")
+    }
+
+    private val prefs by lazy {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
 
     private val cache = Collections.synchronizedMap(
@@ -62,11 +73,19 @@ class SponsorBlockManager @Inject constructor(
     var isEnabled: Boolean = true
 
     private var monitorJob: Job? = null
-    private var lastSkippedUuid: String? = null
+    private val skippedUuids = mutableSetOf<String>()
+
+    init {
+        isEnabled = prefs.getBoolean(KEY_ENABLED, true)
+    }
+
+    private fun getActiveCategories(): Set<String> {
+        return prefs.getStringSet(KEY_CATEGORIES, null)?.toSet() ?: DEFAULT_CATEGORIES
+    }
 
     suspend fun fetchSegments(
         videoId: String,
-        categories: Set<String> = DEFAULT_CATEGORIES
+        categories: Set<String> = getActiveCategories()
     ): List<SponsorSegment> = withContext(Dispatchers.IO) {
         val cleanId = videoId.removePrefix("online://").trim()
         if (cleanId.length != 11 || categories.isEmpty() || !isEnabled) return@withContext emptyList()
@@ -105,30 +124,58 @@ class SponsorBlockManager @Inject constructor(
         monitorJob?.cancel()
         monitorJob = scope.launch(Dispatchers.Main) {
             var loadedVideoId: String? = null
+            var lastPos = 0L
             while (isActive) {
                 if (isEnabled && player.isPlaying) {
                     val vid = currentVideoIdProvider()?.removePrefix("online://")?.trim()
                     if (vid != null && vid.length == 11) {
                         if (vid != loadedVideoId) {
                             loadedVideoId = vid
-                            lastSkippedUuid = null
-                            _activeSegments.value = fetchSegments(vid)
+                            skippedUuids.clear()
+                            _activeSegments.value = fetchSegments(vid, getActiveCategories())
                         }
                         val pos = player.currentPosition
+                        if (player.repeatMode == Player.REPEAT_MODE_ONE && pos < 1000L && lastPos >= 1000L) {
+                            skippedUuids.clear()
+                        }
+                        lastPos = pos
                         val duration = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
                         val hit = _activeSegments.value.firstOrNull { seg ->
                             pos in seg.startMs until (seg.endMs - 250L) &&
                                 seg.endMs < duration - 500L &&
-                                seg.uuid != lastSkippedUuid
+                                seg.uuid !in skippedUuids
                         }
                         if (hit != null) {
-                            lastSkippedUuid = hit.uuid
-                            Log.d(TAG, "Skipping SponsorBlock segment [${hit.category}] ${hit.startMs}ms -> ${hit.endMs}ms")
-                            player.seekTo(hit.endMs)
+                            var targetEndMs = hit.endMs
+                            val toMarkSkipped = mutableListOf(hit)
+                            var expanded = true
+                            while (expanded) {
+                                expanded = false
+                                for (seg in _activeSegments.value) {
+                                    if (seg !in toMarkSkipped &&
+                                        seg.startMs <= targetEndMs &&
+                                        seg.endMs > targetEndMs &&
+                                        seg.endMs < duration - 500L
+                                    ) {
+                                        targetEndMs = seg.endMs
+                                        toMarkSkipped.add(seg)
+                                        expanded = true
+                                    }
+                                }
+                            }
+                            toMarkSkipped.forEach { skippedUuids.add(it.uuid) }
+                            _activeSegments.value
+                                .filter { it.startMs >= hit.startMs && it.endMs <= targetEndMs }
+                                .forEach { skippedUuids.add(it.uuid) }
+                            Log.d(TAG, "Skipping SponsorBlock segment [${hit.category}] ${hit.startMs}ms -> ${targetEndMs}ms")
+                            player.seekTo(targetEndMs)
                             _lastSkippedCategory.value = hit.category
                             onSegmentSkipped(hit)
                         }
                     } else {
+                        loadedVideoId = null
+                        skippedUuids.clear()
+                        lastPos = 0L
                         _activeSegments.value = emptyList()
                     }
                 }

@@ -37,10 +37,12 @@ class AriaMemoryCache @Inject constructor(
             try {
                 songDao.getAllSongs().collectLatest { list ->
                     val startTime = System.currentTimeMillis()
-                    localSongs.clear()
+                    val newKeys = HashSet<String>(list.size)
                     for (song in list) {
                         localSongs[song.id] = song
+                        newKeys.add(song.id)
                     }
+                    localSongs.keys.retainAll(newKeys)
                     Log.d(TAG, "Synced ${list.size} local songs to memory cache in ${System.currentTimeMillis() - startTime}ms")
                 }
             } catch (e: Exception) {
@@ -53,10 +55,12 @@ class AriaMemoryCache @Inject constructor(
             try {
                 downloadedSongDao.getAllDownloads().collectLatest { list ->
                     val startTime = System.currentTimeMillis()
-                    downloadedSongs.clear()
+                    val newKeys = HashSet<String>(list.size)
                     for (download in list) {
                         downloadedSongs[download.id] = download
+                        newKeys.add(download.id)
                     }
+                    downloadedSongs.keys.retainAll(newKeys)
                     Log.d(TAG, "Synced ${list.size} downloaded songs to memory cache in ${System.currentTimeMillis() - startTime}ms")
                 }
             } catch (e: Exception) {

@@ -20,21 +20,78 @@ enum class SpatialOrbitMode(val label: String) {
     OFF("Off"),
     MODE_8D("8D Audio"),
     MODE_16D("16D Split"),
-    MODE_5BAND_SPLIT("5-Band Split")
+    MODE_5BAND_SPLIT("Band Split")
 }
 
 /**
- * Parameters for MyPlayer's 8D / 16D / 5-Band Split Spatial Orbit + 3-Band Stereo Imager
- * + Master Soundstage Widener + Headphone Surround+ engine.
- *
- * - [SpatialOrbitMode.MODE_5BAND_SPLIT]: Splits stereo audio via phase-coherent 4th-order Linkwitz-Riley (LR4)
- *   crossovers into 5 independent rotating & widened frequency zones:
- *     1. Sub-Bass (20–40 Hz)      — < 50 Hz
- *     2. Punch Bass (60–150 Hz)   — 50–150 Hz
- *     3. Mids / Vocals (150–2kHz) — 150–2000 Hz
- *     4. Presence (2k–8kHz)       — 2000–8000 Hz
- *     5. Air / Brilliance (8–16k) — > 8000 Hz
- * - [soundstageWidth]: Master Mid/Side + Haas binaural soundstage expansion (1.0 = normal, up to 2.2 = ultra-wide).
+ * A single fully-customizable frequency band for unrestricted Band Split spatial rotation & widening.
+ * Users can enter ANY [minHz] and [maxHz] (1 Hz up to sampleRate * 0.48 Nyquist limit — e.g. 200-400,
+ * 400-800, 800-1600, 1600-3200, 3200-6400, 6400-12800, or any custom range).
+ */
+data class CustomSpatialBand(
+    val minHz: Float,
+    val maxHz: Float,
+    val rotateEnabled: Boolean = true,
+    val width: Float = 1.45f,
+    val depth: Float = 0.85f,
+    val speedHz: Float = 0.12f,
+    val angleDeg: Float = 0f
+) {
+    companion object {
+        const val MAX_BANDS = 12
+
+        val DEFAULT_5_BANDS: List<CustomSpatialBand> = listOf(
+            CustomSpatialBand(20f, 50f, rotateEnabled = true, width = 1.20f, depth = 0.55f, speedHz = 0.05f, angleDeg = 0f),
+            CustomSpatialBand(50f, 150f, rotateEnabled = true, width = 1.35f, depth = 0.75f, speedHz = -0.09f, angleDeg = 72f),
+            CustomSpatialBand(150f, 2000f, rotateEnabled = true, width = 1.45f, depth = 0.88f, speedHz = 0.13f, angleDeg = 144f),
+            CustomSpatialBand(2000f, 8000f, rotateEnabled = true, width = 1.60f, depth = 0.92f, speedHz = -0.18f, angleDeg = 216f),
+            CustomSpatialBand(8000f, 16000f, rotateEnabled = true, width = 1.80f, depth = 0.95f, speedHz = 0.24f, angleDeg = 288f),
+        )
+
+        val PRO_OCTAVE_6_BANDS: List<CustomSpatialBand> = listOf(
+            CustomSpatialBand(200f, 400f, rotateEnabled = true, width = 1.35f, depth = 0.72f, speedHz = 0.06f, angleDeg = 0f),
+            CustomSpatialBand(400f, 800f, rotateEnabled = true, width = 1.45f, depth = 0.80f, speedHz = -0.10f, angleDeg = 60f),
+            CustomSpatialBand(800f, 1600f, rotateEnabled = true, width = 1.55f, depth = 0.86f, speedHz = 0.14f, angleDeg = 120f),
+            CustomSpatialBand(1600f, 3200f, rotateEnabled = true, width = 1.65f, depth = 0.90f, speedHz = -0.18f, angleDeg = 180f),
+            CustomSpatialBand(3200f, 6400f, rotateEnabled = true, width = 1.75f, depth = 0.92f, speedHz = 0.22f, angleDeg = 240f),
+            CustomSpatialBand(6400f, 12800f, rotateEnabled = true, width = 1.90f, depth = 0.95f, speedHz = -0.26f, angleDeg = 300f),
+        )
+
+        fun serializeList(bands: List<CustomSpatialBand>): String =
+            bands.take(MAX_BANDS).joinToString(";") { b ->
+                "${b.minHz},${b.maxHz},${if (b.rotateEnabled) 1 else 0},${b.width},${b.depth},${b.speedHz},${b.angleDeg}"
+            }
+
+        fun deserializeList(raw: String?): List<CustomSpatialBand> {
+            if (raw.isNullOrBlank()) return DEFAULT_5_BANDS
+            val parsed = raw.split(";").mapNotNull { entry ->
+                val parts = entry.split(",")
+                if (parts.size < 7) return@mapNotNull null
+                val minHz = parts[0].toFloatOrNull() ?: return@mapNotNull null
+                val maxHz = parts[1].toFloatOrNull() ?: return@mapNotNull null
+                val rot = parts[2] != "0"
+                val w = parts[3].toFloatOrNull() ?: 1.45f
+                val d = parts[4].toFloatOrNull() ?: 0.85f
+                val s = parts[5].toFloatOrNull() ?: 0.12f
+                val a = parts[6].toFloatOrNull() ?: 0f
+                CustomSpatialBand(
+                    minHz = minHz.coerceAtLeast(1f),
+                    maxHz = maxOf(maxHz, minHz + 1f),
+                    rotateEnabled = rot,
+                    width = w.coerceIn(0f, 2.5f),
+                    depth = d.coerceIn(0f, 1f),
+                    speedHz = s.coerceIn(-0.45f, 0.45f),
+                    angleDeg = a.coerceIn(-180f, 180f)
+                )
+            }
+            return parsed.ifEmpty { DEFAULT_5_BANDS }.take(MAX_BANDS)
+        }
+    }
+}
+
+/**
+ * Parameters for MyPlayer's 8D / 16D / Unrestricted Custom Band Split Spatial Orbit
+ * + 3-Band Stereo Imager + Master Soundstage Widener + Headphone Surround+ engine.
  */
 data class SpatialImager8dParams(
     val orbitMode: SpatialOrbitMode = SpatialOrbitMode.OFF,
@@ -49,22 +106,8 @@ data class SpatialImager8dParams(
     val highOrbitDepth: Float = 0.85f,
     val highOrbitSpeedHz: Float = -0.16f,
     val highOrbitAngleDeg: Float = 120f,
-    // 5-Band Split independent orbit parameters (20-40Hz, 60-150Hz, 150-2kHz, 2k-8kHz, 8k-16kHz)
-    val band1SubDepth: Float = 0.55f,
-    val band1SubSpeedHz: Float = 0.05f,
-    val band1SubAngleDeg: Float = 0f,
-    val band2BassDepth: Float = 0.75f,
-    val band2BassSpeedHz: Float = -0.09f,
-    val band2BassAngleDeg: Float = 72f,
-    val band3MidDepth: Float = 0.88f,
-    val band3MidSpeedHz: Float = 0.13f,
-    val band3MidAngleDeg: Float = 144f,
-    val band4PresenceDepth: Float = 0.92f,
-    val band4PresenceSpeedHz: Float = -0.18f,
-    val band4PresenceAngleDeg: Float = 216f,
-    val band5AirDepth: Float = 0.95f,
-    val band5AirSpeedHz: Float = 0.24f,
-    val band5AirAngleDeg: Float = 288f,
+    // Unrestricted dynamic custom frequency bands (up to 12 simultaneous bands, any Min..Max Hz)
+    val customBands: List<CustomSpatialBand> = CustomSpatialBand.DEFAULT_5_BANDS,
     // Master Soundstage Widener (1.0f = normal, 1.55f = wide, 2.2f = ultra-wide)
     val soundstageWidth: Float = 1.0f,
     val imagerEnabled: Boolean = false,
@@ -102,17 +145,9 @@ class Multiband8d16dAudioProcessor(
     private var midOrbitPhase = 0.0
     private var highOrbitPhase = 0.0
 
-    // 5-Band Split oscillator phases [0..2*PI)
-    private var b1SubPhase = 0.0
-    private var b2BassPhase = 0.0
-    private var b3MidPhase = 0.0
-    private var b4PresencePhase = 0.0
-    private var b5AirPhase = 0.0
-
-    // Cached crossover frequencies
+    // Cached 3-band crossover frequencies
     private var cachedLowHz = -1f
     private var cachedHighHz = -1f
-    private var cachedFiveBandSr = -1
 
     // 4th-order Linkwitz-Riley (cascaded 2nd-order Butterworth) L/R filters for 3-band Low/Mid/High split
     private val lowLp1L = Biquad(); private val lowLp2L = Biquad()
@@ -125,40 +160,19 @@ class Multiband8d16dAudioProcessor(
     private val highHp1L = Biquad(); private val highHp2L = Biquad()
     private val highHp1R = Biquad(); private val highHp2R = Biquad()
 
-    // 4th-order Linkwitz-Riley 5-Band Split crossover bank: 50 Hz, 150 Hz, 2000 Hz, 8000 Hz
-    private val fb1Lp1L = Biquad(); private val fb1Lp2L = Biquad()
-    private val fb1Lp1R = Biquad(); private val fb1Lp2R = Biquad()
-    private val fb1Hp1L = Biquad(); private val fb1Hp2L = Biquad()
-    private val fb1Hp1R = Biquad(); private val fb1Hp2R = Biquad()
+    // Pre-allocated zero-GC pool of 12 independent bandpass spatial channels for unrestricted Custom Band Split
+    private val customBandPool = Array(CustomSpatialBand.MAX_BANDS) { CustomBandDspUnit() }
 
-    private val fb2Lp1L = Biquad(); private val fb2Lp2L = Biquad()
-    private val fb2Lp1R = Biquad(); private val fb2Lp2R = Biquad()
-    private val fb2Hp1L = Biquad(); private val fb2Hp2L = Biquad()
-    private val fb2Hp1R = Biquad(); private val fb2Hp2R = Biquad()
-
-    private val fb3Lp1L = Biquad(); private val fb3Lp2L = Biquad()
-    private val fb3Lp1R = Biquad(); private val fb3Lp2R = Biquad()
-    private val fb3Hp1L = Biquad(); private val fb3Hp2L = Biquad()
-    private val fb3Hp1R = Biquad(); private val fb3Hp2R = Biquad()
-
-    private val fb4Lp1L = Biquad(); private val fb4Lp2L = Biquad()
-    private val fb4Lp1R = Biquad(); private val fb4Lp2R = Biquad()
-    private val fb4Hp1L = Biquad(); private val fb4Hp2L = Biquad()
-    private val fb4Hp1R = Biquad(); private val fb4Hp2R = Biquad()
-
-    // Binaural ITD micro-delay rings (128 samples @ 48kHz covers 0.65ms Woodworth ITD with headroom)
+    // Binaural ITD micro-delay rings for 8D/16D modes
     private val itdMidL = FloatArray(ITD_RING_SIZE)
     private val itdMidR = FloatArray(ITD_RING_SIZE)
     private val itdHighL = FloatArray(ITD_RING_SIZE)
     private val itdHighR = FloatArray(ITD_RING_SIZE)
-    private val itdAirL = FloatArray(ITD_RING_SIZE)
-    private val itdAirR = FloatArray(ITD_RING_SIZE)
     private var itdWrite = 0
 
-    // 1-pole far-ear head-shadow low-pass state for realistic 3D localization
+    // 1-pole far-ear head-shadow low-pass state for 8D/16D
     private var shadowMidL = 0f; private var shadowMidR = 0f
     private var shadowHighL = 0f; private var shadowHighR = 0f
-    private var shadowAirL = 0f; private var shadowAirR = 0f
 
     // Headphone Surround+ & Soundstage Widener Haas early-reflection delay line
     private val surroundRingL = FloatArray(SURROUND_RING_SIZE)
@@ -194,13 +208,36 @@ class Multiband8d16dAudioProcessor(
             return
         }
 
-        val lowHz = params.lowCrossoverHz.coerceIn(60f, 500f)
-        val highHz = params.highCrossoverHz.coerceIn(maxOf(lowHz + 400f, 1500f), minOf(10_000f, sampleRate * 0.42f))
+        val lowHz = params.lowCrossoverHz.finiteOr(160f).coerceIn(60f, 500f)
+        val highMax = minOf(10_000f, (sampleRate * 0.42f).coerceAtLeast(100f))
+        val highMin = maxOf(lowHz + 400f, 1500f).coerceAtMost(highMax)
+        val highHz = params.highCrossoverHz.finiteOr(3565f).coerceIn(highMin, highMax)
         if (abs(lowHz - cachedLowHz) > 0.5f || abs(highHz - cachedHighHz) > 0.5f) {
             updateCrossovers(lowHz, highHz)
         }
-        if (params.orbitMode == SpatialOrbitMode.MODE_5BAND_SPLIT && cachedFiveBandSr != sampleRate) {
-            updateFiveBandCrossovers()
+
+        val isCustomSplit = params.orbitMode == SpatialOrbitMode.MODE_5BAND_SPLIT
+        val activeBands = if (isCustomSplit) params.customBands.take(CustomSpatialBand.MAX_BANDS) else emptyList()
+        val bandCount = activeBands.size
+
+        if (isCustomSplit && bandCount > 0) {
+            val sr = sampleRate.toDouble()
+            val nyqSafe = (sampleRate * 0.48f).coerceAtLeast(1000f)
+            for (i in 0 until bandCount) {
+                val b = activeBands[i]
+                val safeMin = b.minHz.finiteOr(200f).coerceIn(1f, nyqSafe - 2f)
+                val safeMax = b.maxHz.finiteOr(safeMin + 200f).coerceIn(safeMin + 1f, nyqSafe)
+                customBandPool[i].configure(
+                    sr = sr,
+                    minHz = safeMin,
+                    maxHz = safeMax,
+                    rotateEnabled = b.rotateEnabled,
+                    width = b.width.finiteOr(1.45f).coerceIn(0f, 2.5f),
+                    depth = b.depth.finiteOr(0.85f).coerceIn(0f, 1f),
+                    speedHz = b.speedHz.finiteOr(0.12f).coerceIn(-0.45f, 0.45f),
+                    angleDeg = b.angleDeg.finiteOr(0f).coerceIn(-180f, 180f)
+                )
+            }
         }
 
         val frames = bytes / 4
@@ -210,47 +247,28 @@ class Multiband8d16dAudioProcessor(
         val targetWet = if (params.isAnyActive) 1f else 0f
         val wetStep = 1f / (sampleRate * 0.06f).coerceAtLeast(1f)
 
-        val is5Band = params.orbitMode == SpatialOrbitMode.MODE_5BAND_SPLIT
-        val need3BandSplit = !is5Band && (params.imagerEnabled || params.orbitMode == SpatialOrbitMode.MODE_16D)
-        val lowW = if (params.imagerEnabled) params.lowWidth.coerceIn(0f, 2f) else 1f
-        val midW = if (params.imagerEnabled) params.midWidth.coerceIn(0f, 2f) else 1f
-        val highW = if (params.imagerEnabled) params.highWidth.coerceIn(0f, 2f) else 1f
+        val need3BandSplit = !isCustomSplit && (params.imagerEnabled || params.orbitMode == SpatialOrbitMode.MODE_16D)
+        val lowW = if (params.imagerEnabled) params.lowWidth.finiteOr(0f).coerceIn(0f, 2f) else 1f
+        val midW = if (params.imagerEnabled) params.midWidth.finiteOr(1f).coerceIn(0f, 2f) else 1f
+        val highW = if (params.imagerEnabled) params.highWidth.finiteOr(1f).coerceIn(0f, 2f) else 1f
 
-        val stageWidth = params.soundstageWidth.coerceIn(1.0f, 2.2f)
+        val stageWidth = params.soundstageWidth.finiteOr(1.0f).coerceIn(1.0f, 2.2f)
         val stageExtra = (stageWidth - 1.0f).coerceAtLeast(0f)
 
-        val orbitSpeed = params.orbitSpeedHz.coerceIn(0.04f, 0.40f).toDouble()
+        val orbitSpeed = params.orbitSpeedHz.finiteOr(0.12f).coerceIn(0.04f, 0.40f).toDouble()
         val phaseInc = (2.0 * PI * orbitSpeed) / sampleRate.toDouble()
-        val lowPhaseInc = (2.0 * PI * params.lowOrbitSpeedHz.coerceIn(-0.40f, 0.40f).toDouble()) / sampleRate.toDouble()
-        val midPhaseInc = (2.0 * PI * params.midOrbitSpeedHz.coerceIn(-0.40f, 0.40f).toDouble()) / sampleRate.toDouble()
-        val highPhaseInc = (2.0 * PI * params.highOrbitSpeedHz.coerceIn(-0.40f, 0.40f).toDouble()) / sampleRate.toDouble()
+        val lowPhaseInc = (2.0 * PI * params.lowOrbitSpeedHz.finiteOr(0.06f).coerceIn(-0.40f, 0.40f).toDouble()) / sampleRate.toDouble()
+        val midPhaseInc = (2.0 * PI * params.midOrbitSpeedHz.finiteOr(0.12f).coerceIn(-0.40f, 0.40f).toDouble()) / sampleRate.toDouble()
+        val highPhaseInc = (2.0 * PI * params.highOrbitSpeedHz.finiteOr(-0.16f).coerceIn(-0.40f, 0.40f).toDouble()) / sampleRate.toDouble()
 
-        val b1Inc = (2.0 * PI * params.band1SubSpeedHz.coerceIn(-0.45f, 0.45f).toDouble()) / sampleRate.toDouble()
-        val b2Inc = (2.0 * PI * params.band2BassSpeedHz.coerceIn(-0.45f, 0.45f).toDouble()) / sampleRate.toDouble()
-        val b3Inc = (2.0 * PI * params.band3MidSpeedHz.coerceIn(-0.45f, 0.45f).toDouble()) / sampleRate.toDouble()
-        val b4Inc = (2.0 * PI * params.band4PresenceSpeedHz.coerceIn(-0.45f, 0.45f).toDouble()) / sampleRate.toDouble()
-        val b5Inc = (2.0 * PI * params.band5AirSpeedHz.coerceIn(-0.45f, 0.45f).toDouble()) / sampleRate.toDouble()
+        val depth = params.orbitDepth.finiteOr(0.85f).coerceIn(0f, 1f)
+        val lowDepth = params.lowOrbitDepth.finiteOr(0.22f).coerceIn(0f, 1f)
+        val midDepth = params.midOrbitDepth.finiteOr(0.85f).coerceIn(0f, 1f)
+        val highDepth = params.highOrbitDepth.finiteOr(0.85f).coerceIn(0f, 1f)
 
-        val depth = params.orbitDepth.coerceIn(0f, 1f)
-        val lowDepth = params.lowOrbitDepth.coerceIn(0f, 1f)
-        val midDepth = params.midOrbitDepth.coerceIn(0f, 1f)
-        val highDepth = params.highOrbitDepth.coerceIn(0f, 1f)
-
-        val b1Depth = params.band1SubDepth.coerceIn(0f, 1f)
-        val b2Depth = params.band2BassDepth.coerceIn(0f, 1f)
-        val b3Depth = params.band3MidDepth.coerceIn(0f, 1f)
-        val b4Depth = params.band4PresenceDepth.coerceIn(0f, 1f)
-        val b5Depth = params.band5AirDepth.coerceIn(0f, 1f)
-
-        val lowAngleOffsetRad = Math.toRadians(params.lowOrbitAngleDeg.coerceIn(-180f, 180f).toDouble())
-        val midAngleOffsetRad = Math.toRadians(params.midOrbitAngleDeg.coerceIn(-180f, 180f).toDouble())
-        val highAngleOffsetRad = Math.toRadians(params.highOrbitAngleDeg.coerceIn(-180f, 180f).toDouble())
-
-        val b1AngRad = Math.toRadians(params.band1SubAngleDeg.coerceIn(-180f, 180f).toDouble())
-        val b2AngRad = Math.toRadians(params.band2BassAngleDeg.coerceIn(-180f, 180f).toDouble())
-        val b3AngRad = Math.toRadians(params.band3MidAngleDeg.coerceIn(-180f, 180f).toDouble())
-        val b4AngRad = Math.toRadians(params.band4PresenceAngleDeg.coerceIn(-180f, 180f).toDouble())
-        val b5AngRad = Math.toRadians(params.band5AirAngleDeg.coerceIn(-180f, 180f).toDouble())
+        val lowAngleOffsetRad = Math.toRadians(params.lowOrbitAngleDeg.finiteOr(0f).coerceIn(-180f, 180f).toDouble())
+        val midAngleOffsetRad = Math.toRadians(params.midOrbitAngleDeg.finiteOr(0f).coerceIn(-180f, 180f).toDouble())
+        val highAngleOffsetRad = Math.toRadians(params.highOrbitAngleDeg.finiteOr(120f).coerceIn(-180f, 180f).toDouble())
 
         val maxItdSamples = (0.00068f * sampleRate).coerceIn(2f, (ITD_RING_SIZE - 4).toFloat())
         val shadowAlpha = exp(-2.0 * PI * 2800.0 / sampleRate).toFloat()
@@ -269,115 +287,29 @@ class Multiband8d16dAudioProcessor(
             var procL: Float
             var procR: Float
 
-            if (is5Band) {
-                // ── 5-BAND PHASE-COHERENT LR4 SPLIT & INDEPENDENT ROTATION + WIDE STAGE ──
-                // Band 1: 20 - 40 Hz (Sub-Bass, < 50 Hz)
-                var b1L = fb1Lp2L.process(fb1Lp1L.process(dryL))
-                var b1R = fb1Lp2R.process(fb1Lp1R.process(dryR))
-                val r1L = fb1Hp2L.process(fb1Hp1L.process(dryL))
-                val r1R = fb1Hp2R.process(fb1Hp1R.process(dryR))
+            if (isCustomSplit && bandCount > 0) {
+                // ── UNRESTRICTED CUSTOM BAND SPLIT (Arbitrary Min..Max Hz per band!) ──
+                // Sum each band's extracted dry signal to preserve unassigned residual frequencies cleanly
+                var dryBandsSumL = 0f
+                var dryBandsSumR = 0f
+                var wetBandsSumL = 0f
+                var wetBandsSumR = 0f
 
-                // Band 2: 60 - 150 Hz (Punch Bass, 50 - 150 Hz)
-                var b2L = fb2Lp2L.process(fb2Lp1L.process(r1L))
-                var b2R = fb2Lp2R.process(fb2Lp1R.process(r1R))
-                val r2L = fb2Hp2L.process(fb2Hp1L.process(r1L))
-                val r2R = fb2Hp2R.process(fb2Hp1R.process(r1R))
-
-                // Band 3: 150 - 2000 Hz (Mids & Vocals)
-                var b3L = fb3Lp2L.process(fb3Lp1L.process(r2L))
-                var b3R = fb3Lp2R.process(fb3Lp1R.process(r2R))
-                val r3L = fb3Hp2L.process(fb3Hp1L.process(r2L))
-                val r3R = fb3Hp2R.process(fb3Hp1R.process(r2R))
-
-                // Band 4: 2000 - 8000 Hz (Presence) & Band 5: 8000 - 16000 Hz (Air / Brilliance)
-                var b4L = fb4Lp2L.process(fb4Lp1L.process(r3L))
-                var b4R = fb4Lp2R.process(fb4Lp1R.process(r3R))
-                var b5L = fb4Hp2L.process(fb4Hp1L.process(r3L))
-                var b5R = fb4Hp2R.process(fb4Hp1R.process(r3R))
-
-                // Progressive per-band stereo widening (wider as frequency rises, boosted by soundstageWidth)
-                val wBoost = 1.0f + stageExtra * 0.45f
-                run {
-                    val m1 = (b1L + b1R) * 0.5f; val s1 = (b1L - b1R) * 0.5f * (1.18f * wBoost)
-                    b1L = m1 + s1; b1R = m1 - s1
-
-                    val m2 = (b2L + b2R) * 0.5f; val s2 = (b2L - b2R) * 0.5f * (1.32f * wBoost)
-                    b2L = m2 + s2; b2R = m2 - s2
-
-                    val m3 = (b3L + b3R) * 0.5f; val s3 = (b3L - b3R) * 0.5f * (1.42f * wBoost)
-                    b3L = m3 + s3; b3R = m3 - s3
-
-                    val m4 = (b4L + b4R) * 0.5f; val s4 = (b4L - b4R) * 0.5f * (1.58f * wBoost)
-                    b4L = m4 + s4; b4R = m4 - s4
-
-                    val m5 = (b5L + b5R) * 0.5f; val s5 = (b5L - b5R) * 0.5f * (1.75f * wBoost)
-                    b5L = m5 + s5; b5R = m5 - s5
+                for (i in 0 until bandCount) {
+                    val unit = customBandPool[i]
+                    unit.processFrame(dryL, dryR, itdWrite, maxItdSamples, shadowAlpha)
+                    dryBandsSumL += unit.extractedL
+                    dryBandsSumR += unit.extractedR
+                    wetBandsSumL += unit.outL
+                    wetBandsSumR += unit.outR
                 }
 
-                // 1. Sub-Bass (20-40 Hz) equal-power slow orbit
-                val pan1 = (sin(b1SubPhase + b1AngRad) * b1Depth).toFloat().coerceIn(-0.88f, 0.88f)
-                val g1L = sqrt(((1f - pan1) * 0.5f).coerceIn(0.06f, 1f)) * 1.414f
-                val g1R = sqrt(((1f + pan1) * 0.5f).coerceIn(0.06f, 1f)) * 1.414f
-                val o1L = b1L * g1L; val o1R = b1R * g1R
-
-                // 2. Punch Bass (60-150 Hz) independent counter-orbit
-                val pan2 = (sin(b2BassPhase + b2AngRad) * b2Depth).toFloat().coerceIn(-0.92f, 0.92f)
-                val g2L = sqrt(((1f - pan2) * 0.5f).coerceIn(0.05f, 1f)) * 1.414f
-                val g2R = sqrt(((1f + pan2) * 0.5f).coerceIn(0.05f, 1f)) * 1.414f
-                val o2L = b2L * g2L; val o2R = b2R * g2R
-
-                // 3. Mids / Vocals (150-2000 Hz) full binaural ITD + head-shadow orbit
-                val ang3 = b3MidPhase + b3AngRad
-                val pan3 = (sin(ang3) * b3Depth).toFloat().coerceIn(-0.94f, 0.94f)
-                val rear3 = ((1.0 - cos(ang3)) * 0.5 * b3Depth).toFloat()
-                itdMidL[itdWrite] = b3L; itdMidR[itdWrite] = b3R
-                val d3L = readRingLinear(itdMidL, itdWrite, if (pan3 > 0f) pan3 * maxItdSamples else 0f, ITD_RING_SIZE)
-                val d3R = readRingLinear(itdMidR, itdWrite, if (pan3 < 0f) -pan3 * maxItdSamples else 0f, ITD_RING_SIZE)
-                shadowMidL = (1f - shadowAlpha) * d3L + shadowAlpha * shadowMidL
-                shadowMidR = (1f - shadowAlpha) * d3R + shadowAlpha * shadowMidR
-                val sh3L = (maxOf(0f, pan3) * 0.48f + rear3 * 0.28f).coerceIn(0f, 0.75f)
-                val sh3R = (maxOf(0f, -pan3) * 0.48f + rear3 * 0.28f).coerceIn(0f, 0.75f)
-                val g3L = cos((pan3 + 1f) * 0.25f * PI.toFloat()) * 1.34f
-                val g3R = sin((pan3 + 1f) * 0.25f * PI.toFloat()) * 1.34f
-                val o3L = (d3L + (shadowMidL - d3L) * sh3L) * g3L
-                val o3R = (d3R + (shadowMidR - d3R) * sh3R) * g3R
-
-                // 4. Presence (2000-8000 Hz) binaural ITD + head-shadow orbit
-                val ang4 = b4PresencePhase + b4AngRad
-                val pan4 = (sin(ang4) * b4Depth).toFloat().coerceIn(-0.95f, 0.95f)
-                val rear4 = ((1.0 - cos(ang4)) * 0.5 * b4Depth).toFloat()
-                itdHighL[itdWrite] = b4L; itdHighR[itdWrite] = b4R
-                val d4L = readRingLinear(itdHighL, itdWrite, if (pan4 > 0f) pan4 * maxItdSamples else 0f, ITD_RING_SIZE)
-                val d4R = readRingLinear(itdHighR, itdWrite, if (pan4 < 0f) -pan4 * maxItdSamples else 0f, ITD_RING_SIZE)
-                shadowHighL = (1f - shadowAlpha) * d4L + shadowAlpha * shadowHighL
-                shadowHighR = (1f - shadowAlpha) * d4R + shadowAlpha * shadowHighR
-                val sh4L = (maxOf(0f, pan4) * 0.42f + rear4 * 0.22f).coerceIn(0f, 0.68f)
-                val sh4R = (maxOf(0f, -pan4) * 0.42f + rear4 * 0.22f).coerceIn(0f, 0.68f)
-                val g4L = cos((pan4 + 1f) * 0.25f * PI.toFloat()) * 1.35f
-                val g4R = sin((pan4 + 1f) * 0.25f * PI.toFloat()) * 1.35f
-                val o4L = (d4L + (shadowHighL - d4L) * sh4L) * g4L
-                val o4R = (d4R + (shadowHighR - d4R) * sh4R) * g4R
-
-                // 5. Air / Brilliance (8000-16000 Hz) wide shimmering binaural orbit
-                val ang5 = b5AirPhase + b5AngRad
-                val pan5 = (sin(ang5) * b5Depth).toFloat().coerceIn(-0.96f, 0.96f)
-                val rear5 = ((1.0 - cos(ang5)) * 0.5 * b5Depth).toFloat()
-                itdAirL[itdWrite] = b5L; itdAirR[itdWrite] = b5R
-                val d5L = readRingLinear(itdAirL, itdWrite, if (pan5 > 0f) pan5 * maxItdSamples else 0f, ITD_RING_SIZE)
-                val d5R = readRingLinear(itdAirR, itdWrite, if (pan5 < 0f) -pan5 * maxItdSamples else 0f, ITD_RING_SIZE)
-                shadowAirL = (1f - shadowAlpha) * d5L + shadowAlpha * shadowAirL
-                shadowAirR = (1f - shadowAlpha) * d5R + shadowAlpha * shadowAirR
-                val sh5L = (maxOf(0f, pan5) * 0.34f + rear5 * 0.18f).coerceIn(0f, 0.55f)
-                val sh5R = (maxOf(0f, -pan5) * 0.34f + rear5 * 0.18f).coerceIn(0f, 0.55f)
-                val g5L = cos((pan5 + 1f) * 0.25f * PI.toFloat()) * 1.36f
-                val g5R = sin((pan5 + 1f) * 0.25f * PI.toFloat()) * 1.36f
-                val o5L = (d5L + (shadowAirL - d5L) * sh5L) * g5L
-                val o5R = (d5R + (shadowAirR - d5R) * sh5R) * g5R
-
-                procL = o1L + o2L + o3L + o4L + o5L
-                procR = o1R + o2R + o3R + o4R + o5R
+                // Frequencies outside user's custom ranges stay untouched in the mix
+                val residualL = dryL - dryBandsSumL
+                val residualR = dryR - dryBandsSumR
+                procL = residualL + wetBandsSumL
+                procR = residualR + wetBandsSumR
             } else if (need3BandSplit) {
-                // 4th-order Linkwitz-Riley 3-band split:
                 var loL = lowLp2L.process(lowLp1L.process(dryL))
                 var loR = lowLp2R.process(lowLp1R.process(dryR))
                 val restL = lowHp2L.process(lowHp1L.process(dryL))
@@ -388,7 +320,6 @@ class Multiband8d16dAudioProcessor(
                 var hiL = highHp2L.process(highHp1L.process(restL))
                 var hiR = highHp2R.process(highHp1R.process(restR))
 
-                // Apply independent 3-Band Stereo Imager width (Mid/Side)
                 if (params.imagerEnabled) {
                     val loM = (loL + loR) * 0.5f; val loS = (loL - loR) * 0.5f * lowW
                     loL = loM + loS; loR = loM - loS
@@ -512,11 +443,6 @@ class Multiband8d16dAudioProcessor(
                 lowOrbitPhase = wrapPhase(lowOrbitPhase + lowPhaseInc)
                 midOrbitPhase = wrapPhase(midOrbitPhase + midPhaseInc)
                 highOrbitPhase = wrapPhase(highOrbitPhase + highPhaseInc)
-                b1SubPhase = wrapPhase(b1SubPhase + b1Inc)
-                b2BassPhase = wrapPhase(b2BassPhase + b2Inc)
-                b3MidPhase = wrapPhase(b3MidPhase + b3Inc)
-                b4PresencePhase = wrapPhase(b4PresencePhase + b4Inc)
-                b5AirPhase = wrapPhase(b5AirPhase + b5Inc)
             }
 
             val finalL = dryL + (procL - dryL) * wetMix
@@ -558,21 +484,6 @@ class Multiband8d16dAudioProcessor(
         return outL to outR
     }
 
-    private fun wrapPhase(p: Double): Double {
-        var res = p % (2.0 * PI)
-        if (res < 0.0) res += 2.0 * PI
-        return res
-    }
-
-    private fun readRingLinear(ring: FloatArray, writeIdx: Int, delaySamples: Float, size: Int): Float {
-        val mask = size - 1
-        val whole = delaySamples.toInt()
-        val frac = delaySamples - whole
-        val p0 = (writeIdx - whole + size) and mask
-        val p1 = (p0 - 1 + size) and mask
-        return ring[p0] + (ring[p1] - ring[p0]) * frac
-    }
-
     private fun updateCrossovers(lowHz: Float, highHz: Float) {
         cachedLowHz = lowHz
         cachedHighHz = highHz
@@ -587,36 +498,6 @@ class Multiband8d16dAudioProcessor(
         highLp1R.setButterworthLowPass(sr, highHz.toDouble()); highLp2R.setButterworthLowPass(sr, highHz.toDouble())
         highHp1L.setButterworthHighPass(sr, highHz.toDouble()); highHp2L.setButterworthHighPass(sr, highHz.toDouble())
         highHp1R.setButterworthHighPass(sr, highHz.toDouble()); highHp2R.setButterworthHighPass(sr, highHz.toDouble())
-    }
-
-    private fun updateFiveBandCrossovers() {
-        cachedFiveBandSr = sampleRate
-        if (sampleRate <= 0) return
-        val sr = sampleRate.toDouble()
-        val c1 = 50.0
-        val c2 = 150.0
-        val c3 = 2000.0
-        val c4 = minOf(8000.0, sr * 0.40)
-
-        fb1Lp1L.setButterworthLowPass(sr, c1); fb1Lp2L.setButterworthLowPass(sr, c1)
-        fb1Lp1R.setButterworthLowPass(sr, c1); fb1Lp2R.setButterworthLowPass(sr, c1)
-        fb1Hp1L.setButterworthHighPass(sr, c1); fb1Hp2L.setButterworthHighPass(sr, c1)
-        fb1Hp1R.setButterworthHighPass(sr, c1); fb1Hp2R.setButterworthHighPass(sr, c1)
-
-        fb2Lp1L.setButterworthLowPass(sr, c2); fb2Lp2L.setButterworthLowPass(sr, c2)
-        fb2Lp1R.setButterworthLowPass(sr, c2); fb2Lp2R.setButterworthLowPass(sr, c2)
-        fb2Hp1L.setButterworthHighPass(sr, c2); fb2Hp2L.setButterworthHighPass(sr, c2)
-        fb2Hp1R.setButterworthHighPass(sr, c2); fb2Hp2R.setButterworthHighPass(sr, c2)
-
-        fb3Lp1L.setButterworthLowPass(sr, c3); fb3Lp2L.setButterworthLowPass(sr, c3)
-        fb3Lp1R.setButterworthLowPass(sr, c3); fb3Lp2R.setButterworthLowPass(sr, c3)
-        fb3Hp1L.setButterworthHighPass(sr, c3); fb3Hp2L.setButterworthHighPass(sr, c3)
-        fb3Hp1R.setButterworthHighPass(sr, c3); fb3Hp2R.setButterworthHighPass(sr, c3)
-
-        fb4Lp1L.setButterworthLowPass(sr, c4); fb4Lp2L.setButterworthLowPass(sr, c4)
-        fb4Lp1R.setButterworthLowPass(sr, c4); fb4Lp2R.setButterworthLowPass(sr, c4)
-        fb4Hp1L.setButterworthHighPass(sr, c4); fb4Hp2L.setButterworthHighPass(sr, c4)
-        fb4Hp1R.setButterworthHighPass(sr, c4); fb4Hp2R.setButterworthHighPass(sr, c4)
     }
 
     private fun replaceOutputBuffer(size: Int): ByteBuffer {
@@ -652,7 +533,7 @@ class Multiband8d16dAudioProcessor(
                 channels = format.channelCount
                 cachedLowHz = -1f
                 cachedHighHz = -1f
-                cachedFiveBandSr = -1
+                for (unit in customBandPool) unit.invalidateCache()
             }
         }
         clearFilterStates()
@@ -668,11 +549,7 @@ class Multiband8d16dAudioProcessor(
         lowOrbitPhase = 0.0
         midOrbitPhase = 0.0
         highOrbitPhase = 0.0
-        b1SubPhase = 0.0
-        b2BassPhase = 0.0
-        b3MidPhase = 0.0
-        b4PresencePhase = 0.0
-        b5AirPhase = 0.0
+        for (unit in customBandPool) unit.resetPhase()
     }
 
     private fun clearFilterStates() {
@@ -681,22 +558,152 @@ class Multiband8d16dAudioProcessor(
         highLp1L.clear(); highLp2L.clear(); highLp1R.clear(); highLp2R.clear()
         highHp1L.clear(); highHp2L.clear(); highHp1R.clear(); highHp2R.clear()
 
-        fb1Lp1L.clear(); fb1Lp2L.clear(); fb1Lp1R.clear(); fb1Lp2R.clear()
-        fb1Hp1L.clear(); fb1Hp2L.clear(); fb1Hp1R.clear(); fb1Hp2R.clear()
-        fb2Lp1L.clear(); fb2Lp2L.clear(); fb2Lp1R.clear(); fb2Lp2R.clear()
-        fb2Hp1L.clear(); fb2Hp2L.clear(); fb2Hp1R.clear(); fb2Hp2R.clear()
-        fb3Lp1L.clear(); fb3Lp2L.clear(); fb3Lp1R.clear(); fb3Lp2R.clear()
-        fb3Hp1L.clear(); fb3Hp2L.clear(); fb3Hp1R.clear(); fb3Hp2R.clear()
-        fb4Lp1L.clear(); fb4Lp2L.clear(); fb4Lp1R.clear(); fb4Lp2R.clear()
-        fb4Hp1L.clear(); fb4Hp2L.clear(); fb4Hp1R.clear(); fb4Hp2R.clear()
+        for (unit in customBandPool) unit.clear()
 
         itdMidL.fill(0f); itdMidR.fill(0f); itdHighL.fill(0f); itdHighR.fill(0f)
-        itdAirL.fill(0f); itdAirR.fill(0f)
         surroundRingL.fill(0f); surroundRingR.fill(0f)
         itdWrite = 0; surroundWrite = 0
         shadowMidL = 0f; shadowMidR = 0f; shadowHighL = 0f; shadowHighR = 0f
-        shadowAirL = 0f; shadowAirR = 0f
         surroundLpL = 0f; surroundLpR = 0f
+    }
+
+    /**
+     * Zero-allocation DSP unit for a single arbitrary [minHz..maxHz] custom frequency band:
+     * 4th-order Linkwitz-Riley Bandpass (HP4 @ minHz + LP4 @ maxHz) + Mid/Side Stereo Widener
+     * + Woodworth Binaural ITD + Head-Shadow 360° Orbit.
+     */
+    private class CustomBandDspUnit {
+        private val hp1L = Biquad(); private val hp2L = Biquad()
+        private val hp1R = Biquad(); private val hp2R = Biquad()
+        private val lp1L = Biquad(); private val lp2L = Biquad()
+        private val lp1R = Biquad(); private val lp2R = Biquad()
+
+        private val itdL = FloatArray(ITD_RING_SIZE)
+        private val itdR = FloatArray(ITD_RING_SIZE)
+        private var shadowL = 0f
+        private var shadowR = 0f
+
+        private var cachedSr = -1.0
+        private var cachedMinHz = -1f
+        private var cachedMaxHz = -1f
+        private var useHp = false
+        private var useLp = false
+
+        private var rotateEnabled = true
+        private var width = 1.45f
+        private var depth = 0.85f
+        private var phaseInc = 0.0
+        private var angleOffsetRad = 0.0
+        private var phase = 0.0
+        private var useBinauralItd = true
+
+        var extractedL = 0f; private set
+        var extractedR = 0f; private set
+        var outL = 0f; private set
+        var outR = 0f; private set
+
+        fun configure(
+            sr: Double,
+            minHz: Float,
+            maxHz: Float,
+            rotateEnabled: Boolean,
+            width: Float,
+            depth: Float,
+            speedHz: Float,
+            angleDeg: Float
+        ) {
+            this.rotateEnabled = rotateEnabled
+            this.width = width
+            this.depth = depth
+            this.phaseInc = (2.0 * PI * speedHz.toDouble()) / sr
+            this.angleOffsetRad = Math.toRadians(angleDeg.toDouble())
+            this.useBinauralItd = maxHz > 180f
+
+            if (sr != cachedSr || abs(minHz - cachedMinHz) > 0.5f || abs(maxHz - cachedMaxHz) > 0.5f) {
+                cachedSr = sr
+                cachedMinHz = minHz
+                cachedMaxHz = maxHz
+                useHp = minHz > 18f
+                useLp = maxHz < (sr * 0.46)
+                if (useHp) {
+                    hp1L.setButterworthHighPass(sr, minHz.toDouble()); hp2L.setButterworthHighPass(sr, minHz.toDouble())
+                    hp1R.setButterworthHighPass(sr, minHz.toDouble()); hp2R.setButterworthHighPass(sr, minHz.toDouble())
+                }
+                if (useLp) {
+                    lp1L.setButterworthLowPass(sr, maxHz.toDouble()); lp2L.setButterworthLowPass(sr, maxHz.toDouble())
+                    lp1R.setButterworthLowPass(sr, maxHz.toDouble()); lp2R.setButterworthLowPass(sr, maxHz.toDouble())
+                }
+            }
+        }
+
+        fun processFrame(inL: Float, inR: Float, itdWrite: Int, maxItdSamples: Float, shadowAlpha: Float) {
+            var bL = inL
+            var bR = inR
+            if (useHp) {
+                bL = hp2L.process(hp1L.process(bL))
+                bR = hp2R.process(hp1R.process(bR))
+            }
+            if (useLp) {
+                bL = lp2L.process(lp1L.process(bL))
+                bR = lp2R.process(lp1R.process(bR))
+            }
+            extractedL = bL
+            extractedR = bR
+
+            // Per-band Mid/Side Stereo Widening
+            val mid = (bL + bR) * 0.5f
+            val side = (bL - bR) * 0.5f * width
+            val wL = mid + side
+            val wR = mid - side
+
+            itdL[itdWrite] = wL
+            itdR[itdWrite] = wR
+
+            if (!rotateEnabled || depth <= 0.001f) {
+                outL = wL
+                outR = wR
+            } else if (!useBinauralItd) {
+                // Sub/Low bass equal-power smooth orbit
+                val pan = (sin(phase + angleOffsetRad) * depth).toFloat().coerceIn(-0.90f, 0.90f)
+                val gL = sqrt(((1f - pan) * 0.5f).coerceIn(0.05f, 1f)) * 1.414f
+                val gR = sqrt(((1f + pan) * 0.5f).coerceIn(0.05f, 1f)) * 1.414f
+                outL = wL * gL
+                outR = wR * gR
+            } else {
+                // Mid / High / Air full binaural ITD + head-shadow orbit
+                val ang = phase + angleOffsetRad
+                val pan = (sin(ang) * depth).toFloat().coerceIn(-0.95f, 0.95f)
+                val rear = ((1.0 - cos(ang)) * 0.5 * depth).toFloat()
+                val dL = readRingLinear(itdL, itdWrite, if (pan > 0f) pan * maxItdSamples else 0f, ITD_RING_SIZE)
+                val dR = readRingLinear(itdR, itdWrite, if (pan < 0f) -pan * maxItdSamples else 0f, ITD_RING_SIZE)
+                shadowL = (1f - shadowAlpha) * dL + shadowAlpha * shadowL
+                shadowR = (1f - shadowAlpha) * dR + shadowAlpha * shadowR
+                val shL = (maxOf(0f, pan) * 0.42f + rear * 0.22f).coerceIn(0f, 0.68f)
+                val shR = (maxOf(0f, -pan) * 0.42f + rear * 0.22f).coerceIn(0f, 0.68f)
+                val gL = cos((pan + 1f) * 0.25f * PI.toFloat()) * 1.34f
+                val gR = sin((pan + 1f) * 0.25f * PI.toFloat()) * 1.34f
+                outL = (dL + (shadowL - dL) * shL) * gL
+                outR = (dR + (shadowR - dR) * shR) * gR
+            }
+
+            phase = wrapPhase(phase + phaseInc)
+        }
+
+        fun invalidateCache() {
+            cachedSr = -1.0
+        }
+
+        fun resetPhase() {
+            phase = 0.0
+        }
+
+        fun clear() {
+            hp1L.clear(); hp2L.clear(); hp1R.clear(); hp2R.clear()
+            lp1L.clear(); lp2L.clear(); lp1R.clear(); lp2R.clear()
+            itdL.fill(0f); itdR.fill(0f)
+            shadowL = 0f; shadowR = 0f
+            extractedL = 0f; extractedR = 0f; outL = 0f; outR = 0f
+        }
     }
 
     /** Direct Form II Transposed 2nd-order Butterworth section (cascaded x2 = Linkwitz-Riley 4th-order). */
@@ -706,7 +713,7 @@ class Multiband8d16dAudioProcessor(
         private var z1 = 0.0; private var z2 = 0.0
 
         fun setButterworthLowPass(sampleRate: Double, freqHz: Double) {
-            val k = tan(PI * (freqHz / sampleRate).coerceIn(0.0002, 0.45))
+            val k = tan(PI * (freqHz / sampleRate).coerceIn(0.00005, 0.48))
             val norm = 1.0 / (1.0 + SQRT2 * k + k * k)
             b0 = k * k * norm
             b1 = 2.0 * b0
@@ -716,7 +723,7 @@ class Multiband8d16dAudioProcessor(
         }
 
         fun setButterworthHighPass(sampleRate: Double, freqHz: Double) {
-            val k = tan(PI * (freqHz / sampleRate).coerceIn(0.0002, 0.45))
+            val k = tan(PI * (freqHz / sampleRate).coerceIn(0.00005, 0.48))
             val norm = 1.0 / (1.0 + SQRT2 * k + k * k)
             b0 = 1.0 * norm
             b1 = -2.0 * b0
@@ -749,11 +756,30 @@ class Multiband8d16dAudioProcessor(
         private const val SURROUND_RING_SIZE = 4096 // power of 2 (covers ~21ms even at 192kHz)
         private const val KNEE = 0.90f
 
+        private fun wrapPhase(p: Double): Double {
+            var res = p % (2.0 * PI)
+            if (res < 0.0) res += 2.0 * PI
+            return res
+        }
+
+        private fun readRingLinear(ring: FloatArray, writeIdx: Int, delaySamples: Float, size: Int): Float {
+            val mask = size - 1
+            val whole = delaySamples.toInt()
+            val frac = delaySamples - whole
+            val p0 = (writeIdx - whole + size) and mask
+            val p1 = (p0 - 1 + size) and mask
+            return ring[p0] + (ring[p1] - ring[p0]) * frac
+        }
+
+        private fun Float.finiteOr(fallback: Float): Float = if (isFinite()) this else fallback
+
         private fun toPcm(sample: Float): Short {
+            if (!sample.isFinite()) return 0
             val a = abs(sample)
             val shaped = if (a <= KNEE) sample else {
                 (KNEE + (1f - KNEE) * tanh((a - KNEE) / (1f - KNEE))) * if (sample < 0) -1f else 1f
             }
+            if (!shaped.isFinite()) return 0
             return (shaped * 32767f).roundToInt().coerceIn(-32768, 32767).toShort()
         }
     }

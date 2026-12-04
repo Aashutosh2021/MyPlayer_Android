@@ -116,6 +116,18 @@ class AutoEqManager @Inject constructor(
         profile
     }
 
+    fun resetProfile() {
+        for (bandIndex in TEN_BAND_FREQS.indices) {
+            masterAudioDspProcessor.setBandGain(bandIndex, 0f)
+        }
+        masterAudioDspProcessor.updateFromAudioLab10Band(
+            enabled = false,
+            gains10 = FloatArray(TEN_BAND_FREQS.size),
+            preampDb = 0f,
+            autoPreamp = true
+        )
+    }
+
     private fun parseIndexMarkdown(markdown: String): List<AutoEqHeadphoneEntry> {
         return markdown.lineSequence().mapNotNull { line ->
             val m = LINK_REGEX.matchEntire(line) ?: return@mapNotNull null

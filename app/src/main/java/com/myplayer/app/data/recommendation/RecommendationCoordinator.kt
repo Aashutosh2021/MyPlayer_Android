@@ -107,7 +107,6 @@ open class RecommendationCoordinator internal constructor(
                     source = if (event.isOnline) "youtube" else "local"
                 )
                 startRecommendationSession(seed)
-                prefetchUpcomingRecommendationStream()
             }
             is PlaybackEvent.SongCompleted -> {
                 Log.d(TAG, "SongCompleted event for: ${event.songId}. Evaluating autoplay...")
@@ -143,6 +142,7 @@ open class RecommendationCoordinator internal constructor(
 
                 recommendationManager.preloadRecommendations(seed)
                 queueManager.updateSession(seed)
+                prefetchUpcomingRecommendationStream()
 
             } catch (e: Exception) {
                 logger.error("RecommendationCoordinator failed to handle playback started", e)

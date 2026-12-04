@@ -433,8 +433,12 @@ fun SettingsScreen(
     }
 
     if (showCastDialog) {
+        val castSong by viewModel.musicController.currentSong.collectAsStateWithLifecycle()
+        val castOnlineSong by viewModel.musicController.currentOnlineSong.collectAsStateWithLifecycle()
         OpenTuneCastDialog(
             localCastManager = viewModel.localCastManager,
+            currentSong = castSong,
+            currentOnlineSong = castOnlineSong,
             onDismiss = { showCastDialog = false }
         )
     }
@@ -572,8 +576,12 @@ fun SettingsScreen(
 
     val audioPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
-    ) { _ ->
-        viewModel.rescanLocalMusic()
+    ) { isGranted ->
+        if (isGranted) {
+            viewModel.rescanLocalMusic()
+        } else {
+            Toast.makeText(context, "Audio permission is required to scan local songs", Toast.LENGTH_SHORT).show()
+        }
     }
 
     if (showManualFolderDialog) {

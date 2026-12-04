@@ -76,6 +76,7 @@ class DualChannelPlaybackManager @Inject constructor(
         when (focusChange) {
             AudioManager.AUDIOFOCUS_LOSS -> {
                 Log.d(TAG, "Audio focus lost permanently. Pausing both channels.")
+                hasAudioFocus = false
                 pause(DualChannelId.LEFT)
                 pause(DualChannelId.RIGHT)
             }
@@ -154,7 +155,8 @@ class DualChannelPlaybackManager @Inject constructor(
         }
 
         val player = getPlayer(channel) ?: return
-        val uri = Uri.parse(song.path)
+        val songPath = song.path
+        val uri = if (songPath.startsWith("/")) Uri.fromFile(java.io.File(songPath)) else Uri.parse(songPath)
         val mediaItem = MediaItem.Builder()
             .setUri(uri)
             .setMediaId(song.id)

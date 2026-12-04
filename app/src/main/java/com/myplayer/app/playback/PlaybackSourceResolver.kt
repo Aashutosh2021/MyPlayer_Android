@@ -52,6 +52,7 @@ class PlaybackSourceResolver @Inject constructor(
 
     suspend fun resolve(
         request: PlayRequest,
+        updateQualityState: Boolean = true,
         setCustomError: ((String) -> Unit)? = null
     ): String? {
         val localUri = request.localUri
@@ -73,7 +74,9 @@ class PlaybackSourceResolver @Inject constructor(
         }
         if (downloaded != null && checkLocalFileExists(downloaded.localPath)) {
             Log.d("PlaybackSourceResolver", "Playing from local downloaded file: ${downloaded.localPath}")
-            _currentAudioQuality.value = losslessStreamResolver.inspectQuality(downloaded.localPath, isLocalFile = true)
+            if (updateQualityState) {
+                _currentAudioQuality.value = losslessStreamResolver.inspectQuality(downloaded.localPath, isLocalFile = true)
+            }
             return downloaded.localPath
         }
 
@@ -82,27 +85,42 @@ class PlaybackSourceResolver @Inject constructor(
             (localUri.startsWith("content://") || localUri.startsWith("file://") || localUri.startsWith("/"))
         ) {
             if (checkLocalFileExists(localUri)) {
-                _currentAudioQuality.value = losslessStreamResolver.inspectQuality(localUri, isLocalFile = true)
+                if (updateQualityState) {
+                    _currentAudioQuality.value = losslessStreamResolver.inspectQuality(localUri, isLocalFile = true)
+                }
                 return localUri
+            } else if (request.songId.startsWith("local_")) {
+                setCustomError?.invoke("Local audio file not accessible. Grant Audio permission & tap Scan in Library.")
+                return null
             }
         }
 
         // 3. Fast in-memory stream URL cache (<1ms) when network is available
         if (isNetworkAvailable() && mappedQuickId.matches(Regex("^[a-zA-Z0-9_-]{11}$"))) {
-            val fastCachedUrl = innertubeApi.getCachedStreamUrl(mappedQuickId)
+            val targetQuality = currentTargetQuality()
+            val fastCachedUrl = innertubeApi.getCachedStreamUrl(mappedQuickId, targetQuality)
             if (!fastCachedUrl.isNullOrBlank()) {
                 Log.d("PlaybackSourceResolver", "0ms instant cache hit for $mappedQuickId")
-                _currentAudioQuality.value = losslessStreamResolver.inspectQuality(fastCachedUrl, isLocalFile = false)
+                if (!mappedQuickId.isNullOrBlank()) urlToVideoId[fastCachedUrl] = mappedQuickId
+                if (updateQualityState) {
+                    _currentAudioQuality.value = losslessStreamResolver.inspectQuality(fastCachedUrl, isLocalFile = false)
+                }
                 return fastCachedUrl
             }
         }
 
         // 4. Direct HTTP URL
         if (!request.streamUrl.isNullOrBlank() && request.streamUrl.startsWith("http")) {
-            _currentAudioQuality.value = losslessStreamResolver.inspectQuality(request.streamUrl, isLocalFile = false)
+            if (!mappedQuickId.isNullOrBlank()) urlToVideoId[request.streamUrl] = mappedQuickId
+            if (updateQualityState) {
+                _currentAudioQuality.value = losslessStreamResolver.inspectQuality(request.streamUrl, isLocalFile = false)
+            }
             return request.streamUrl
         } else if (!localUri.isNullOrBlank() && (localUri.startsWith("http://") || localUri.startsWith("https://"))) {
-            _currentAudioQuality.value = losslessStreamResolver.inspectQuality(localUri, isLocalFile = false)
+            if (!mappedQuickId.isNullOrBlank()) urlToVideoId[localUri] = mappedQuickId
+            if (updateQualityState) {
+                _currentAudioQuality.value = losslessStreamResolver.inspectQuality(localUri, isLocalFile = false)
+            }
             return localUri
         }
 
@@ -129,7 +147,9 @@ class PlaybackSourceResolver @Inject constructor(
                     try { downloadedSongDao.getById(existingYtId) } catch (_: Exception) { null }
                 }
                 if (mappedDownload != null && checkLocalFileExists(mappedDownload.localPath)) {
-                    _currentAudioQuality.value = losslessStreamResolver.inspectQuality(mappedDownload.localPath, isLocalFile = true)
+                    if (updateQualityState) {
+                        _currentAudioQuality.value = losslessStreamResolver.inspectQuality(mappedDownload.localPath, isLocalFile = true)
+                    }
                     return mappedDownload.localPath
                 }
             } else {
@@ -171,7 +191,7 @@ class PlaybackSourceResolver @Inject constructor(
             }
         }
 
-        return resolveOnlineStream(cleanId, setCustomError, forceRefresh = false)
+        return resolveOnlineStream(cleanId, setCustomError, forceRefresh = false, updateQualityState = updateQualityState)
     }
 
     private suspend fun checkLocalFileExists(filePath: String): Boolean = withContext(Dispatchers.IO) {
@@ -182,9 +202,15 @@ class PlaybackSourceResolver @Inject constructor(
                     val f = File(uri.path ?: return@withContext false)
                     return@withContext f.exists() && f.length() > 0L
                 }
-                context.contentResolver.openAssetFileDescriptor(uri, "r")?.use {
-                    it.length > 0
-                } ?: false
+                val viaAfd = runCatching {
+                    context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
+                        afd.length == android.content.res.AssetFileDescriptor.UNKNOWN_LENGTH || afd.length > 0L
+                    } ?: false
+                }.getOrNull()
+                if (viaAfd == true) return@withContext true
+                return@withContext runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { true } ?: false
+                }.getOrDefault(false)
             } else {
                 val file = File(filePath)
                 file.exists() && file.length() > 0L
@@ -220,22 +246,37 @@ class PlaybackSourceResolver @Inject constructor(
         innertubeApi.cancelAllPrefetches()
     }
 
+    private suspend fun currentTargetQuality(): StreamQuality {
+        val config = audioSettingsRepository.configFlow.firstOrNull()
+        // Automatically step down quality on slow cellular connections so 9s chunks load in <0.5s
+        return when {
+            isSlowConnection() -> StreamQuality.LOW
+            isWifiConnected() -> config?.wifiQuality ?: StreamQuality.HIGH
+            else -> config?.mobileQuality ?: StreamQuality.MEDIUM
+        }
+    }
+
     suspend fun resolveOnlineStream(
         videoId: String,
         setCustomError: ((String) -> Unit)? = null,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        updateQualityState: Boolean = true
     ): String? {
         _isResolving.value = true
         try {
+            val targetQuality = currentTargetQuality()
             if (!forceRefresh) {
-                val cached = innertubeApi.getCachedStreamUrl(videoId)
+                val cached = innertubeApi.getCachedStreamUrl(videoId, targetQuality)
                 if (!cached.isNullOrBlank()) {
                     val ts = streamUrlTimestamps[videoId]
                     val expiredByResolver = ts != null && (System.currentTimeMillis() - ts) >= STREAM_URL_TTL_MS
                     if (!expiredByResolver) {
                         if (ts == null) streamUrlTimestamps[videoId] = System.currentTimeMillis()
+                        urlToVideoId[cached] = videoId
                         Log.d("PlaybackSourceResolver", "Instant cache hit for $videoId (<1ms)")
-                        _currentAudioQuality.value = losslessStreamResolver.inspectQuality(cached, isLocalFile = false)
+                        if (updateQualityState) {
+                            _currentAudioQuality.value = losslessStreamResolver.inspectQuality(cached, isLocalFile = false)
+                        }
                         return cached
                     }
                 }
@@ -245,14 +286,6 @@ class PlaybackSourceResolver @Inject constructor(
                 Log.e("PlaybackSourceResolver", "Offline, cannot play online song: $videoId")
                 setCustomError?.invoke("No internet connection. Cannot stream song.")
                 return null
-            }
-
-            val config = audioSettingsRepository.configFlow.firstOrNull()
-            // Automatically step down quality on slow cellular connections so 9s chunks load in <0.5s
-            val targetQuality = when {
-                isSlowConnection() -> StreamQuality.LOW
-                isWifiConnected() -> config?.wifiQuality ?: StreamQuality.HIGH
-                else -> config?.mobileQuality ?: StreamQuality.MEDIUM
             }
 
             Log.d("PlaybackSourceResolver", "Resolving stream URL for videoId: $videoId (quality=${targetQuality.name}, forceRefresh=$forceRefresh)")
@@ -287,7 +320,9 @@ class PlaybackSourceResolver @Inject constructor(
             if (!streamUrl.isNullOrBlank()) {
                 streamUrlTimestamps[videoId] = System.currentTimeMillis()
                 urlToVideoId[streamUrl] = videoId
-                _currentAudioQuality.value = losslessStreamResolver.inspectQuality(streamUrl, isLocalFile = false)
+                if (updateQualityState) {
+                    _currentAudioQuality.value = losslessStreamResolver.inspectQuality(streamUrl, isLocalFile = false)
+                }
                 return streamUrl
             } else {
                 setCustomError?.invoke("Failed to load audio stream. Please check connection.")
@@ -353,8 +388,8 @@ class PlaybackSourceResolver @Inject constructor(
     fun isNetworkAvailable(): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return false
-        val network = cm.activeNetwork ?: return true
-        val caps = cm.getNetworkCapabilities(network) ?: return true
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
@@ -369,7 +404,7 @@ class PlaybackSourceResolver @Inject constructor(
             for (req in requests.take(3)) {
                 if (!isActive) break
                 try {
-                    resolve(req)
+                    resolve(req, updateQualityState = false)
                 } catch (_: Exception) {}
             }
         }

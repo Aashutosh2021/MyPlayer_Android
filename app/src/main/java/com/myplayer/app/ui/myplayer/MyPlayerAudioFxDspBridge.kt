@@ -18,6 +18,8 @@ import com.myplayer.app.myplayerfx.audio.ReplayGainParams
 import com.myplayer.app.myplayerfx.audio.ReverbParams
 import com.myplayer.app.myplayerfx.audio.SpatialImager8dParams
 import com.myplayer.app.myplayerfx.audio.SpatialMode
+import com.myplayer.app.myplayerfx.audio.CustomSpatialBand
+import com.myplayer.app.myplayerfx.audio.DolbyAtmosMode
 import com.myplayer.app.myplayerfx.audio.SpatialOrbitMode
 import com.myplayer.app.myplayerfx.audio.SpatialParams
 import com.myplayer.app.myplayerfx.audio.VolumeCurve
@@ -88,6 +90,9 @@ object MyPlayerAudioFxDspBridge {
     @Volatile var spatialAmount: Float = 1.0f
     @Volatile var monoEnabled: Boolean = false
     @Volatile var dolbySurroundEnabled: Boolean = false
+    @Volatile var dolbyAtmosMode: DolbyAtmosMode = DolbyAtmosMode.APPLE_VOCAL_360
+    @Volatile var atmosObjectSeparation: Float = 0.82f
+    @Volatile var atmosDomeImmersion: Float = 0.85f
 
     // ---- 3b. 8D / 16D Multi-Band Spatial Orbit + 3-Band Stereo Imager + Headphone Surround+ ----
     @Volatile var orbitMode: SpatialOrbitMode = SpatialOrbitMode.OFF
@@ -110,22 +115,8 @@ object MyPlayerAudioFxDspBridge {
     @Volatile var highCrossoverHz: Float = 3565f
     @Volatile var headphoneSurroundPlus: Boolean = false
     @Volatile var soundstageWidth: Float = 1.0f
-    // 5-Band Split (20-40Hz, 60-150Hz, 150-2kHz, 2k-8kHz, 8k-16kHz)
-    @Volatile var band1SubDepth: Float = 0.55f
-    @Volatile var band1SubSpeedHz: Float = 0.05f
-    @Volatile var band1SubAngleDeg: Float = 0f
-    @Volatile var band2BassDepth: Float = 0.75f
-    @Volatile var band2BassSpeedHz: Float = -0.09f
-    @Volatile var band2BassAngleDeg: Float = 72f
-    @Volatile var band3MidDepth: Float = 0.88f
-    @Volatile var band3MidSpeedHz: Float = 0.13f
-    @Volatile var band3MidAngleDeg: Float = 144f
-    @Volatile var band4PresenceDepth: Float = 0.92f
-    @Volatile var band4PresenceSpeedHz: Float = -0.18f
-    @Volatile var band4PresenceAngleDeg: Float = 216f
-    @Volatile var band5AirDepth: Float = 0.95f
-    @Volatile var band5AirSpeedHz: Float = 0.24f
-    @Volatile var band5AirAngleDeg: Float = 288f
+    // Unrestricted Custom Band Split (up to 12 simultaneous bands, any Min..Max Hz)
+    @Volatile var customBands: List<CustomSpatialBand> = CustomSpatialBand.DEFAULT_5_BANDS
 
     // ---- 3c. Mochi 8D Orbit + System Room Reverb ----
     @Volatile var eightDEnabled: Boolean = false
@@ -389,6 +380,9 @@ object MyPlayerAudioFxDspBridge {
                 amount = spatialAmount,
                 mono = monoEnabled,
                 surround = dolbySurroundEnabled,
+                atmosModeId = dolbyAtmosMode.id,
+                atmosObjectSeparation = atmosObjectSeparation,
+                atmosDomeImmersion = atmosDomeImmersion,
             ),
             playback = PlaybackSettings(
                 speed = lastSpeed,
@@ -437,6 +431,9 @@ object MyPlayerAudioFxDspBridge {
         loudnessPresetName = preset.loudness.presetName
 
         speakerAngleDeg = preset.spatial.speakerAngleDeg
+        dolbyAtmosMode = DolbyAtmosMode.fromId(preset.spatial.atmosModeId)
+        atmosObjectSeparation = preset.spatial.atmosObjectSeparation.coerceIn(0f, 1f)
+        atmosDomeImmersion = preset.spatial.atmosDomeImmersion.coerceIn(0f, 1f)
 
         volumeExponent = preset.volume.exponent.coerceIn(1f, 5f)
         volumeLimit = preset.volume.limit.coerceIn(0.05f, 1f)
@@ -533,6 +530,9 @@ object MyPlayerAudioFxDspBridge {
             putFloat("fx_loud_comp", loudnessCompression)
             putString("fx_loud_preset", loudnessPresetName)
             putFloat("fx_speaker_angle", speakerAngleDeg)
+            putString("fx_atmos_mode", dolbyAtmosMode.id)
+            putFloat("fx_atmos_sep", atmosObjectSeparation)
+            putFloat("fx_atmos_immersion", atmosDomeImmersion)
             putString("fx_myplayer_crossmix_style", crossmixStyle.name)
             putString("fx_orbit_mode", orbitMode.name)
             putFloat("fx_orbit_speed", orbitSpeedHz)
@@ -554,21 +554,7 @@ object MyPlayerAudioFxDspBridge {
             putFloat("fx_imager_high_xover", highCrossoverHz)
             putBoolean("fx_hp_surround_plus", headphoneSurroundPlus)
             putFloat("fx_soundstage_width", soundstageWidth)
-            putFloat("fx_b1_sub_depth", band1SubDepth)
-            putFloat("fx_b1_sub_speed", band1SubSpeedHz)
-            putFloat("fx_b1_sub_angle", band1SubAngleDeg)
-            putFloat("fx_b2_bass_depth", band2BassDepth)
-            putFloat("fx_b2_bass_speed", band2BassSpeedHz)
-            putFloat("fx_b2_bass_angle", band2BassAngleDeg)
-            putFloat("fx_b3_mid_depth", band3MidDepth)
-            putFloat("fx_b3_mid_speed", band3MidSpeedHz)
-            putFloat("fx_b3_mid_angle", band3MidAngleDeg)
-            putFloat("fx_b4_pres_depth", band4PresenceDepth)
-            putFloat("fx_b4_pres_speed", band4PresenceSpeedHz)
-            putFloat("fx_b4_pres_angle", band4PresenceAngleDeg)
-            putFloat("fx_b5_air_depth", band5AirDepth)
-            putFloat("fx_b5_air_speed", band5AirSpeedHz)
-            putFloat("fx_b5_air_angle", band5AirAngleDeg)
+            putString("fx_custom_bands_v2", CustomSpatialBand.serializeList(customBands))
             putBoolean("fx_eight_d_on", eightDEnabled)
             putFloat("fx_eight_d_speed", eightDRotationSpeedHz)
             putFloat("fx_eight_d_depth", eightDDepth)
@@ -595,6 +581,9 @@ object MyPlayerAudioFxDspBridge {
         loudnessCompression = p.getFloat("fx_loud_comp", loudnessCompression)
         loudnessPresetName = p.getString("fx_loud_preset", loudnessPresetName) ?: loudnessPresetName
         speakerAngleDeg = p.getFloat("fx_speaker_angle", speakerAngleDeg)
+        dolbyAtmosMode = DolbyAtmosMode.fromId(p.getString("fx_atmos_mode", dolbyAtmosMode.id))
+        atmosObjectSeparation = p.getFloat("fx_atmos_sep", atmosObjectSeparation).coerceIn(0f, 1f)
+        atmosDomeImmersion = p.getFloat("fx_atmos_immersion", atmosDomeImmersion).coerceIn(0f, 1f)
         crossfadeEnabled = p.getBoolean("al_auto_xfade", crossfadeEnabled)
         manualCrossfadeEnabled = p.getBoolean("al_manual_xfade", manualCrossfadeEnabled)
         crossfadeSeconds = p.getFloat("al_xfade_len", crossfadeSeconds).coerceIn(1f, 12f)
@@ -625,21 +614,7 @@ object MyPlayerAudioFxDspBridge {
         highCrossoverHz = p.getFloat("fx_imager_high_xover", highCrossoverHz).coerceIn(1500f, 10_000f)
         headphoneSurroundPlus = p.getBoolean("fx_hp_surround_plus", headphoneSurroundPlus)
         soundstageWidth = p.getFloat("fx_soundstage_width", soundstageWidth)
-        band1SubDepth = p.getFloat("fx_b1_sub_depth", band1SubDepth)
-        band1SubSpeedHz = p.getFloat("fx_b1_sub_speed", band1SubSpeedHz)
-        band1SubAngleDeg = p.getFloat("fx_b1_sub_angle", band1SubAngleDeg)
-        band2BassDepth = p.getFloat("fx_b2_bass_depth", band2BassDepth)
-        band2BassSpeedHz = p.getFloat("fx_b2_bass_speed", band2BassSpeedHz)
-        band2BassAngleDeg = p.getFloat("fx_b2_bass_angle", band2BassAngleDeg)
-        band3MidDepth = p.getFloat("fx_b3_mid_depth", band3MidDepth)
-        band3MidSpeedHz = p.getFloat("fx_b3_mid_speed", band3MidSpeedHz)
-        band3MidAngleDeg = p.getFloat("fx_b3_mid_angle", band3MidAngleDeg)
-        band4PresenceDepth = p.getFloat("fx_b4_pres_depth", band4PresenceDepth)
-        band4PresenceSpeedHz = p.getFloat("fx_b4_pres_speed", band4PresenceSpeedHz)
-        band4PresenceAngleDeg = p.getFloat("fx_b4_pres_angle", band4PresenceAngleDeg)
-        band5AirDepth = p.getFloat("fx_b5_air_depth", band5AirDepth)
-        band5AirSpeedHz = p.getFloat("fx_b5_air_speed", band5AirSpeedHz)
-        band5AirAngleDeg = p.getFloat("fx_b5_air_angle", band5AirAngleDeg)
+        customBands = CustomSpatialBand.deserializeList(p.getString("fx_custom_bands_v2", null))
         val legacyEightDOn = p.getBoolean("fx_eight_d_on", false)
         eightDRotationSpeedHz = p.getFloat("fx_eight_d_speed", eightDRotationSpeedHz).coerceIn(0.05f, 0.5f)
         eightDDepth = p.getFloat("fx_eight_d_depth", eightDDepth).coerceIn(0f, 1f)
@@ -698,6 +673,9 @@ object MyPlayerAudioFxDspBridge {
             speakerAngle = speakerAngleDeg,
             amount = spatialAmount,
             surround = dolbySurroundEnabled,
+            atmosMode = dolbyAtmosMode,
+            atmosObjectSeparation = atmosObjectSeparation,
+            atmosDomeImmersion = atmosDomeImmersion,
             mono = monoEnabled,
         )
         fx.imager8d = SpatialImager8dParams(
@@ -719,21 +697,7 @@ object MyPlayerAudioFxDspBridge {
             highWidth = highWidth,
             lowCrossoverHz = lowCrossoverHz,
             highCrossoverHz = highCrossoverHz,
-            band1SubDepth = band1SubDepth,
-            band1SubSpeedHz = band1SubSpeedHz,
-            band1SubAngleDeg = band1SubAngleDeg,
-            band2BassDepth = band2BassDepth,
-            band2BassSpeedHz = band2BassSpeedHz,
-            band2BassAngleDeg = band2BassAngleDeg,
-            band3MidDepth = band3MidDepth,
-            band3MidSpeedHz = band3MidSpeedHz,
-            band3MidAngleDeg = band3MidAngleDeg,
-            band4PresenceDepth = band4PresenceDepth,
-            band4PresenceSpeedHz = band4PresenceSpeedHz,
-            band4PresenceAngleDeg = band4PresenceAngleDeg,
-            band5AirDepth = band5AirDepth,
-            band5AirSpeedHz = band5AirSpeedHz,
-            band5AirAngleDeg = band5AirAngleDeg,
+            customBands = customBands,
             soundstageWidth = soundstageWidth,
             headphoneSurroundPlus = headphoneSurroundPlus,
         )

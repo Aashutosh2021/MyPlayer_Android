@@ -2,6 +2,7 @@
 #include <jni.h>
 #include <sys/resource.h>
 #include <unistd.h>
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -121,10 +122,13 @@ public:
     bool implicit() const { return plan.implicitInterface >= 0 && plan.implicitEndpoint >= 0 && plan.implicitFrameBytes > 0; }
 
     bool configure(const Plan &p) {
-        uint32_t period = (highSpeed ? 125u : 1000u) << (p.interval - 1);
+        if (p.rate <= 0 || p.channels < 1 || p.subslot < 1 || p.maxPacket <= 0) return false;
+        const int interval = std::clamp(p.interval, 1, 16);
+        const uint32_t period = (highSpeed ? 125u : 1000u) << (interval - 1);
+        if (period == 0) return false;
         double perPacket = static_cast<double>(p.rate) * period / 1e6;
-        size_t bytes = static_cast<size_t>(p.channels) * p.subslot;
-        if ((static_cast<size_t>(std::ceil(perPacket)) + 1) * bytes > static_cast<size_t>(p.maxPacket)) return false;
+        size_t bytes = static_cast<size_t>(p.channels) * static_cast<size_t>(p.subslot);
+        if (bytes == 0 || (static_cast<size_t>(std::ceil(perPacket)) + 1) * bytes > static_cast<size_t>(p.maxPacket)) return false;
         if (p.sourceChannels < 1 || p.sourceChannels > p.channels) return false;
         bool follows = p.implicitInterface >= 0 && p.implicitEndpoint >= 0;
         if (!claim(p.control) || !claim(p.streaming)) return false;
@@ -139,10 +143,13 @@ public:
             if (!p.uac2 && p.implicitRateControl) setEndpointRate(p.implicitEndpoint, p.rate);
         }
         plan = p;
+        plan.interval = interval;
         periodUs = period;
-        capturePeriodUs = (highSpeed ? 125u : 1000u) << (std::max(1, p.implicitInterval) - 1);
+        const int impInterval = std::clamp(p.implicitInterval, 1, 16);
+        capturePeriodUs = (highSpeed ? 125u : 1000u) << (impInterval - 1);
+        if (capturePeriodUs == 0) capturePeriodUs = period;
         frameBytes = bytes;
-        sourceBytes = static_cast<size_t>(p.sourceChannels) * p.subslot;
+        sourceBytes = static_cast<size_t>(p.sourceChannels) * static_cast<size_t>(p.subslot);
         nominal = perPacket;
         pace = perPacket;
         packetsPerUrb = static_cast<int>(std::min<uint32_t>(std::max<uint32_t>(kUrbUs / period, 1), kMaxPackets));
@@ -177,7 +184,7 @@ public:
     }
 
     void readCapture(const Slot &slot) {
-        if (!slot.ok) return;
+        if (!slot.ok || slot.packets <= 0 || plan.implicitFrameBytes <= 0 || capturePeriodUs == 0) return;
         size_t bytes = 0;
         for (int i = 0; i < slot.packets; ++i) bytes += slot.actual[i];
         if (bytes == 0) return;
@@ -315,10 +322,11 @@ public:
 };
 
 void throwState(JNIEnv *env, const char *message) {
-    env->ThrowNew(env->FindClass("java/lang/IllegalStateException"), message);
+    jclass cls = env->FindClass("java/lang/IllegalStateException");
+    if (cls != nullptr) env->ThrowNew(cls, message);
 }
 
-Stream *streamOf(jlong handle) { return reinterpret_cast<Stream *>(handle); }
+Stream *streamOf(jlong handle) { return handle == 0 ? nullptr : reinterpret_cast<Stream *>(handle); }
 
 }  // namespace
 
@@ -326,6 +334,10 @@ extern "C" {
 
 JNIEXPORT jlong JNICALL
 Java_com_myplayer_app_playback_usb_UsbPassNative_usbOpen(JNIEnv *env, jobject, jint fd, jintArray plans, jint bcdUsb) {
+    if (plans == nullptr) {
+        throwState(env, "no way to stream to this dac");
+        return 0;
+    }
     jsize count = env->GetArrayLength(plans);
     if (count <= 0 || count % kPlanInts != 0) {
         throwState(env, "no way to stream to this dac");
@@ -334,6 +346,10 @@ Java_com_myplayer_app_playback_usb_UsbPassNative_usbOpen(JNIEnv *env, jobject, j
     std::vector<jint> values(static_cast<size_t>(count));
     env->GetIntArrayRegion(plans, 0, count, values.data());
     std::unique_ptr<UsbIo> io = usbpass::openUsbfs(fd);
+    if (!io) {
+        throwState(env, "cannot open usb device");
+        return 0;
+    }
     auto *stream = new Stream(std::move(io));
     stream->highSpeed = stream->io->highSpeed(bcdUsb);
     for (int i = 0; i < count / kPlanInts; ++i) {
@@ -358,21 +374,32 @@ Java_com_myplayer_app_playback_usb_UsbPassNative_usbOpen(JNIEnv *env, jobject, j
 
 JNIEXPORT jint JNICALL
 Java_com_myplayer_app_playback_usb_UsbPassNative_usbChosen(JNIEnv *, jobject, jlong handle) {
-    return streamOf(handle)->chosen;
+    Stream *s = streamOf(handle);
+    return s ? s->chosen : -1;
 }
 
 JNIEXPORT jint JNICALL
 Java_com_myplayer_app_playback_usb_UsbPassNative_usbCapacity(JNIEnv *, jobject, jlong handle) {
     Stream *s = streamOf(handle);
+    if (!s || s->frameBytes == 0) return 0;
     return static_cast<jint>(s->ring.size() / s->frameBytes);
 }
 
 JNIEXPORT jint JNICALL
 Java_com_myplayer_app_playback_usb_UsbPassNative_usbWrite(JNIEnv *env, jobject, jlong handle, jobject buffer, jint offset, jint length) {
     Stream *s = streamOf(handle);
+    if (!s) {
+        throwState(env, "invalid usb handle");
+        return 0;
+    }
+    if (!buffer || offset < 0 || length < 0) {
+        throwState(env, "invalid buffer arguments");
+        return 0;
+    }
     auto *data = static_cast<uint8_t *>(env->GetDirectBufferAddress(buffer));
-    if (!data) {
-        throwState(env, "not a direct buffer");
+    jlong cap = env->GetDirectBufferCapacity(buffer);
+    if (!data || cap < 0 || static_cast<jlong>(offset) + static_cast<jlong>(length) > cap) {
+        throwState(env, "not a direct buffer or out of bounds");
         return 0;
     }
     std::lock_guard<std::mutex> guard(s->lock);
@@ -380,6 +407,7 @@ Java_com_myplayer_app_playback_usb_UsbPassNative_usbWrite(JNIEnv *env, jobject, 
         throwState(env, s->error.c_str());
         return 0;
     }
+    if (s->ring.empty() || s->frameBytes == 0 || s->sourceBytes == 0) return 0;
     const uint8_t *in = data + offset;
     size_t roomFrames = (s->ring.size() - s->ringSize) / s->frameBytes;
     size_t frames = std::min(static_cast<size_t>(length) / s->sourceBytes, roomFrames);
@@ -403,6 +431,10 @@ Java_com_myplayer_app_playback_usb_UsbPassNative_usbWrite(JNIEnv *env, jobject, 
 JNIEXPORT void JNICALL
 Java_com_myplayer_app_playback_usb_UsbPassNative_usbPlay(JNIEnv *env, jobject, jlong handle, jboolean playing) {
     Stream *s = streamOf(handle);
+    if (!s) {
+        throwState(env, "invalid usb handle");
+        return;
+    }
     std::lock_guard<std::mutex> guard(s->lock);
     if (!s->error.empty()) {
         throwState(env, s->error.c_str());
@@ -414,6 +446,7 @@ Java_com_myplayer_app_playback_usb_UsbPassNative_usbPlay(JNIEnv *env, jobject, j
 JNIEXPORT void JNICALL
 Java_com_myplayer_app_playback_usb_UsbPassNative_usbFlush(JNIEnv *, jobject, jlong handle) {
     Stream *s = streamOf(handle);
+    if (!s) return;
     std::lock_guard<std::mutex> guard(s->lock);
     s->playing = false;
     s->ringStart = 0;
@@ -427,6 +460,10 @@ Java_com_myplayer_app_playback_usb_UsbPassNative_usbFlush(JNIEnv *, jobject, jlo
 JNIEXPORT jlong JNICALL
 Java_com_myplayer_app_playback_usb_UsbPassNative_usbPlayed(JNIEnv *env, jobject, jlong handle) {
     Stream *s = streamOf(handle);
+    if (!s) {
+        throwState(env, "invalid usb handle");
+        return 0;
+    }
     std::lock_guard<std::mutex> guard(s->lock);
     if (!s->error.empty()) {
         throwState(env, s->error.c_str());
@@ -438,18 +475,23 @@ Java_com_myplayer_app_playback_usb_UsbPassNative_usbPlayed(JNIEnv *env, jobject,
 JNIEXPORT jint JNICALL
 Java_com_myplayer_app_playback_usb_UsbPassNative_usbControl(JNIEnv *env, jobject, jlong handle, jint type, jint request, jint value, jint index, jbyteArray data) {
     Stream *s = streamOf(handle);
+    if (!s || !data) return -1;
     jsize length = env->GetArrayLength(data);
+    if (length < 0) return -1;
     std::vector<uint8_t> bytes(static_cast<size_t>(length));
-    env->GetByteArrayRegion(data, 0, length, reinterpret_cast<jbyte *>(bytes.data()));
+    if (length > 0) env->GetByteArrayRegion(data, 0, length, reinterpret_cast<jbyte *>(bytes.data()));
     int result = s->control(static_cast<uint8_t>(type), static_cast<uint8_t>(request), static_cast<uint16_t>(value),
                             static_cast<uint16_t>(index), bytes.data(), static_cast<uint16_t>(length));
-    if (result > 0 && (type & 0x80)) env->SetByteArrayRegion(data, 0, result, reinterpret_cast<const jbyte *>(bytes.data()));
+    if (result > 0 && (type & 0x80) && length > 0) {
+        env->SetByteArrayRegion(data, 0, std::min<jsize>(result, length), reinterpret_cast<const jbyte *>(bytes.data()));
+    }
     return result;
 }
 
 JNIEXPORT void JNICALL
 Java_com_myplayer_app_playback_usb_UsbPassNative_usbClose(JNIEnv *, jobject, jlong handle) {
     Stream *s = streamOf(handle);
+    if (!s) return;
     s->close();
     delete s;
 }

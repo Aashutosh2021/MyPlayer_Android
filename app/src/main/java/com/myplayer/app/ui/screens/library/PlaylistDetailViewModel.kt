@@ -1,5 +1,7 @@
 package com.myplayer.app.ui.screens.library
 
+import com.myplayer.app.data.local.entity.SongEntity
+import com.myplayer.app.playback.MusicController
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.myplayer.app.data.local.dao.PlaylistDao
@@ -74,7 +76,42 @@ class PlaylistDetailViewModel @Inject constructor(
     private val analysisRepository: CrossmixAnalysisRepository,
     private val mediaItemFactory: MediaItemFactory,
     private val audioFeatureManagers: AudioFeatureManagers,
+    private val musicController: MusicController,
 ) : ViewModel() {
+
+    private fun PlayableSong.toSongEntity(): SongEntity = when (this) {
+        is PlayableSong.Local -> entity
+        is PlayableSong.Downloaded -> SongEntity(
+            id = entity.id,
+            title = entity.title,
+            artist = entity.artist,
+            album = entity.album.ifBlank { "Downloads" },
+            duration = entity.durationMs,
+            path = entity.localPath,
+            albumArt = entity.thumbnailUrl,
+            dateAdded = entity.downloadedAt,
+            videoId = entity.id
+        )
+        is PlayableSong.Online -> SongEntity(
+            id = id,
+            title = title,
+            artist = artist,
+            album = "Online",
+            duration = durationMs,
+            path = "online://$id",
+            albumArt = thumbnailUrl,
+            dateAdded = System.currentTimeMillis(),
+            videoId = id
+        )
+    }
+
+    fun playNext(song: PlayableSong) {
+        musicController.playSongNext(song.toSongEntity())
+    }
+
+    fun addToQueue(song: PlayableSong) {
+        musicController.addSongToQueue(song.toSongEntity())
+    }
 
     private val _playlistId = MutableStateFlow(-1L)
     private val youtubeIdRegex = Regex("^[a-zA-Z0-9_-]{11}$")
@@ -266,17 +303,15 @@ class PlaylistDetailViewModel @Inject constructor(
 
     fun addSong(song: PlayableSong) {
         viewModelScope.launch {
-            val currentCount = songs.value.size
-            repository.addSongToPlaylist(_playlistId.value, song, currentCount)
+            repository.addSongToPlaylist(_playlistId.value, song, -1)
         }
     }
 
     /** Add multiple songs at once */
     fun addSongs(songList: List<PlayableSong>) {
         viewModelScope.launch {
-            val currentCount = songs.value.size
-            songList.forEachIndexed { i, song ->
-                repository.addSongToPlaylist(_playlistId.value, song, currentCount + i)
+            for (song in songList) {
+                repository.addSongToPlaylist(_playlistId.value, song, -1)
             }
         }
     }
@@ -294,7 +329,7 @@ class PlaylistDetailViewModel @Inject constructor(
 
     fun addSongToPlaylist(playlistId: Long, song: PlayableSong) {
         viewModelScope.launch {
-            repository.addSongToPlaylist(playlistId, song, 0)
+            repository.addSongToPlaylist(playlistId, song, -1)
         }
     }
 

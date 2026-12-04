@@ -84,13 +84,15 @@ class RedownloadQueueWorker @AssistedInject constructor(
                     )
                 )
                 if (started) {
-                    writeQueue(remaining)
                     awaitDownloadFinished(current.videoId)
+                    writeQueue(remaining)
                 } else {
                     writeQueue(remaining)
                 }
                 Log.i(TAG, "Redownloaded '${current.title}' — ${remaining.size} left in queue")
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "Redownload failed for '${current.title}' — continuing with next", e)
             writeQueue(remaining)
@@ -135,7 +137,7 @@ class RedownloadQueueWorker @AssistedInject constructor(
             )
             .build()
         WorkManager.getInstance(appContext).enqueueUniqueWork(
-            WORK_NAME, ExistingWorkPolicy.REPLACE, request
+            WORK_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request
         )
     }
 

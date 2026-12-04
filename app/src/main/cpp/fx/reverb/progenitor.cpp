@@ -87,7 +87,9 @@ float Reverb::Delay::get(int offset) const {
 }
 
 void Reverb::Iir1::lpf(int rate, float freq) {
-    freq = clampf(freq, 0, static_cast<float>(rate) * 0.5f);
+    if (rate <= 0) rate = 1;
+    const float maxFreq = static_cast<float>(rate) * 0.49f;
+    freq = clampf(freq, std::min(1.0f, maxFreq), maxFreq);
     const float t = std::tan(PiF * freq / static_cast<float>(rate));
     b1 = b2 = t / (1.0f + t);
     a2 = (1.0f - t) / (1.0f + t);
@@ -95,7 +97,9 @@ void Reverb::Iir1::lpf(int rate, float freq) {
 }
 
 void Reverb::Iir1::hpf(int rate, float freq) {
-    freq = clampf(freq, 0, static_cast<float>(rate) * 0.5f);
+    if (rate <= 0) rate = 1;
+    const float maxFreq = static_cast<float>(rate) * 0.49f;
+    freq = clampf(freq, std::min(1.0f, maxFreq), maxFreq);
     const float t = std::tan(PiF * freq / static_cast<float>(rate));
     b1 = 1.0f / (1.0f + t);
     b2 = -b1;
@@ -116,10 +120,14 @@ float Reverb::Iir1::step(float v) {
 }
 
 void Reverb::Bq::lpf(int rate, float freq, float bw) {
-    freq = clampf(freq, 0, static_cast<float>(rate) * 0.5f);
+    if (rate <= 0) rate = 1;
+    const float maxFreq = static_cast<float>(rate) * 0.49f;
+    freq = clampf(freq, std::min(1.0f, maxFreq), maxFreq);
     const float omega = 2.0f * PiF * freq / static_cast<float>(rate);
     const float cs = std::cos(omega), sn = std::sin(omega);
-    const float alpha = sn * std::sinh(0.693147180559945f * 0.5f * bw * omega / sn);
+    const float alpha = (std::abs(sn) < 1e-6f)
+        ? 0.0f
+        : sn * std::sinh(0.693147180559945f * 0.5f * bw * omega / sn);
     const float a0inv = 1.0f / (1.0f + alpha);
     b0 = a0inv * (1.0f - cs) * 0.5f;
     b1 = 2.0f * b0;
@@ -130,7 +138,9 @@ void Reverb::Bq::lpf(int rate, float freq, float bw) {
 }
 
 void Reverb::Bq::lpfq(int rate, float freq, float bw) {
-    freq = clampf(freq, 0, static_cast<float>(rate) * 0.5f);
+    if (rate <= 0) rate = 1;
+    const float maxFreq = static_cast<float>(rate) * 0.49f;
+    freq = clampf(freq, std::min(1.0f, maxFreq), maxFreq);
     const float omega = 2.0f * PiF * freq / static_cast<float>(rate);
     const float cs = std::cos(omega);
     const float alpha = std::sin(omega) * 2.0f * bw;
@@ -144,10 +154,14 @@ void Reverb::Bq::lpfq(int rate, float freq, float bw) {
 }
 
 void Reverb::Bq::apf(int rate, float freq, float bw) {
-    freq = clampf(freq, 0, static_cast<float>(rate) * 0.5f);
+    if (rate <= 0) rate = 1;
+    const float maxFreq = static_cast<float>(rate) * 0.49f;
+    freq = clampf(freq, std::min(1.0f, maxFreq), maxFreq);
     const float omega = 2.0f * PiF * freq / static_cast<float>(rate);
     const float sn = std::sin(omega);
-    const float alpha = sn * std::sinh(0.693147180559945f * 0.5f * bw * omega / sn);
+    const float alpha = (std::abs(sn) < 1e-6f)
+        ? 0.0f
+        : sn * std::sinh(0.693147180559945f * 0.5f * bw * omega / sn);
     const float a0inv = 1.0f / (1.0f + alpha);
     b0 = a0inv * (1.0f - alpha);
     b1 = a0inv * -2.0f * std::cos(omega);
@@ -248,11 +262,14 @@ float Reverb::Oversample::stepDown(float* in) {
 }
 
 void Reverb::DcCut::make(int rate, float freq) {
-    freq = clampf(freq, 0, static_cast<float>(rate) * 0.5f);
+    if (rate <= 0) rate = 1;
+    const float maxFreq = static_cast<float>(rate) * 0.49f;
+    freq = clampf(freq, std::min(1.0f, maxFreq), maxFreq);
     const float ang = 2.0f * PiF * freq / static_cast<float>(rate);
     const float sn = std::sin(ang);
     const float sqrt3 = 1.7320508075688772f;
-    gain = (sqrt3 - 2.0f * sn) / (sn + sqrt3 * std::cos(ang));
+    const float denom = sn + sqrt3 * std::cos(ang);
+    gain = (std::abs(denom) < 1e-6f) ? 0.0f : (sqrt3 - 2.0f * sn) / denom;
     y1 = y2 = 0;
 }
 

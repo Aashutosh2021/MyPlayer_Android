@@ -128,10 +128,16 @@ class DualChannelMixer(
      */
     fun stop() {
         if (isRunning.compareAndSet(true, false)) {
-            mixerJob?.cancel()
+            val job = mixerJob
             mixerJob = null
+            job?.cancel()
             outputDevice.pause()
             outputDevice.flush()
+            if (job != null) {
+                runBlocking {
+                    withTimeoutOrNull(250) { job.join() }
+                }
+            }
             outputDevice.release()
             leftBuffer.clear()
             rightBuffer.clear()
@@ -154,15 +160,15 @@ class DualChannelMixer(
         sourceSampleRate: Int,
         sourceChannels: Int
     ): Int {
-        if (!isRunning.get()) return 0
+        if (!isRunning.get() || sourceChannels <= 0 || sourceSampleRate <= 0 || count < sourceChannels) return 0
 
+        val inputFrames = count / sourceChannels
         // 1. Downmix to mono if source is stereo or multi-channel
         val monoSamples = if (sourceChannels == 1) {
-            ShortArray(count) { inputPcm[offset + it] }
+            ShortArray(inputFrames) { inputPcm[offset + it] }
         } else {
-            val frames = count / sourceChannels
-            val mono = ShortArray(frames)
-            for (f in 0 until frames) {
+            val mono = ShortArray(inputFrames)
+            for (f in 0 until inputFrames) {
                 var sum = 0
                 for (ch in 0 until sourceChannels) {
                     sum += inputPcm[offset + f * sourceChannels + ch]
@@ -182,10 +188,17 @@ class DualChannelMixer(
         // 3. Write to the respective FIFO buffer
         val targetBuffer = if (channel == DualChannelId.LEFT) leftBuffer else rightBuffer
         val written = targetBuffer.write(normalizedSamples, 0, normalizedSamples.size)
+        if (written <= 0) return 0
 
-        // Convert written normalized count back to input sample units
-        val ratio = (sourceSampleRate.toDouble() / sampleRate.toDouble()) * sourceChannels
-        return (written * ratio).roundToInt().coerceAtMost(count)
+        // Always consume and return a whole number of input frames so stereo L/R alignment never drifts
+        val consumedFrames = if (written >= normalizedSamples.size) {
+            inputFrames
+        } else {
+            (written.toDouble() * inputFrames / normalizedSamples.size.toDouble())
+                .roundToInt()
+                .coerceIn(0, inputFrames)
+        }
+        return consumedFrames * sourceChannels
     }
 
     /**

@@ -40,7 +40,6 @@ class SongRepository @Inject constructor(
 
     suspend fun addFolder(uri: String, name: String) = withContext(Dispatchers.IO) {
         val folder = FolderEntity(uri = uri.trim(), name = name.trim().ifBlank { "Local Music" })
-        folderDao.clearAllFolders()
         folderDao.addFolder(folder)
         mediaScanner.scanAllFolders()
     }

@@ -2028,6 +2028,7 @@ fun OpenTuneAutoEqDialog(
                         )
                         TextButton(
                             onClick = {
+                                autoEqManager.resetProfile()
                                 OpenTuneUiPrefs.activeAutoEqModel = "None"
                                 OpenTuneUiPrefs.save(context)
                                 onApplied("None")
@@ -2227,12 +2228,17 @@ fun OpenTuneSponsorBlockDialog(
 @Composable
 fun OpenTuneCastDialog(
     localCastManager: LocalCastManager,
+    currentSong: SongEntity? = null,
+    currentOnlineSong: OnlineSong? = null,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val devices by localCastManager.devices.collectAsState()
     val activeDevice by localCastManager.activeDevice.collectAsState()
     var isScanning by remember { mutableStateOf(true) }
+    var castStatus by remember { mutableStateOf<String?>(null) }
+    var isCasting by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         isScanning = true
@@ -2259,6 +2265,14 @@ fun OpenTuneCastDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
+                castStatus?.let { msg ->
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
                 if (isScanning) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -2282,7 +2296,73 @@ fun OpenTuneCastDialog(
                             shape = themeShape(14.dp),
                             color = if (isConnected) MaterialTheme.colorScheme.primaryContainer
                             else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(themeShape(14.dp))
+                                .clickable(enabled = !isCasting) {
+                                    val trackTitle = currentSong?.title ?: currentOnlineSong?.title
+                                    val trackArtist = currentSong?.artist ?: currentOnlineSong?.artist ?: ""
+                                    if (trackTitle.isNullOrBlank()) {
+                                        castStatus = "Play a song first to cast."
+                                        return@clickable
+                                    }
+                                    val rawPath = currentSong?.path
+                                    val onlineUrl = currentOnlineSong?.streamUrl
+                                        ?.takeIf { it.startsWith("http", ignoreCase = true) }
+                                    var localFile: java.io.File? = null
+                                    var contentUri: android.net.Uri? = null
+                                    var remoteStreamUrl: String? = null
+                                    when {
+                                        rawPath != null && rawPath.startsWith("content://", ignoreCase = true) -> {
+                                            contentUri = android.net.Uri.parse(rawPath)
+                                        }
+                                        rawPath != null && rawPath.startsWith("file://", ignoreCase = true) -> {
+                                            val parsed = android.net.Uri.parse(rawPath)
+                                            val f = parsed.path?.let { java.io.File(it) }?.takeIf { it.exists() }
+                                            if (f != null) localFile = f else contentUri = parsed
+                                        }
+                                        rawPath != null && rawPath.startsWith("http", ignoreCase = true) -> {
+                                            remoteStreamUrl = rawPath
+                                        }
+                                        rawPath != null && !rawPath.startsWith("online://", ignoreCase = true) -> {
+                                            val f = java.io.File(rawPath)
+                                            if (f.exists()) localFile = f else remoteStreamUrl = onlineUrl
+                                        }
+                                        else -> {
+                                            remoteStreamUrl = onlineUrl
+                                        }
+                                    }
+                                    if (localFile == null && contentUri == null && remoteStreamUrl == null) {
+                                        castStatus = "No playable local file or resolved stream URL for this track."
+                                        return@clickable
+                                    }
+                                    isCasting = true
+                                    castStatus = "Connecting to ${device.name}..."
+                                    scope.launch {
+                                        val ok = runCatching {
+                                            localCastManager.castTrackToDevice(
+                                                scope = scope,
+                                                device = device,
+                                                title = trackTitle,
+                                                artist = trackArtist,
+                                                localFile = localFile,
+                                                remoteStreamUrl = remoteStreamUrl,
+                                                contentUri = contentUri
+                                            )
+                                        }.getOrDefault(false)
+                                        isCasting = false
+                                        castStatus = if (ok) {
+                                            "Casting \"$trackTitle\" to ${device.name}"
+                                        } else {
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                "Failed to cast to ${device.name}",
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                            "Failed to cast to ${device.name}"
+                                        }
+                                    }
+                                }
                         ) {
                             Row(
                                 modifier = Modifier.padding(12.dp),
@@ -2303,6 +2383,21 @@ fun OpenTuneCastDialog(
                                 }
                             }
                         }
+                    }
+                }
+
+                if (activeDevice != null) {
+                    OutlinedButton(
+                        onClick = {
+                            localCastManager.stopCasting()
+                            castStatus = "Disconnected."
+                        },
+                        shape = themeShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Disconnect (${activeDevice?.name})")
                     }
                 }
 

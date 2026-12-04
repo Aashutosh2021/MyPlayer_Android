@@ -128,6 +128,9 @@ class InAppUpdateManager @Inject constructor(
      */
     fun isDownloaded(update: UpdateInfo): Boolean {
         val target = apkFileFor(update)
+        if (update.apkUrl?.endsWith(".zip", ignoreCase = true) == true) {
+            return target.exists() && target.length() > 0L
+        }
         if (!target.exists() || target.length() <= 100_000L) return false
         return update.apkSizeBytes <= 0L || target.length() == update.apkSizeBytes
     }

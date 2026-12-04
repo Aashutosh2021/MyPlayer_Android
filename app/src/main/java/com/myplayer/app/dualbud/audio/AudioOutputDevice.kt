@@ -30,9 +30,12 @@ class AndroidAudioTrackOutput(
 ) : AudioOutputDevice {
 
     override val channelCount: Int = 2
-    private var audioTrack: AudioTrack? = null
+    @Volatile private var audioTrack: AudioTrack? = null
+    private val writeLock = Any()
+    private val stateLock = Any()
 
     override fun open(bufferSizeFrames: Int) {
+        release()
         val minBufferSize = AudioTrack.getMinBufferSize(
             sampleRate,
             AudioFormat.CHANNEL_OUT_STEREO,
@@ -51,51 +54,76 @@ class AndroidAudioTrackOutput(
             .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
             .build()
 
-        audioTrack = AudioTrack.Builder()
-            .setAudioAttributes(attributes)
-            .setAudioFormat(format)
-            .setBufferSizeInBytes(targetBufferSize)
-            .setTransferMode(AudioTrack.MODE_STREAM)
-            .build()
+        synchronized(writeLock) {
+            audioTrack = AudioTrack.Builder()
+                .setAudioAttributes(attributes)
+                .setAudioFormat(format)
+                .setBufferSizeInBytes(targetBufferSize)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+        }
     }
 
     override fun write(audioData: ShortArray, offsetInShorts: Int, sizeInShorts: Int): Int {
-        val track = audioTrack ?: return 0
-        return track.write(audioData, offsetInShorts, sizeInShorts, AudioTrack.WRITE_BLOCKING)
+        synchronized(writeLock) {
+            val track = audioTrack ?: return 0
+            return try {
+                track.write(audioData, offsetInShorts, sizeInShorts, AudioTrack.WRITE_BLOCKING)
+            } catch (_: IllegalStateException) {
+                0
+            }
+        }
     }
 
     override fun play() {
-        try {
-            audioTrack?.play()
-        } catch (e: Exception) {
-            // Non-fatal if track not ready
+        synchronized(stateLock) {
+            try {
+                audioTrack?.play()
+            } catch (e: Exception) {
+                // Non-fatal if track not ready
+            }
         }
     }
 
     override fun pause() {
-        try {
-            audioTrack?.pause()
-        } catch (e: Exception) {
-            // Non-fatal
+        synchronized(stateLock) {
+            try {
+                audioTrack?.pause()
+            } catch (e: Exception) {
+                // Non-fatal
+            }
         }
     }
 
     override fun flush() {
-        try {
-            audioTrack?.flush()
-        } catch (e: Exception) {
-            // Non-fatal
+        synchronized(stateLock) {
+            try {
+                audioTrack?.flush()
+            } catch (e: Exception) {
+                // Non-fatal
+            }
         }
     }
 
     override fun release() {
-        try {
-            audioTrack?.stop()
-            audioTrack?.release()
-        } catch (e: Exception) {
-            // Non-fatal
-        } finally {
+        val track = synchronized(stateLock) {
+            val current = audioTrack ?: return
             audioTrack = null
+            try {
+                current.pause()
+                current.flush()
+                current.stop()
+            } catch (e: Exception) {
+                // Non-fatal
+            }
+            current
+        }
+        synchronized(writeLock) {
+            try {
+                track.release()
+            } catch (e: Exception) {
+                // Non-fatal
+            }
         }
     }
 

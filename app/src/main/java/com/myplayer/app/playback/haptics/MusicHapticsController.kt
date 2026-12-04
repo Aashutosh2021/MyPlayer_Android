@@ -14,6 +14,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.annotation.OptIn
+import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -83,6 +84,8 @@ class MusicHapticsController @Inject constructor(
     private val _rhythmLevel = MutableStateFlow(0f)
     val rhythmLevel: StateFlow<Float> = _rhythmLevel.asStateFlow()
 
+    @Volatile private var powerSaveReceiverRegistered: Boolean = false
+
     private val powerSaveReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             scope.launch { reconcileEngineState() }
@@ -90,11 +93,19 @@ class MusicHapticsController @Inject constructor(
     }
 
     init {
+        ensurePowerSaveReceiverRegistered()
+    }
+
+    private fun ensurePowerSaveReceiverRegistered() {
+        if (powerSaveReceiverRegistered) return
         runCatching {
-            context.registerReceiver(
+            ContextCompat.registerReceiver(
+                context,
                 powerSaveReceiver,
-                IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+                IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED
             )
+            powerSaveReceiverRegistered = true
         }
     }
 
@@ -153,6 +164,7 @@ class MusicHapticsController @Inject constructor(
     }
 
     fun bindToPlayer(player: Player) {
+        ensurePowerSaveReceiverRegistered()
         boundPlayer = WeakReference(player)
         activeTaps = tapsByPlayer[player].orEmpty()
         clearPendingPulses()
@@ -388,10 +400,13 @@ class MusicHapticsController @Inject constructor(
     fun release() {
         sessionStabilizeJob?.cancel()
         setDspActive(false)
+        clearPendingPulses()
         releaseHardwareGenerator()
         runCatching { vibrator?.cancel() }
-        runCatching { context.unregisterReceiver(powerSaveReceiver) }
-        hapticThread.quitSafely()
+        if (powerSaveReceiverRegistered) {
+            runCatching { context.unregisterReceiver(powerSaveReceiver) }
+            powerSaveReceiverRegistered = false
+        }
     }
 
     private companion object {

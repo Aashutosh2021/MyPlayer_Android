@@ -53,8 +53,8 @@ class LanServerTransport : SyncTransport {
         var boundPort = -1
         var lastError: IOException? = null
         for (candidatePort in SYNC_PORT_RANGE_START..SYNC_PORT_RANGE_END) {
+            val ss = ServerSocket()
             try {
-                val ss = ServerSocket()
                 ss.reuseAddress = true
                 ss.bind(InetSocketAddress("0.0.0.0", candidatePort))
                 serverSocket = ss
@@ -62,6 +62,7 @@ class LanServerTransport : SyncTransport {
                 Log.d(TAG, "LanServerTransport successfully bound to 0.0.0.0:$boundPort")
                 break
             } catch (e: IOException) {
+                runCatching { ss.close() }
                 lastError = e
             }
         }

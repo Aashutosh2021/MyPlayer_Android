@@ -172,7 +172,8 @@ class MusicController @Inject constructor(
                 } else if (event is PlaybackEvent.SkipToNextRequested) {
                     val activeMediaId = mediaController?.currentMediaItem?.mediaId
                     val nowMs = android.os.SystemClock.elapsedRealtime()
-                    val isDuplicateForSameTrack = !activeMediaId.isNullOrBlank() &&
+                    val isEnded = mediaController?.playbackState == Player.STATE_ENDED
+                    val isDuplicateForSameTrack = !isEnded && !activeMediaId.isNullOrBlank() &&
                         activeMediaId == lastSkipToNextMediaId &&
                         (nowMs - lastSkipToNextEventMs) < 2_500L
                     if (isDuplicateForSameTrack || audioFeatureManagers.isCrossfading) {
@@ -271,7 +272,10 @@ class MusicController @Inject constructor(
                         }
                     }
 
-                    if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED && !audioFeatureManagers.isCrossfading) {
+                    if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
+                        !audioFeatureManagers.isCrossfading &&
+                        !isNavigatingHistory
+                    ) {
                         playbackHistory.clear()
                         lastIndex = resolvedQueueIdx
                         isNavigatingHistory = false
@@ -412,7 +416,7 @@ class MusicController @Inject constructor(
                 }
 
                 if (!isRetryable || videoId.isNullOrBlank()) {
-                    handleOnlineFailureExhausted(mediaId, videoId ?: "", error)
+                    handleOnlineFailureExhausted(mediaId, videoId ?: "", error, isOnline)
                     return
                 }
 
@@ -422,7 +426,7 @@ class MusicController @Inject constructor(
                 if (retryAttempt > MAX_ONLINE_RETRIES) {
                     Log.e("MusicController", "[ONLINE_RECOVERY_EXHAUSTED] videoId=$videoId exceeded $MAX_ONLINE_RETRIES attempts")
                     onlineRetryCount.remove(videoId)
-                    handleOnlineFailureExhausted(mediaId, videoId, error)
+                    handleOnlineFailureExhausted(mediaId, videoId, error, isOnline)
                     return
                 }
 
@@ -519,7 +523,7 @@ class MusicController @Inject constructor(
                                 onPlayerError(error)
                             } else {
                                 onlineRetryCount.remove(videoId)
-                                handleOnlineFailureExhausted(mediaId, videoId, error)
+                                handleOnlineFailureExhausted(mediaId, videoId, error, isOnline = true)
                             }
                         }
                     }
@@ -738,15 +742,16 @@ class MusicController @Inject constructor(
             playbackStateManager.updateCurrentSong(songWithArt)
         } else if (currentItem != null) {
             val metadata = currentItem.mediaMetadata
-            val ytId = mediaId?.takeIf { it.isNotBlank() }
+            val isLocalFallback = isDefinitelyLocalPath(uriStr)
+            val ytId = if (isLocalFallback) null else mediaId?.takeIf { it.isNotBlank() }
             val localArtFile = ytId?.let { java.io.File(java.io.File(context.filesDir, "artwork"), "$it.jpg") }
             val resolvedArt = when {
                 localArtFile != null && localArtFile.exists() && localArtFile.length() > 512L ->
                     android.net.Uri.fromFile(localArtFile).toString()
                 metadata.artworkUri != null ->
                     metadata.artworkUri.toString()
-                mediaId != null ->
-                    "https://img.youtube.com/vi/$mediaId/hqdefault.jpg"
+                ytId != null ->
+                    "https://img.youtube.com/vi/$ytId/hqdefault.jpg"
                 else -> null
             }
             val fallbackSong = SongEntity(
@@ -758,13 +763,16 @@ class MusicController @Inject constructor(
                 path = uriStr ?: "",
                 albumArt = resolvedArt,
                 dateAdded = System.currentTimeMillis(),
-                videoId = mediaId
+                videoId = ytId
             )
             playbackStateManager.updateCurrentSong(fallbackSong)
         }
 
         if (currentItem != null) {
-            val isOnline = uriStr?.startsWith("http") == true || uriStr?.startsWith("online://") == true || (mediaId != null && mediaId.length == 11)
+            val isLocal = isDefinitelyLocalPath(uriStr) || isDefinitelyLocalPath(song?.path)
+            val isOnline = uriStr?.startsWith("http") == true ||
+                uriStr?.startsWith("online://") == true ||
+                (!isLocal && mediaId != null && mediaId.length == 11)
             if (isOnline && !mediaId.isNullOrBlank()) {
                 val metadata = currentItem.mediaMetadata
                 val art = song?.albumArt ?: metadata.artworkUri?.toString() ?: "https://img.youtube.com/vi/$mediaId/hqdefault.jpg"
@@ -784,6 +792,9 @@ class MusicController @Inject constructor(
 
     // ── Online Playback Recovery Helpers ──────────────────────────────────────
 
+    private fun isDefinitelyLocalPath(path: String?): Boolean =
+        !path.isNullOrBlank() && (path.startsWith("/") || path.startsWith("file://") || path.startsWith("content://"))
+
     private fun isOnlineTrack(mediaId: String?, uriStr: String?): Boolean {
         if (mediaId.isNullOrBlank() && uriStr.isNullOrBlank()) return false
         if (uriStr?.startsWith("http://") == true ||
@@ -795,10 +806,21 @@ class MusicController @Inject constructor(
         if (queueItem != null) {
             val path = queueItem.path
             if (path.startsWith("http") || path.startsWith("online://")) return true
-            if (path.startsWith("/") || path.startsWith("content://") || path.startsWith("file://")) {
-                if (java.io.File(path).exists()) return false
+            if (isDefinitelyLocalPath(path)) {
+                if (path.startsWith("content://") || queueItem.videoId.isNullOrBlank()) {
+                    return false
+                }
+                val fsPath = if (path.startsWith("file://")) {
+                    Uri.parse(path).path ?: path.removePrefix("file://")
+                } else {
+                    path
+                }
+                return !java.io.File(fsPath).exists()
             }
             if (!queueItem.videoId.isNullOrBlank()) return true
+        }
+        if (isDefinitelyLocalPath(uriStr)) {
+            return false
         }
         val onlineSong = playbackStateManager.currentOnlineSong.value
         if (onlineSong != null && (onlineSong.videoId == mediaId || onlineSong.streamUrl == uriStr)) {
@@ -849,7 +871,12 @@ class MusicController @Inject constructor(
         }
     }
 
-    private fun handleOnlineFailureExhausted(mediaId: String, videoId: String, error: PlaybackException) {
+    private fun handleOnlineFailureExhausted(
+        mediaId: String,
+        videoId: String,
+        error: PlaybackException,
+        isOnline: Boolean = isOnlineTrack(mediaId, mediaController?.currentMediaItem?.localConfiguration?.uri?.toString())
+    ) {
         val isAutoplayTrack = isCurrentTrackAutoplayRecommendation ||
             _songQueue.firstOrNull { it.id == mediaId || it.videoId == videoId }?.album == "Recommended"
 
@@ -865,7 +892,7 @@ class MusicController @Inject constructor(
             }
             val hasNextInQueue = (ctrl?.hasNextMediaItem() == true) || (currentIndex != -1 && currentIndex + 1 < _songQueue.size)
             playbackEventBus.emit(PlaybackEvent.SongError(currentMediaId, error.message ?: "Playback failed"))
-            playbackErrorHandler.handleError(error, hasNextInQueue, isOnline = true, videoId = videoId)
+            playbackErrorHandler.handleError(error, hasNextInQueue, isOnline = isOnline, videoId = videoId.ifBlank { null })
             if (hasNextInQueue) {
                 skipToNext()
             } else {
@@ -891,6 +918,7 @@ class MusicController @Inject constructor(
         if (songs.isEmpty()) return
         audioFeatureManagers.abortActiveCrossfade(scope)
         cancelActiveRecovery("playSongs")
+        isNavigatingHistory = false
         isCurrentTrackAutoplayRecommendation = false
         val clampedIndex = startIndex.coerceIn(0, songs.size - 1)
         val selectedSong = songs[clampedIndex]
@@ -923,7 +951,7 @@ class MusicController @Inject constructor(
         val targetSong = if (!resolvedTargetArt.isNullOrBlank() && rawTarget.albumArt != resolvedTargetArt) {
             rawTarget.copy(albumArt = resolvedTargetArt)
         } else rawTarget
-        val isTargetLocal = targetSong.path.startsWith("/") || targetSong.path.startsWith("content://") || targetSong.path.startsWith("file://")
+        val isTargetLocal = isDefinitelyLocalPath(targetSong.path)
         if (isTargetLocal) {
             playbackStateManager.updateCurrentOnlineSong(null)
         } else {
@@ -942,7 +970,7 @@ class MusicController @Inject constructor(
         playbackStateManager.updatePosition(0L)
 
         val requests = songs.map { song ->
-            val isLocalFile = song.path.startsWith("/") || song.path.startsWith("content://") || song.path.startsWith("file://")
+            val isLocalFile = isDefinitelyLocalPath(song.path)
             PlayRequest(
                 songId = song.id,
                 title = song.title,
@@ -1022,6 +1050,7 @@ class MusicController @Inject constructor(
         if (songs.isEmpty()) return
         audioFeatureManagers.abortActiveCrossfade(scope)
         cancelActiveRecovery("playOnlineSongs")
+        isNavigatingHistory = false
         isCurrentTrackAutoplayRecommendation = false
         val clampedIndex = startIndex.coerceIn(0, songs.size - 1)
         val selectedSong = songs[clampedIndex]
@@ -1101,35 +1130,45 @@ class MusicController @Inject constructor(
         cancelActiveRecovery("playOnlineQueueIndex")
         currentQueueIndex = index
         val rawTargetEntity = _songQueue[index]
+        val isTargetOnline = isOnlineEntity(rawTargetEntity)
         val vId = rawTargetEntity.videoId ?: rawTargetEntity.id
-        val artUrl = resolveOfflineArtworkUri(rawTargetEntity) ?: "https://img.youtube.com/vi/$vId/hqdefault.jpg"
-        val targetEntity = if (rawTargetEntity.albumArt != artUrl) rawTargetEntity.copy(albumArt = artUrl) else rawTargetEntity
-        val onlineSong = OnlineSong(
-            videoId = vId,
-            title = targetEntity.title,
-            artist = targetEntity.artist,
-            thumbnailUrl = artUrl,
-            durationMs = targetEntity.duration,
-            durationText = "",
-            streamUrl = if (targetEntity.path.startsWith("http")) targetEntity.path else null
-        )
-
-        playbackStateManager.updateCurrentSong(targetEntity)
-        playbackStateManager.updateCurrentOnlineSong(onlineSong)
+        val artUrl = resolveOfflineArtworkUri(rawTargetEntity)
+            ?: if (isTargetOnline) "https://img.youtube.com/vi/$vId/hqdefault.jpg" else null
+        val targetEntity = if (!artUrl.isNullOrBlank() && rawTargetEntity.albumArt != artUrl) {
+            rawTargetEntity.copy(albumArt = artUrl)
+        } else {
+            rawTargetEntity
+        }
+        if (isTargetOnline) {
+            val onlineSong = OnlineSong(
+                videoId = vId,
+                title = targetEntity.title,
+                artist = targetEntity.artist,
+                thumbnailUrl = artUrl ?: "https://img.youtube.com/vi/$vId/hqdefault.jpg",
+                durationMs = targetEntity.duration,
+                durationText = "",
+                streamUrl = if (targetEntity.path.startsWith("http")) targetEntity.path else null
+            )
+            playbackStateManager.updateCurrentSong(targetEntity)
+            playbackStateManager.updateCurrentOnlineSong(onlineSong)
+        } else {
+            playbackStateManager.updateCurrentOnlineSong(null)
+            playbackStateManager.updateCurrentSong(targetEntity)
+        }
         if (!audioFeatureManagers.shouldKeepOutgoingPlayingOnResolve) {
             playbackStateManager.updatePosition(0L)
             playbackStateManager.updateDuration(targetEntity.duration)
         }
 
         val requests = _songQueue.map { entity ->
-            val entityVid = entity.videoId ?: entity.id
-            val entityArt = entity.albumArt ?: "https://img.youtube.com/vi/$entityVid/hqdefault.jpg"
-            val isLocalFile = entity.path.startsWith("/") || entity.path.startsWith("content://") || entity.path.startsWith("file://")
+            val entityIsLocal = isDefinitelyLocalPath(entity.path)
+            val entityVid = if (entityIsLocal) entity.id else (entity.videoId ?: entity.id)
+            val entityArt = entity.albumArt ?: if (!entityIsLocal) "https://img.youtube.com/vi/$entityVid/hqdefault.jpg" else null
             PlayRequest(
                 songId = entityVid,
                 title = entity.title,
                 artist = entity.artist,
-                playbackSource = if (isLocalFile) PlaybackSourceType.LOCAL else PlaybackSourceType.ONLINE,
+                playbackSource = if (entityIsLocal) PlaybackSourceType.LOCAL else PlaybackSourceType.ONLINE,
                 localUri = entity.path,
                 streamUrl = if (entity.path.startsWith("http")) entity.path else null,
                 albumArt = entityArt
@@ -1481,6 +1520,16 @@ class MusicController @Inject constructor(
         startPositionMs: Long,
         onPrepared: () -> Unit
     ) {
+        prepareMediaItems(mediaItems, startIndex, startPositionMs, onPrepared, onError = null)
+    }
+
+    fun prepareMediaItems(
+        mediaItems: List<MediaItem>,
+        startIndex: Int,
+        startPositionMs: Long = 0L,
+        onPrepared: () -> Unit = {},
+        onError: ((PlaybackException) -> Unit)? = null
+    ) {
         runOnApplicationThread { controller ->
             if (startIndex >= 0 && startIndex < mediaItems.size) {
                 controller.setMediaItems(mediaItems, startIndex, startPositionMs)
@@ -1524,6 +1573,12 @@ class MusicController @Inject constructor(
                         override fun onPlayerError(error: PlaybackException) {
                             controller.removeListener(this)
                             Log.e("MusicController", "prepareMediaItems player error", error)
+                            if (onError != null) {
+                                onError.invoke(error)
+                            } else {
+                                playbackStateManager.updatePlayingState(false)
+                                playbackStateManager.updateMachineState(PlaybackMachineState.FAILED)
+                            }
                         }
                     }
                     controller.addListener(listener)
@@ -1551,7 +1606,7 @@ class MusicController @Inject constructor(
             songId = songWithArt.id,
             title = songWithArt.title,
             artist = songWithArt.artist,
-            playbackSource = if (songWithArt.path.startsWith("/") || songWithArt.path.startsWith("content://") || java.io.File(songWithArt.path).exists()) PlaybackSourceType.LOCAL else PlaybackSourceType.ONLINE,
+            playbackSource = if (isDefinitelyLocalPath(songWithArt.path)) PlaybackSourceType.LOCAL else PlaybackSourceType.ONLINE,
             localUri = songWithArt.path,
             streamUrl = if (songWithArt.path.startsWith("http")) songWithArt.path else null,
             albumArt = songWithArt.albumArt
@@ -1676,7 +1731,7 @@ class MusicController @Inject constructor(
                 songId = vId,
                 title = nextEntity.title,
                 artist = nextEntity.artist,
-                playbackSource = if (nextEntity.path.startsWith("http") || nextEntity.path.startsWith("online://")) PlaybackSourceType.ONLINE else PlaybackSourceType.LOCAL,
+                playbackSource = if (isOnlineEntity(nextEntity)) PlaybackSourceType.ONLINE else PlaybackSourceType.LOCAL,
                 localUri = nextEntity.path,
                 streamUrl = if (nextEntity.path.startsWith("http")) nextEntity.path else null,
                 albumArt = nextEntity.albumArt
@@ -1715,51 +1770,156 @@ class MusicController @Inject constructor(
         }
     }
 
+    private fun buildLocalMediaItem(song: SongEntity): MediaItem {
+        return mediaItemFactory.createMediaItem(
+            songId = song.id,
+            path = song.path,
+            title = song.title,
+            artist = song.artist,
+            albumArt = song.albumArt
+        )
+    }
+
+    private fun isOnlineEntity(song: SongEntity): Boolean {
+        if (isDefinitelyLocalPath(song.path)) return false
+        return song.path.startsWith("online://") ||
+            song.path.startsWith("http") ||
+            (song.videoId != null && song.videoId.length == 11)
+    }
+
+    private fun onlineSongToEntity(song: OnlineSong): SongEntity {
+        return SongEntity(
+            id = song.videoId,
+            title = song.title,
+            artist = song.artist,
+            album = "Online",
+            duration = song.durationMs,
+            path = song.streamUrl?.takeIf { it.isNotBlank() } ?: "online://${song.videoId}",
+            albumArt = song.thumbnailUrl,
+            dateAdded = System.currentTimeMillis(),
+            videoId = song.videoId
+        )
+    }
+
+    /**
+     * Inserts [song] immediately after the currently playing track so that Crossfade / Fade-Out
+     * or Next smoothly transitions into it. If nothing is currently playing, starts playing it immediately.
+     */
+    fun playSongNext(song: SongEntity) {
+        val isOnline = isOnlineEntity(song)
+        val shouldStartNow = synchronized(_songQueue) { _songQueue.isEmpty() }
+        if (shouldStartNow) {
+            if (isOnline) {
+                playOnlineSongs(
+                    listOf(
+                        OnlineSong(
+                            videoId = song.videoId ?: song.id,
+                            title = song.title,
+                            artist = song.artist,
+                            thumbnailUrl = song.albumArt ?: "",
+                            durationMs = song.duration,
+                            durationText = "",
+                            streamUrl = song.path
+                        )
+                    ),
+                    0
+                )
+            } else {
+                playSongs(listOf(song), 0)
+            }
+            return
+        }
+
+        val (queueSizeBeforeOp, insertIdx, removedDupIdx) = synchronized(_songQueue) {
+            val beforeSize = _songQueue.size
+            val activeIdx = resolveActiveQueueIndexLocked()
+            val activeId = _songQueue.getOrNull(activeIdx)?.let { it.videoId ?: it.id }
+            // Remove any non-playing duplicate so queue stays clean
+            val dupIdx = _songQueue.indexOfFirst { idxSong ->
+                val matches = (idxSong.id == song.id) || (song.videoId != null && idxSong.videoId == song.videoId)
+                matches && (idxSong.videoId ?: idxSong.id) != activeId
+            }
+            var adjustedActive = activeIdx
+            var removedIdx = -1
+            if (dupIdx != -1 && dupIdx != activeIdx) {
+                _songQueue.removeAt(dupIdx)
+                removedIdx = dupIdx
+                if (dupIdx < adjustedActive) adjustedActive -= 1
+            }
+            val targetIdx = (adjustedActive + 1).coerceIn(0, _songQueue.size)
+            _songQueue.add(targetIdx, song)
+            currentQueueIndex = adjustedActive.coerceIn(0, (_songQueue.size - 1).coerceAtLeast(0))
+            _playbackQueue.value = _songQueue.toList()
+            Triple(beforeSize, targetIdx, removedIdx)
+        }
+
+        runOnApplicationThread { controller ->
+            val controllerMirrorsQueue = controller.mediaItemCount > 1 && controller.mediaItemCount == queueSizeBeforeOp
+            if (!isOnline && song.path.isNotBlank()) {
+                if (controllerMirrorsQueue) {
+                    if (removedDupIdx != -1 && removedDupIdx in 0 until controller.mediaItemCount && removedDupIdx != controller.currentMediaItemIndex) {
+                        controller.removeMediaItem(removedDupIdx)
+                    }
+                    val safeIdx = insertIdx.coerceIn(0, controller.mediaItemCount)
+                    controller.addMediaItem(safeIdx, buildLocalMediaItem(song))
+                }
+            } else if (isOnline && controller.mediaItemCount > 1) {
+                val curIdx = controller.currentMediaItemIndex
+                if (curIdx >= 0 && curIdx + 1 < controller.mediaItemCount) {
+                    controller.removeMediaItems(curIdx + 1, controller.mediaItemCount)
+                }
+            }
+        }
+    }
+
+    fun playOnlineSongNext(song: OnlineSong) {
+        playSongNext(onlineSongToEntity(song))
+    }
+
+    fun addOnlineSongToQueue(song: OnlineSong) {
+        addSongToQueue(onlineSongToEntity(song))
+    }
+
     fun addSongToQueue(song: SongEntity) {
-        _songQueue.add(song)
-        _playbackQueue.value = _songQueue.toList()
-        val isOnline = song.path.startsWith("online://") || song.path.startsWith("http") || (song.videoId != null && song.videoId.length == 11)
-        if (!isOnline && song.path.isNotBlank()) {
-            runOnApplicationThread { controller ->
-                val mediaItem = MediaItem.Builder()
-                    .setMediaId(song.id)
-                    .setUri(Uri.parse(song.path))
-                    .setMediaMetadata(
-                        MediaMetadata.Builder()
-                            .setTitle(song.title)
-                            .setArtist(song.artist)
-                            .apply {
-                                if (!song.albumArt.isNullOrBlank()) {
-                                    setArtworkUri(Uri.parse(song.albumArt))
-                                }
-                            }
-                            .build()
-                    )
-                    .build()
-                controller.addMediaItem(mediaItem)
+        val isOnline = isOnlineEntity(song)
+        val shouldStartNow = synchronized(_songQueue) { _songQueue.isEmpty() }
+        if (shouldStartNow) {
+            playSongNext(song)
+            return
+        }
+        val queueSizeBeforeOp = synchronized(_songQueue) {
+            val beforeSize = _songQueue.size
+            _songQueue.add(song)
+            _playbackQueue.value = _songQueue.toList()
+            beforeSize
+        }
+        runOnApplicationThread { controller ->
+            val controllerMirrorsQueue = controller.mediaItemCount > 1 && controller.mediaItemCount == queueSizeBeforeOp
+            if (!isOnline && song.path.isNotBlank()) {
+                if (controllerMirrorsQueue) {
+                    controller.addMediaItem(buildLocalMediaItem(song))
+                }
+            } else if (isOnline && controller.mediaItemCount > 1) {
+                val curIdx = controller.currentMediaItemIndex
+                if (curIdx >= 0 && curIdx + 1 < controller.mediaItemCount) {
+                    controller.removeMediaItems(curIdx + 1, controller.mediaItemCount)
+                }
             }
         }
     }
 
     fun playQueueIndex(index: Int) {
         audioFeatureManagers.abortActiveCrossfade(scope)
-        if (index in _songQueue.indices) {
-            val target = _songQueue[index]
-            val isOnline = target.path.startsWith("http") ||
-                           target.path.startsWith("online://") ||
-                           (target.videoId != null && target.videoId.length == 11)
-            val controller = mediaController
-            val isMain = Looper.myLooper() == Looper.getMainLooper()
-            val controllerItemCount = if (isMain) controller?.mediaItemCount ?: 0 else _songQueue.size
-            if (isOnline || controller == null || controllerItemCount <= 1) {
-                playOnlineQueueIndex(index)
-                return
-            }
-        }
+        val queueSnapshot = synchronized(_songQueue) { _songQueue.toList() }
+        if (index !in queueSnapshot.indices) return
+        val target = queueSnapshot[index]
+        val isOnline = isOnlineEntity(target)
         runOnApplicationThread { controller ->
-            if (index in 0 until controller.mediaItemCount) {
+            if (!isOnline && controller.mediaItemCount == queueSnapshot.size && index in 0 until controller.mediaItemCount) {
                 controller.seekTo(index, C.TIME_UNSET)
                 controller.play()
+            } else {
+                playOnlineQueueIndex(index)
             }
         }
     }
@@ -1775,26 +1935,30 @@ class MusicController @Inject constructor(
     }
 
     fun removeFromQueue(index: Int) {
-        synchronized(_songQueue) {
+        val queueSizeBeforeOp = synchronized(_songQueue) {
             if (index !in _songQueue.indices) return
             val activeIdx = resolveActiveQueueIndexLocked()
             if (index == activeIdx) return
+            val beforeSize = _songQueue.size
             _songQueue.removeAt(index)
             if (index < currentQueueIndex) {
                 currentQueueIndex = (currentQueueIndex - 1).coerceAtLeast(0)
             }
             _playbackQueue.value = _songQueue.toList()
+            beforeSize
         }
         runOnApplicationThread { controller ->
-            if (controller.mediaItemCount > 1 && index in 0 until controller.mediaItemCount && index != controller.currentMediaItemIndex) {
+            val controllerMirrorsQueue = controller.mediaItemCount > 1 && controller.mediaItemCount == queueSizeBeforeOp
+            if (controllerMirrorsQueue && index in 0 until controller.mediaItemCount && index != controller.currentMediaItemIndex) {
                 controller.removeMediaItem(index)
             }
         }
     }
 
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
-        synchronized(_songQueue) {
+        val queueSizeBeforeOp = synchronized(_songQueue) {
             if (fromIndex !in _songQueue.indices || toIndex !in _songQueue.indices || fromIndex == toIndex) return
+            val beforeSize = _songQueue.size
             val activeId = _songQueue.getOrNull(resolveActiveQueueIndexLocked())?.let { it.videoId ?: it.id }
             val moved = _songQueue.removeAt(fromIndex)
             _songQueue.add(toIndex, moved)
@@ -1807,9 +1971,11 @@ class MusicController @Inject constructor(
                 currentQueueIndex = computeMovedCurrentIndex(currentQueueIndex, fromIndex, toIndex)
             }
             _playbackQueue.value = _songQueue.toList()
+            beforeSize
         }
         runOnApplicationThread { controller ->
-            if (controller.mediaItemCount > 1 && fromIndex in 0 until controller.mediaItemCount && toIndex in 0 until controller.mediaItemCount) {
+            val controllerMirrorsQueue = controller.mediaItemCount > 1 && controller.mediaItemCount == queueSizeBeforeOp
+            if (controllerMirrorsQueue && fromIndex in 0 until controller.mediaItemCount && toIndex in 0 until controller.mediaItemCount) {
                 controller.moveMediaItem(fromIndex, toIndex)
             }
         }

@@ -487,6 +487,50 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    fun playSongNext(song: SongEntity) {
+        musicController.playSongNext(song)
+    }
+
+    fun addSongToQueue(song: SongEntity) {
+        musicController.addSongToQueue(song)
+    }
+
+    fun playRecommendedSongNext(song: RecommendationSong) {
+        musicController.playOnlineSongNext(
+            OnlineSong(
+                videoId = song.videoId,
+                title = song.title,
+                artist = song.artist,
+                thumbnailUrl = song.thumbnailUrl,
+                durationMs = song.durationMs,
+                durationText = "${song.durationMs / 60000}:${"%02d".format((song.durationMs % 60000) / 1000)}",
+                streamUrl = "online://${song.videoId}"
+            )
+        )
+    }
+
+    fun addRecommendedSongToQueue(song: RecommendationSong) {
+        musicController.addOnlineSongToQueue(
+            OnlineSong(
+                videoId = song.videoId,
+                title = song.title,
+                artist = song.artist,
+                thumbnailUrl = song.thumbnailUrl,
+                durationMs = song.durationMs,
+                durationText = "${song.durationMs / 60000}:${"%02d".format((song.durationMs % 60000) / 1000)}",
+                streamUrl = "online://${song.videoId}"
+            )
+        )
+    }
+
+    fun playOnlineSongNext(song: OnlineSong) {
+        musicController.playOnlineSongNext(song)
+    }
+
+    fun addOnlineSongToQueue(song: OnlineSong) {
+        musicController.addOnlineSongToQueue(song)
+    }
+
     fun playRecommendedSong(song: RecommendationSong) {
         playRecommendedSongs(listOf(song), 0)
     }

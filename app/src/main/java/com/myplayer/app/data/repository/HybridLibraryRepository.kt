@@ -1,10 +1,11 @@
 package com.myplayer.app.data.repository
 
 import com.myplayer.app.data.local.dao.DownloadedSongDao
+import com.myplayer.app.data.local.dao.SongDao
 import com.myplayer.app.data.local.entity.DownloadedSongEntity
 import com.myplayer.app.data.local.entity.SongEntity
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -46,15 +47,45 @@ sealed class PlayableSong {
 
 @Singleton
 class HybridLibraryRepository @Inject constructor(
-    private val downloadedSongDao: DownloadedSongDao
+    private val downloadedSongDao: DownloadedSongDao,
+    private val songDao: SongDao
 ) {
     /**
-     * Returns a flow of downloaded online songs.
-     * Pure local scanned files have been removed — only music saved from the downloaded section is kept.
+     * Returns a flow of both downloaded songs and scanned local device songs,
+     * deduplicated so songs present in downloads are not listed twice, sorted by title.
      */
     fun getHybridLibrary(): Flow<List<PlayableSong>> {
-        return downloadedSongDao.getAllDownloads().map { downloadedSongs ->
-            downloadedSongs.map { PlayableSong.Downloaded(it) }.sortedBy { it.title }
+        return combine(
+            downloadedSongDao.getAllDownloads(),
+            songDao.getAllSongs()
+        ) { downloadedSongs, allSongs ->
+            val downloadedIds = HashSet<String>(downloadedSongs.size * 2)
+            val downloadedPaths = HashSet<String>(downloadedSongs.size)
+            for (d in downloadedSongs) {
+                downloadedIds.add(d.id)
+                if (d.localPath.isNotBlank()) {
+                    downloadedPaths.add(d.localPath)
+                }
+            }
+
+            val combined = ArrayList<PlayableSong>(downloadedSongs.size + allSongs.size)
+            for (d in downloadedSongs) {
+                combined.add(PlayableSong.Downloaded(d))
+            }
+            for (s in allSongs) {
+                val isLocal = !s.path.startsWith("online://") &&
+                    !s.path.startsWith("http") &&
+                    !s.id.startsWith("spotify:")
+                if (!isLocal) continue
+
+                val isDuplicateDownload = s.id in downloadedIds ||
+                    (!s.videoId.isNullOrBlank() && s.videoId in downloadedIds) ||
+                    (s.path.isNotBlank() && s.path in downloadedPaths)
+                if (isDuplicateDownload) continue
+
+                combined.add(PlayableSong.Local(s))
+            }
+            combined.sortedBy { it.title.lowercase() }
         }
     }
 }

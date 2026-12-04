@@ -791,7 +791,7 @@ class BitPerfectUsbController @Inject constructor(
                 val matchedCh = bestMatch.format.channelCount
                 val mixerKey = "${dac.id}:$matchedRate:$matchedEnc:$matchedCh"
                 if (mixerKey == lastAppliedMixerKey && _status.value.activeTier == UsbOutputTier.BIT_PERFECT_MIXER) {
-                    return true
+                    return false
                 }
                 if (lastAppliedMixerKey != null) {
                     runCatching { audioManager.clearPreferredMixerAttributes(mediaAttributes, lastAppliedMixerDac ?: dac) }
@@ -830,7 +830,7 @@ class BitPerfectUsbController @Inject constructor(
         for (encoding in encodingPriority) {
             val mixerKey = "${dac.id}:$targetRate:$encoding:$lastChannelCount"
             if (mixerKey == lastAppliedMixerKey && _status.value.activeTier == UsbOutputTier.BIT_PERFECT_MIXER) {
-                return true
+                return false
             }
             val format = runCatching {
                 AudioFormat.Builder()

@@ -643,29 +643,51 @@ class InnertubeApi(
         prefetchJobs.clear()
     }
 
+    private fun streamCacheKey(
+        videoId: String,
+        targetQuality: com.myplayer.app.data.preferences.StreamQuality
+    ): String = "${videoId}_${targetQuality.name}"
+
     /**
      * Returns the cached stream URL if available and not expired.
      */
-    fun getCachedStreamUrl(videoId: String): String? {
-        val cached = streamUrlCache[videoId] ?: return null
+    fun getCachedStreamUrl(
+        videoId: String,
+        targetQuality: com.myplayer.app.data.preferences.StreamQuality = com.myplayer.app.data.preferences.StreamQuality.HIGH
+    ): String? {
+        val key = streamCacheKey(videoId, targetQuality)
+        val cached = streamUrlCache[key] ?: return null
         if (System.currentTimeMillis() < cached.expiryTimeMs) {
             return cached.url
         }
-        streamUrlCache.remove(videoId)
+        streamUrlCache.remove(key)
         return null
     }
 
     /**
      * Caches a stream URL for a given video ID with standard TTL.
      */
-    fun cacheStreamUrl(videoId: String, url: String) {
+    fun cacheStreamUrl(
+        videoId: String,
+        url: String,
+        targetQuality: com.myplayer.app.data.preferences.StreamQuality = com.myplayer.app.data.preferences.StreamQuality.HIGH
+    ) {
         if (videoId.isNotBlank() && url.isNotBlank()) {
-            streamUrlCache[videoId] = CachedStream(url, System.currentTimeMillis() + CACHE_TTL_MS)
+            streamUrlCache[streamCacheKey(videoId, targetQuality)] =
+                CachedStream(url, System.currentTimeMillis() + CACHE_TTL_MS)
         }
     }
 
-    fun findVideoIdForUrl(url: String): String? =
-        streamUrlCache.entries.firstOrNull { it.value.url == url }?.key
+    fun findVideoIdForUrl(url: String): String? {
+        val key = streamUrlCache.entries.firstOrNull { it.value.url == url }?.key ?: return null
+        for (q in com.myplayer.app.data.preferences.StreamQuality.entries) {
+            val suffix = "_${q.name}"
+            if (key.endsWith(suffix)) {
+                return key.removeSuffix(suffix)
+            }
+        }
+        return key
+    }
 
     /**
      * Invalidates any cached stream URL for the given video ID.
@@ -673,6 +695,9 @@ class InnertubeApi(
     fun invalidateCachedStreamUrl(videoId: String) {
         if (videoId.isNotBlank()) {
             streamUrlCache.remove(videoId)
+            com.myplayer.app.data.preferences.StreamQuality.entries.forEach { q ->
+                streamUrlCache.remove(streamCacheKey(videoId, q))
+            }
             Log.d(TAG, "invalidateCachedStreamUrl: Invalidated cache for $videoId")
         }
     }
@@ -690,39 +715,52 @@ class InnertubeApi(
     ): String? = withContext(Dispatchers.IO) {
         if (videoId.isBlank()) return@withContext null
 
+        val cacheKey = streamCacheKey(videoId, targetQuality)
+
         if (forceRefresh) {
             invalidateCachedStreamUrl(videoId)
         } else {
-            getCachedStreamUrl(videoId)?.let { cachedUrl ->
+            getCachedStreamUrl(videoId, targetQuality)?.let { cachedUrl ->
                 Log.i(TAG, "getStreamUrl: Returning cached stream URL for $videoId (<1ms)")
                 return@withContext cachedUrl
             }
         }
 
-        // Single-flight deduplication: Join existing in-flight extraction if one is running
-        val existingDeferred = inFlightResolutions[videoId]
-        if (existingDeferred != null) {
-            Log.d(TAG, "getStreamUrl: Joining in-flight resolution for $videoId")
-            return@withContext try {
-                existingDeferred.await()
-            } catch (e: Exception) {
-                null
+        if (!forceRefresh) {
+            // Single-flight deduplication: Join existing in-flight extraction if one is running
+            val existingDeferred = inFlightResolutions[cacheKey]
+            if (existingDeferred != null) {
+                Log.d(TAG, "getStreamUrl: Joining in-flight resolution for $cacheKey")
+                return@withContext try {
+                    existingDeferred.await()
+                } catch (e: Exception) {
+                    null
+                }
             }
         }
 
-        val deferred = extractionScope.async {
+        lateinit var deferred: kotlinx.coroutines.Deferred<String?>
+        deferred = extractionScope.async(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
                 resolveStreamUrlInternal(videoId, targetQuality)
             } finally {
-                inFlightResolutions.remove(videoId)
+                inFlightResolutions.remove(cacheKey, deferred)
             }
         }
 
-        val winner = inFlightResolutions.putIfAbsent(videoId, deferred)
-        if (winner != null) {
-            deferred.cancel()
+        val targetDeferred = if (forceRefresh) {
+            inFlightResolutions[cacheKey] = deferred
+            deferred.start()
+            deferred
+        } else {
+            val winner = inFlightResolutions.putIfAbsent(cacheKey, deferred)
+            if (winner != null) {
+                deferred.cancel()
+            } else {
+                deferred.start()
+            }
+            winner ?: deferred
         }
-        val targetDeferred = winner ?: deferred
 
         try {
             targetDeferred.await()
@@ -737,18 +775,18 @@ class InnertubeApi(
         targetQuality: com.myplayer.app.data.preferences.StreamQuality = com.myplayer.app.data.preferences.StreamQuality.HIGH
     ): String? {
         return kotlinx.coroutines.withTimeoutOrNull(35_000L) { // 35s timeout for slow mobile data
-            try {
-                Log.i(TAG, "getStreamUrl: Starting resolution for $videoId (quality=${targetQuality.name})")
+            Log.i(TAG, "getStreamUrl: Starting resolution for $videoId (quality=${targetQuality.name})")
+
+            // Tier 1: NewPipeExtractor (handles signature deciphering when available)
+            val newPipeUrl = runCatching {
                 val url = "https://www.youtube.com/watch?v=$videoId"
                 val extractor = org.schabi.newpipe.extractor.ServiceList.YouTube.getStreamExtractor(url)
                 extractor.fetchPage()
 
                 val audioStreams = extractor.audioStreams
-                if (audioStreams.isEmpty()) {
-                    throw YouTubeStreamBlockedException("YouTube stream extraction failed: No audio streams found.")
-                }
+                if (audioStreams.isEmpty()) return@runCatching null
 
-                // Prefer WebM/Opus streams because they have smaller container headers and start faster on 9s chunks
+                // Prefer WebM/Opus streams because they have smaller container headers and start faster
                 val opusStreams = audioStreams.filter {
                     it.getCodec()?.contains("opus", ignoreCase = true) == true ||
                         it.getFormat()?.name?.contains("WEB", ignoreCase = true) == true
@@ -769,31 +807,190 @@ class InnertubeApi(
                             ?: audioStreams.maxByOrNull { it.getBitrate() }
                     }
                 }
+                // NOTE: Do NOT append synthetic/fake &pot= query params to googlevideo.com URLs,
+                // as invalid PoTokens cause immediate HTTP 403 Forbidden rejections on Android/Wi-Fi.
+                optimalStream?.getContent()?.takeIf { it.isNotBlank() }
+            }.onFailure { err ->
+                Log.w(TAG, "Tier 1 (NewPipe) failed for $videoId: ${err.message}")
+            }.getOrNull()
 
-                var contentUrl = optimalStream?.getContent()
-                if (!contentUrl.isNullOrBlank()) {
-                    if (contentUrl.contains("googlevideo.com", ignoreCase = true) && !contentUrl.contains("&pot=")) {
-                        val poBundle = runCatching {
-                            poTokenGenerator?.getOrGeneratePoToken("CgtNeVBsYXllclY2OA==", videoId)
-                        }.getOrNull()
-                        val poToken = poBundle?.streamingDataPoToken
-                        if (!poToken.isNullOrBlank()) {
-                            contentUrl = "$contentUrl&pot=$poToken"
+            if (!newPipeUrl.isNullOrBlank()) {
+                cacheStreamUrl(videoId, newPipeUrl, targetQuality)
+                return@withTimeoutOrNull newPipeUrl
+            }
+
+            // Tier 2..4: Direct Innertube /youtubei/v1/player multi-client fallback
+            // Bypasses ISP/IP bot-checks & NewPipe breakage without requiring synthetic PoTokens.
+            val fallbackUrl = resolveViaDirectInnertubePlayer(videoId, targetQuality)
+            if (!fallbackUrl.isNullOrBlank()) {
+                cacheStreamUrl(videoId, fallbackUrl, targetQuality)
+                return@withTimeoutOrNull fallbackUrl
+            }
+
+            Log.e(TAG, "All stream resolution tiers failed for $videoId")
+            null
+        }
+    }
+
+    private data class InnertubePlayerClientProfile(
+        val label: String,
+        val clientName: String,
+        val clientVersion: String,
+        val clientIdHeader: String,
+        val userAgent: String,
+        val extraClientFields: Map<String, Any> = emptyMap(),
+        val thirdPartyEmbedUrl: String? = null
+    )
+
+    private fun resolveViaDirectInnertubePlayer(
+        videoId: String,
+        targetQuality: com.myplayer.app.data.preferences.StreamQuality
+    ): String? {
+        val locale = java.util.Locale.getDefault()
+        val lang = locale.language.ifBlank { "en" }
+        val country = locale.country.ifBlank { "IN" }
+
+        val profiles = listOf(
+            InnertubePlayerClientProfile(
+                label = "ANDROID_VR",
+                clientName = "ANDROID_VR",
+                clientVersion = "1.60.19",
+                clientIdHeader = "28",
+                userAgent = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+                extraClientFields = mapOf(
+                    "deviceMake" to "Oculus",
+                    "deviceModel" to "Quest 3",
+                    "osName" to "Android",
+                    "osVersion" to "12L",
+                    "androidSdkVersion" to 32
+                )
+            ),
+            InnertubePlayerClientProfile(
+                label = "IOS",
+                clientName = "IOS",
+                clientVersion = "19.45.4",
+                clientIdHeader = "5",
+                userAgent = "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)",
+                extraClientFields = mapOf(
+                    "deviceMake" to "Apple",
+                    "deviceModel" to "iPhone16,2",
+                    "osName" to "iPhone",
+                    "osVersion" to "18.1.0.22B83"
+                )
+            ),
+            InnertubePlayerClientProfile(
+                label = "TV_EMBED",
+                clientName = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
+                clientVersion = "2.0",
+                clientIdHeader = "85",
+                userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                thirdPartyEmbedUrl = "https://www.youtube.com/watch?v=$videoId"
+            )
+        )
+
+        val playerEndpoint = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false"
+        for (profile in profiles) {
+            try {
+                val clientObj = JSONObject().apply {
+                    put("clientName", profile.clientName)
+                    put("clientVersion", profile.clientVersion)
+                    put("hl", lang)
+                    put("gl", country)
+                    profile.extraClientFields.forEach { (k, v) -> put(k, v) }
+                }
+                val contextObj = JSONObject().apply {
+                    put("client", clientObj)
+                    if (profile.thirdPartyEmbedUrl != null) {
+                        put("thirdParty", JSONObject().apply {
+                            put("embedUrl", profile.thirdPartyEmbedUrl)
+                        })
+                    }
+                }
+                val payload = JSONObject().apply {
+                    put("context", contextObj)
+                    put("videoId", videoId)
+                    put("contentCheckOk", true)
+                    put("racyCheckOk", true)
+                }
+
+                val req = Request.Builder()
+                    .url(playerEndpoint)
+                    .post(payload.toString().toRequestBody(MEDIA_TYPE_JSON))
+                    .header("User-Agent", profile.userAgent)
+                    .header("X-YouTube-Client-Name", profile.clientIdHeader)
+                    .header("X-YouTube-Client-Version", profile.clientVersion)
+                    .header("Origin", "https://www.youtube.com")
+                    .header("Content-Type", "application/json")
+                    .build()
+
+                okHttpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        Log.w(TAG, "Direct player fallback (${profile.label}) HTTP ${resp.code} for $videoId")
+                        return@use
+                    }
+                    val bodyStr = resp.body?.string().orEmpty()
+                    if (bodyStr.isBlank()) return@use
+                    val rootJson = JSONObject(bodyStr)
+                    val playabilityStatus = rootJson.optJSONObject("playabilityStatus")?.optString("status")
+                    if (playabilityStatus != null && !playabilityStatus.equals("OK", ignoreCase = true)) {
+                        Log.w(TAG, "Direct player fallback (${profile.label}) status=$playabilityStatus for $videoId")
+                        return@use
+                    }
+                    val streamingData = rootJson.optJSONObject("streamingData") ?: return@use
+                    val audioCandidates = mutableListOf<Triple<String, Int, String>>() // url, bitrate, mimeType
+
+                    fun collectFromArray(arr: JSONArray?) {
+                        if (arr == null) return
+                        for (i in 0 until arr.length()) {
+                            val fmt = arr.optJSONObject(i) ?: continue
+                            val directUrl = fmt.optString("url", "")
+                            if (directUrl.isBlank()) continue
+                            val mime = fmt.optString("mimeType", "")
+                            if (!mime.startsWith("audio/", ignoreCase = true)) continue
+                            val bitrate = fmt.optInt("averageBitrate", fmt.optInt("bitrate", 0))
+                            audioCandidates.add(Triple(directUrl, bitrate, mime))
                         }
                     }
-                    cacheStreamUrl(videoId, contentUrl)
+
+                    collectFromArray(streamingData.optJSONArray("adaptiveFormats"))
+                    if (audioCandidates.isEmpty()) {
+                        // Fallback to muxed formats if adaptiveFormats had no direct URLs
+                        val muxed = streamingData.optJSONArray("formats")
+                        if (muxed != null) {
+                            for (i in 0 until muxed.length()) {
+                                val fmt = muxed.optJSONObject(i) ?: continue
+                                val directUrl = fmt.optString("url", "")
+                                if (directUrl.isNotBlank()) {
+                                    audioCandidates.add(Triple(directUrl, fmt.optInt("bitrate", 0), fmt.optString("mimeType", "")))
+                                }
+                            }
+                        }
+                    }
+
+                    if (audioCandidates.isNotEmpty()) {
+                        val preferred = audioCandidates.filter {
+                            it.third.contains("opus", ignoreCase = true) ||
+                                it.third.contains("mp4a", ignoreCase = true)
+                        }.ifEmpty { audioCandidates }
+
+                        val chosen = when (targetQuality) {
+                            com.myplayer.app.data.preferences.StreamQuality.LOW ->
+                                preferred.minByOrNull { it.second }
+                            com.myplayer.app.data.preferences.StreamQuality.MEDIUM ->
+                                preferred.minByOrNull { kotlin.math.abs(it.second - 96_000) }
+                            com.myplayer.app.data.preferences.StreamQuality.HIGH ->
+                                preferred.maxByOrNull { it.second }
+                        } ?: preferred.first()
+
+                        Log.i(TAG, "Direct player fallback (${profile.label}) succeeded for $videoId (bitrate=${chosen.second})")
+                        return chosen.first
+                    }
                 }
-                contentUrl
-            } catch (e: org.schabi.newpipe.extractor.exceptions.ExtractionException) {
-                Log.e(TAG, "NewPipe Extraction failed", e)
-                throw YouTubeStreamBlockedException("YouTube blocked this stream: ${e.message}")
-            } catch (e: YouTubeStreamBlockedException) {
-                throw e
             } catch (e: Exception) {
-                Log.e(TAG, "getStreamUrl failed for $videoId", e)
-                null
+                Log.w(TAG, "Direct player fallback (${profile.label}) failed for $videoId: ${e.message}")
             }
         }
+        return null
     }
 
     private fun parseDurationToMs(durationText: String): Long {

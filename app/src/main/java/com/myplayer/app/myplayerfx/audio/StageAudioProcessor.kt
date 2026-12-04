@@ -9,6 +9,7 @@ import com.myplayer.app.myplayerfx.stage.StageNative
 import com.myplayer.app.myplayerfx.stage.StageParams
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.roundToInt
 
 /** 3d sims: hands the song to the native room; a surround song changes the channel count, so the room only takes one over from the next song */
 @UnstableApi
@@ -81,10 +82,7 @@ class StageAudioProcessor(
         }
         if (service.bitPerfectBypass) {
             if (handle != 0L) release()
-            replaceOutputBuffer(bytes).apply {
-                put(inputBuffer)
-                flip()
-            }
+            passthroughOrDownmix(inputBuffer)
             return
         }
         val params = service.stage
@@ -98,16 +96,14 @@ class StageAudioProcessor(
         }
         if (handle == 0L) {
             if (!StageNative.loaded) {
-                val out = replaceOutputBuffer(bytes)
-                out.put(inputBuffer)
-                out.flip()
+                passthroughOrDownmix(inputBuffer)
                 return
             }
             context?.let { StageNative.ensureHrtfLoaded(it) }
             handle = StageNative.create(sampleRate, channels)
             pushed = null
             if (handle == 0L) {
-                inputBuffer.position(inputBuffer.limit())
+                passthroughOrDownmix(inputBuffer)
                 return
             }
         }
@@ -124,6 +120,76 @@ class StageAudioProcessor(
         inputBuffer.position(inputBuffer.limit())
         if (!idle) StageNative.levels(handle, service.stageLevels)
         else if (!params.enabled && channels == 2) release()
+    }
+
+    private fun passthroughOrDownmix(inputBuffer: ByteBuffer) {
+        val bytes = inputBuffer.remaining()
+        if (channels <= 2) {
+            val out = replaceOutputBuffer(bytes)
+            out.put(inputBuffer)
+            out.flip()
+            return
+        }
+        val frames = bytes / (2 * channels)
+        val out = replaceOutputBuffer(frames * 4)
+        for (f in 0 until frames) {
+            val fl = inputBuffer.getShort().toFloat()
+            val fr = inputBuffer.getShort().toFloat()
+            var l = fl
+            var r = fr
+            when (channels) {
+                3 -> {
+                    val fc = inputBuffer.getShort().toFloat()
+                    l += 0.707f * fc
+                    r += 0.707f * fc
+                }
+                4 -> {
+                    val bl = inputBuffer.getShort().toFloat()
+                    val br = inputBuffer.getShort().toFloat()
+                    l += 0.707f * bl
+                    r += 0.707f * br
+                }
+                5 -> {
+                    val fc = inputBuffer.getShort().toFloat()
+                    val bl = inputBuffer.getShort().toFloat()
+                    val br = inputBuffer.getShort().toFloat()
+                    l += 0.707f * (fc + bl)
+                    r += 0.707f * (fc + br)
+                }
+                6 -> {
+                    val fc = inputBuffer.getShort().toFloat()
+                    inputBuffer.getShort() // LFE
+                    val bl = inputBuffer.getShort().toFloat()
+                    val br = inputBuffer.getShort().toFloat()
+                    l += 0.707f * (fc + bl)
+                    r += 0.707f * (fc + br)
+                }
+                7 -> {
+                    val fc = inputBuffer.getShort().toFloat()
+                    inputBuffer.getShort() // LFE
+                    val bc = inputBuffer.getShort().toFloat()
+                    val sl = inputBuffer.getShort().toFloat()
+                    val sr = inputBuffer.getShort().toFloat()
+                    l += 0.707f * (fc + sl + 0.707f * bc)
+                    r += 0.707f * (fc + sr + 0.707f * bc)
+                }
+                else -> {
+                    val fc = inputBuffer.getShort().toFloat()
+                    inputBuffer.getShort() // LFE
+                    val bl = inputBuffer.getShort().toFloat()
+                    val br = inputBuffer.getShort().toFloat()
+                    val sl = inputBuffer.getShort().toFloat()
+                    val sr = inputBuffer.getShort().toFloat()
+                    for (c in 8 until channels) inputBuffer.getShort()
+                    l += 0.707f * (fc + bl + sl)
+                    r += 0.707f * (fc + br + sr)
+                }
+            }
+            out.putShort(l.roundToInt().coerceIn(-32768, 32767).toShort())
+            out.putShort(r.roundToInt().coerceIn(-32768, 32767).toShort())
+        }
+        if (inputBuffer.hasRemaining()) inputBuffer.position(inputBuffer.limit())
+        out.flip()
     }
 
     private fun copyToDirect(input: ByteBuffer): ByteBuffer {

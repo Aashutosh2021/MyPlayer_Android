@@ -68,22 +68,18 @@ class CallerVerifier @Inject constructor(
                     }
                 }
 
-                // Verify fingerprint in static allowlist
+                // Verify fingerprint in static allowlist (never trust placeholder hashes for external callers)
                 val trustedHashes = AriaSecurityConfig.TRUSTED_PACKAGES[packageName]
                 if (trustedHashes != null) {
                     for (allowedHash in trustedHashes) {
-                        if (allowedHash.equals(callerFingerprint, ignoreCase = true)) {
+                        val isPlaceholder = allowedHash.startsWith("AA:BB:CC", ignoreCase = true) ||
+                            allowedHash.startsWith("BB:CC:", ignoreCase = true) ||
+                            allowedHash.length != 95
+                        if (!isPlaceholder && allowedHash.equals(callerFingerprint, ignoreCase = true)) {
                             Log.i(TAG, "Caller verified via secure allowlist: $packageName (UID: $callingUid)")
                             return true
                         }
                     }
-                }
-
-                // Verify placeholder cert during testing
-                val ownFingerprint = signatureVerifier.getSigningCertificateSHA256()
-                if (ownFingerprint.startsWith("AA:BB:CC") && callerFingerprint.startsWith("AA:BB:CC")) {
-                    Log.w(TAG, "Trusted placeholder cert for test/development build caller: $packageName")
-                    return true
                 }
 
             } catch (e: Exception) {
@@ -106,7 +102,8 @@ class CallerVerifier @Inject constructor(
                 packageName,
                 PackageManager.GET_SIGNING_CERTIFICATES
             )
-            pkgInfo.signingInfo?.apkContentsSigners
+            val si = pkgInfo.signingInfo
+            if (si != null && si.hasMultipleSigners()) si.apkContentsSigners else si?.signingCertificateHistory
         } else {
             val pkgInfo = context.packageManager.getPackageInfo(
                 packageName,

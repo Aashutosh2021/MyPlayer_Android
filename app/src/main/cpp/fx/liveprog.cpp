@@ -24,14 +24,36 @@ void start() {
     std::call_once(started, [] { NSEEL_start(); });
 }
 
+std::string escapeRegex(const std::string& input) {
+    std::string out;
+    out.reserve(input.size() * 2);
+    for (char c : input) {
+        switch (c) {
+            case '\\': case '^': case '$': case '.': case '|':
+            case '?': case '*': case '+': case '(': case ')':
+            case '[': case ']': case '{': case '}':
+                out += '\\';
+                break;
+            default:
+                break;
+        }
+        out += c;
+    }
+    return out;
+}
+
 // a jamesdsp script sets its knobs' defaults in @init ("dB = -8;"), so the knob's value is written there instead
 std::string withValues(std::string init, const std::vector<std::string>& vars, const std::vector<float>& values) {
     for (size_t i = 0; i < vars.size() && i < values.size(); i++) {
         if (vars[i].empty()) continue;
-        const std::regex assignment("(^|[^A-Za-z0-9_.])" + vars[i] + "\\s*=\\s*-?[0-9]+(\\.[0-9]*)?\\s*;");
-        char value[64];
-        snprintf(value, sizeof(value), "%.9g", static_cast<double>(values[i]));
-        init = std::regex_replace(init, assignment, "$1" + vars[i] + " = " + value + ";", std::regex_constants::format_first_only);
+        try {
+            const std::regex assignment("(^|[^A-Za-z0-9_.])" + escapeRegex(vars[i]) + "\\s*=\\s*-?[0-9]+(\\.[0-9]*)?\\s*;");
+            char value[64];
+            snprintf(value, sizeof(value), "%.9g", static_cast<double>(values[i]));
+            init = std::regex_replace(init, assignment, "$1" + vars[i] + " = " + value + ";", std::regex_constants::format_first_only);
+        } catch (const std::regex_error&) {
+            // Skip malformed variable names instead of aborting via unhandled std::regex_error
+        }
     }
     return init;
 }

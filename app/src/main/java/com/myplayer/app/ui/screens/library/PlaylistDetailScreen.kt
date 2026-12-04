@@ -1,5 +1,7 @@
 package com.myplayer.app.ui.screens.library
 
+import android.widget.Toast
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -574,6 +576,14 @@ fun PlaylistDetailScreen(
                             viewModel.activateMixContextForPlayback()
                             onPlaySong(localSongs, index)
                         },
+                        onPlayNext = {
+                            viewModel.playNext(song)
+                            Toast.makeText(context, "Playing next: ${song.title}", Toast.LENGTH_SHORT).show()
+                        },
+                        onAddToQueue = {
+                            viewModel.addToQueue(song)
+                            Toast.makeText(context, "Added to queue: ${song.title}", Toast.LENGTH_SHORT).show()
+                        },
                         onRemove = { viewModel.removeSong(song.id) },
                         onRemoveDownload = { songToRemoveDownload = song },
                         onDownload = if (song is PlayableSong.Online) { { viewModel.downloadSong(song) } } else null,
@@ -643,6 +653,8 @@ fun PlaylistSongRow(
     elevation: androidx.compose.ui.unit.Dp = 0.dp,
     dragOffsetY: Float = 0f,
     onPlayClick: () -> Unit,
+    onPlayNext: () -> Unit = {},
+    onAddToQueue: () -> Unit = {},
     onRemove: () -> Unit,
     onRemoveDownload: (() -> Unit)? = null,
     onDownload: (() -> Unit)? = null,
@@ -782,6 +794,16 @@ fun PlaylistSongRow(
                 onDismissRequest = { showMenu = false },
                 modifier = Modifier.background(MaterialTheme.colorScheme.surface)
             ) {
+                DropdownMenuItem(
+                    text = { Text("Play Next", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold) },
+                    leadingIcon = { Icon(Icons.Filled.SkipNext, null, tint = MaterialTheme.colorScheme.primary) },
+                    onClick = { showMenu = false; onPlayNext() }
+                )
+                DropdownMenuItem(
+                    text = { Text("Add to Queue", color = MaterialTheme.colorScheme.onSurface) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    onClick = { showMenu = false; onAddToQueue() }
+                )
                 DropdownMenuItem(
                     text = { Text("Remove", color = MaterialTheme.colorScheme.error) },
                     leadingIcon = { Icon(Icons.Filled.Delete, null, tint = MaterialTheme.colorScheme.error) },

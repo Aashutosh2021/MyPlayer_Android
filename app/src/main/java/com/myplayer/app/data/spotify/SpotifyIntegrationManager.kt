@@ -14,6 +14,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -168,6 +169,7 @@ class SpotifyIntegrationManager @Inject constructor(
     }
 
     fun logout() {
+        backgroundSyncScope.coroutineContext.cancelChildren()
         prefs.edit().clear().apply()
         _isLoggedIn.value = false
         _username.value = null
@@ -359,7 +361,7 @@ class SpotifyIntegrationManager @Inject constructor(
                 ?.optJSONArray("items") ?: return emptyList()
 
             for (i in 0 until items.length().coerceAtMost(limit)) {
-                val itemData = items.getJSONObject(i).optJSONObject("item")?.optJSONObject("data") ?: continue
+                val itemData = (items.optJSONObject(i) ?: continue).optJSONObject("item")?.optJSONObject("data") ?: continue
                 val trackUri = itemData.optString("uri")
                 val trackId = trackUri.substringAfterLast(":")
                 val trackName = itemData.optString("name")
@@ -369,7 +371,7 @@ class SpotifyIntegrationManager @Inject constructor(
                 val artistNames = mutableListOf<String>()
                 if (artistItems != null) {
                     for (j in 0 until artistItems.length()) {
-                        val aName = artistItems.getJSONObject(j).optJSONObject("profile")?.optString("name")
+                        val aName = (artistItems.optJSONObject(j) ?: continue).optJSONObject("profile")?.optString("name")
                         if (!aName.isNullOrBlank()) artistNames.add(aName)
                     }
                 }
@@ -414,7 +416,7 @@ class SpotifyIntegrationManager @Inject constructor(
             ?.optJSONArray("items") ?: return null
 
         if (items.length() == 0) return null
-        val firstItem = items.getJSONObject(0).optJSONObject("item")?.optJSONObject("data") ?: return null
+        val firstItem = items.optJSONObject(0)?.optJSONObject("item")?.optJSONObject("data") ?: return null
 
         val trackUri = firstItem.optString("uri")
         val trackId = trackUri.substringAfterLast(":")
@@ -462,7 +464,7 @@ class SpotifyIntegrationManager @Inject constructor(
 
             if (topTracks != null) {
                 for (i in 0 until topTracks.length()) {
-                    val trackObj = topTracks.getJSONObject(i).optJSONObject("track") ?: continue
+                    val trackObj = (topTracks.optJSONObject(i) ?: continue).optJSONObject("track") ?: continue
                     val id = trackObj.optString("id").ifBlank { trackObj.optString("uri").substringAfterLast(":") }
                     val name = trackObj.optString("name")
                     val dur = trackObj.optJSONObject("duration")?.optLong("totalMilliseconds", 0L) ?: 0L
@@ -470,7 +472,7 @@ class SpotifyIntegrationManager @Inject constructor(
                     val artistNames = mutableListOf<String>()
                     if (artistItems != null) {
                         for (j in 0 until artistItems.length()) {
-                            val aName = artistItems.getJSONObject(j).optJSONObject("profile")?.optString("name")
+                            val aName = (artistItems.optJSONObject(j) ?: continue).optJSONObject("profile")?.optString("name")
                             if (!aName.isNullOrBlank()) artistNames.add(aName)
                         }
                     }
@@ -486,7 +488,7 @@ class SpotifyIntegrationManager @Inject constructor(
                     ?.optJSONArray("items")
                 if (relatedItems != null) {
                     for (i in 0 until relatedItems.length().coerceAtMost(4)) {
-                        val relUri = relatedItems.getJSONObject(i).optString("uri")
+                        val relUri = (relatedItems.optJSONObject(i) ?: continue).optString("uri")
                         val relId = relUri.substringAfterLast(":")
                         if (relId.isNotBlank()) relatedArtistIds.add(relId)
                     }
@@ -560,11 +562,12 @@ class SpotifyIntegrationManager @Inject constructor(
             var bestSecret = ""
             var maxVer = -1
             for (i in 0 until arr.length()) {
-                val item = arr.getJSONObject(i)
-                val v = item.getInt("v")
-                if (v > maxVer) {
+                val item = arr.optJSONObject(i) ?: continue
+                val v = item.optInt("v", -1)
+                val s = item.optString("s", "")
+                if (v > maxVer && s.isNotBlank()) {
                     maxVer = v
-                    bestSecret = item.getString("s")
+                    bestSecret = s
                 }
             }
             if (bestSecret.isBlank()) throw IllegalStateException("No TOTP secret in Gist")
@@ -651,7 +654,7 @@ class SpotifyIntegrationManager @Inject constructor(
         val items = JSONObject(res).optJSONArray("items") ?: return emptyList()
         val list = mutableListOf<SpotifyTrackSeed>()
         for (i in 0 until items.length()) {
-            val t = items.getJSONObject(i)
+            val t = items.optJSONObject(i) ?: continue
             val id = t.optString("id")
             val name = t.optString("name")
             val dur = t.optLong("duration_ms", 0L)
@@ -659,7 +662,7 @@ class SpotifyIntegrationManager @Inject constructor(
             val artistNames = mutableListOf<String>()
             if (artistsArr != null) {
                 for (j in 0 until artistsArr.length()) {
-                    artistsArr.getJSONObject(j).optString("name").takeIf { it.isNotBlank() }?.let { artistNames.add(it) }
+                    (artistsArr.optJSONObject(j) ?: continue).optString("name").takeIf { it.isNotBlank() }?.let { artistNames.add(it) }
                 }
             }
             val albumArt = t.optJSONObject("album")?.optJSONArray("images")?.optJSONObject(0)?.optString("url")
@@ -684,7 +687,7 @@ class SpotifyIntegrationManager @Inject constructor(
 
         val out = mutableListOf<SpotifyTrackSeed>()
         for (i in 0 until items.length()) {
-            val trackWrapper = items.getJSONObject(i).optJSONObject("track") ?: continue
+            val trackWrapper = (items.optJSONObject(i) ?: continue).optJSONObject("track") ?: continue
             val data = trackWrapper.optJSONObject("data") ?: continue
             val uri = trackWrapper.optString("_uri").ifBlank { data.optString("uri") }
             val id = uri.substringAfterLast(":")
@@ -694,7 +697,7 @@ class SpotifyIntegrationManager @Inject constructor(
             val artists = mutableListOf<String>()
             if (artistItems != null) {
                 for (j in 0 until artistItems.length()) {
-                    val aName = artistItems.getJSONObject(j).optJSONObject("profile")?.optString("name")
+                    val aName = (artistItems.optJSONObject(j) ?: continue).optJSONObject("profile")?.optString("name")
                     if (!aName.isNullOrBlank()) artists.add(aName)
                 }
             }
@@ -773,7 +776,7 @@ class SpotifyIntegrationManager @Inject constructor(
             val seeds = mutableListOf<SpotifyTrackSeed>()
 
             for (i in 0 until trackList.length()) {
-                val item = trackList.getJSONObject(i)
+                val item = trackList.optJSONObject(i) ?: continue
                 val uri = item.optString("uri")
                 val trackId = uri.substringAfterLast(":")
                 val title = item.optString("title")
@@ -820,6 +823,7 @@ class SpotifyIntegrationManager @Inject constructor(
             val extId = "sp_url:$cleanSpId"
             val existingPl = playlistDao.getPlaylistByExternalId(PlaylistEntity.SOURCE_SPOTIFY, extId)
                 ?: playlistDao.getPlaylistByNameAndSource(playlistTitle, PlaylistEntity.SOURCE_SPOTIFY)
+                    ?.takeIf { it.externalId == null }
             val plId = if (existingPl != null) {
                 playlistDao.updatePlaylistMetadata(existingPl.id, playlistTitle, PlaylistEntity.SOURCE_SPOTIFY, extId)
                 playlistDao.deleteAllSongsFromPlaylist(existingPl.id)
@@ -891,7 +895,7 @@ class SpotifyIntegrationManager @Inject constructor(
                 ?.optJSONArray("items")
             if (items != null) {
                 for (i in 0 until items.length()) {
-                    val itemWrapper = items.getJSONObject(i).optJSONObject("item") ?: continue
+                    val itemWrapper = (items.optJSONObject(i) ?: continue).optJSONObject("item") ?: continue
                     val data = itemWrapper.optJSONObject("data") ?: continue
                     val uri = itemWrapper.optString("_uri").ifBlank { data.optString("uri") }
                     val id = uri.substringAfterLast(":")
@@ -926,7 +930,7 @@ class SpotifyIntegrationManager @Inject constructor(
             val items = JSONObject(res).optJSONArray("items")
             if (items != null) {
                 for (i in 0 until items.length()) {
-                    val item = items.getJSONObject(i)
+                    val item = items.optJSONObject(i) ?: continue
                     val id = item.optString("id")
                     val name = item.optString("name")
                     val desc = item.optString("description")
@@ -960,7 +964,7 @@ class SpotifyIntegrationManager @Inject constructor(
                 ?.optJSONArray("items")
             if (items != null) {
                 for (i in 0 until items.length()) {
-                    val elem = items.getJSONObject(i)
+                    val elem = items.optJSONObject(i) ?: continue
                     val itemWrapper = elem.optJSONObject("itemV2") ?: continue
                     val data = itemWrapper.optJSONObject("data") ?: continue
                     val uri = itemWrapper.optString("_uri").ifBlank { data.optString("uri") }
@@ -971,7 +975,7 @@ class SpotifyIntegrationManager @Inject constructor(
                     val artists = mutableListOf<String>()
                     if (artistItems != null) {
                         for (j in 0 until artistItems.length()) {
-                            val a = artistItems.getJSONObject(j).optJSONObject("profile")?.optString("name")
+                            val a = (artistItems.optJSONObject(j) ?: continue).optJSONObject("profile")?.optString("name")
                             if (!a.isNullOrBlank()) artists.add(a)
                         }
                     }
@@ -1003,7 +1007,7 @@ class SpotifyIntegrationManager @Inject constructor(
             val items = JSONObject(res).optJSONArray("items")
             if (items != null) {
                 for (i in 0 until items.length()) {
-                    val trackObj = items.getJSONObject(i).optJSONObject("track") ?: continue
+                    val trackObj = (items.optJSONObject(i) ?: continue).optJSONObject("track") ?: continue
                     val id = trackObj.optString("id")
                     val name = trackObj.optString("name")
                     val dur = trackObj.optLong("duration_ms", 0L)
@@ -1011,7 +1015,7 @@ class SpotifyIntegrationManager @Inject constructor(
                     val artistNames = mutableListOf<String>()
                     if (artistsArr != null) {
                         for (j in 0 until artistsArr.length()) {
-                            val a = artistsArr.getJSONObject(j).optString("name")
+                            val a = (artistsArr.optJSONObject(j) ?: continue).optString("name")
                             if (a.isNotBlank()) artistNames.add(a)
                         }
                     }
@@ -1062,6 +1066,7 @@ class SpotifyIntegrationManager @Inject constructor(
                 val spLikedExtId = "sp_sync:liked"
                 val existingLikedPl = playlistDao.getPlaylistByExternalId(PlaylistEntity.SOURCE_SPOTIFY, spLikedExtId)
                     ?: playlistDao.getPlaylistByNameAndSource(spLikedName, PlaylistEntity.SOURCE_SPOTIFY)
+                        ?.takeIf { it.externalId == null }
                 val likedPlId = if (existingLikedPl != null) {
                     playlistDao.updatePlaylistMetadata(existingLikedPl.id, spLikedName, PlaylistEntity.SOURCE_SPOTIFY, spLikedExtId)
                     playlistDao.deleteAllSongsFromPlaylist(existingLikedPl.id)
@@ -1101,6 +1106,7 @@ class SpotifyIntegrationManager @Inject constructor(
                     val extId = "sp_sync:${pl.id}"
                     val existingPl = playlistDao.getPlaylistByExternalId(PlaylistEntity.SOURCE_SPOTIFY, extId)
                         ?: playlistDao.getPlaylistByNameAndSource(pl.name, PlaylistEntity.SOURCE_SPOTIFY)
+                            ?.takeIf { it.externalId == null }
                     val plId = if (existingPl != null) {
                         playlistDao.updatePlaylistMetadata(existingPl.id, pl.name, PlaylistEntity.SOURCE_SPOTIFY, extId)
                         playlistDao.deleteAllSongsFromPlaylist(existingPl.id)

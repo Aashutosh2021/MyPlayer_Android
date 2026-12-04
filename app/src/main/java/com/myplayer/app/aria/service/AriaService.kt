@@ -1,13 +1,19 @@
 package com.myplayer.app.aria.service
 
 import android.content.Intent
+import android.os.Binder
 import android.os.IBinder
 import android.util.Log
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.example.aria.connector.AppCommand
+import com.example.aria.connector.AppCommandContainer
 import com.example.aria.connector.AppResponse
+import com.example.aria.connector.AppResponseContainer
 import com.example.aria.connector.Capability
+import com.example.aria.connector.ConnectorVersionInfo
+import com.example.aria.connector.IAriaCallback
+import com.example.aria.connector.IAriaConnector
 import com.example.aria.connector.sdk.MusicConnectorService
 import com.myplayer.app.aria.cache.AriaMemoryCache
 import com.myplayer.app.aria.model.*
@@ -23,6 +29,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import java.util.concurrent.ConcurrentSkipListSet
 import javax.inject.Inject
 
@@ -134,6 +141,7 @@ class AriaService : MusicConnectorService() {
         // 2. Observe playing state changes for song paused notifications
         serviceScope.launch {
             musicController.isPlaying
+                .drop(1)
                 .collect { isPlaying ->
                     if (!isPlaying) {
                         notifyPlaybackPaused()
@@ -205,11 +213,51 @@ class AriaService : MusicConnectorService() {
 
     override fun onBind(intent: Intent): IBinder {
         Log.d(TAG, "AriaService onBind called")
-        if (!callerVerifier.isCallerTrusted()) {
-            Log.e(TAG, "onBind aborted: untrusted client signature.")
-            throw SecurityException("Untrusted client signature.")
+        val rawBinder = super.onBind(intent)
+        val delegate = IAriaConnector.Stub.asInterface(rawBinder) ?: return rawBinder
+        return object : IAriaConnector.Stub() {
+            private fun enforceTrustedCaller() {
+                if (!callerVerifier.isCallerTrusted()) {
+                    Log.e(TAG, "AIDL call aborted: untrusted caller UID=${Binder.getCallingUid()}")
+                    throw SecurityException("Untrusted client signature.")
+                }
+            }
+
+            override fun execute(command: AppCommandContainer): AppResponseContainer {
+                enforceTrustedCaller()
+                return delegate.execute(command)
+            }
+
+            override fun getCapabilities(): List<Capability> {
+                enforceTrustedCaller()
+                return delegate.getCapabilities()
+            }
+
+            override fun getVersionInfo(): ConnectorVersionInfo {
+                enforceTrustedCaller()
+                return delegate.getVersionInfo()
+            }
+
+            override fun getAppName(): String {
+                enforceTrustedCaller()
+                return delegate.getAppName()
+            }
+
+            override fun registerCallback(callback: IAriaCallback) {
+                enforceTrustedCaller()
+                delegate.registerCallback(callback)
+            }
+
+            override fun unregisterCallback(callback: IAriaCallback) {
+                enforceTrustedCaller()
+                delegate.unregisterCallback(callback)
+            }
+
+            override fun executeLegacy(commandJson: String): String {
+                enforceTrustedCaller()
+                return delegate.executeLegacy(commandJson)
+            }
         }
-        return super.onBind(intent)
     }
 
     override fun onDestroy() {

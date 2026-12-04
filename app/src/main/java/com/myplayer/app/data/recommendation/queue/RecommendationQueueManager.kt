@@ -140,7 +140,6 @@ class RecommendationQueueManager @Inject constructor(
 
     fun acceptSong(videoId: String) {
         history.recordState(videoId, RecommendationHistoryState.ACCEPTED)
-        session?.let { it.recommendationsPlayed++ }
     }
 
     fun refreshQueue() {

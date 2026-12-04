@@ -170,6 +170,11 @@ fun TvMainScreen(
     val displayArtist = currentSong?.artist ?: currentOnlineSong?.artist ?: ""
     val displayArt = currentSong?.albumArt ?: currentOnlineSong?.thumbnailUrl
 
+    val latestPositionMs by rememberUpdatedState(positionMs)
+    val latestDurationMs by rememberUpdatedState(durationMs)
+    val latestDisplayTitle by rememberUpdatedState(displayTitle)
+    val latestDisplayArtist by rememberUpdatedState(displayArtist)
+
     // Start Embedded Phone-to-TV LAN Remote Server automatically
     val remoteServer = remember {
         TvRemoteServer(
@@ -179,8 +184,8 @@ fun TvMainScreen(
                     "next" -> mainViewModel.skipToNext()
                     "prev" -> mainViewModel.skipToPrevious()
                     "fav" -> mainViewModel.toggleFavorite()
-                    "seek_fwd" -> mainViewModel.seekTo((positionMs + 10_000L).coerceAtMost(durationMs.coerceAtLeast(10_000L)))
-                    "seek_back" -> mainViewModel.seekTo((positionMs - 10_000L).coerceAtLeast(0L))
+                    "seek_fwd" -> mainViewModel.seekTo((latestPositionMs + 10_000L).coerceAtMost(latestDurationMs.coerceAtLeast(10_000L)))
+                    "seek_back" -> mainViewModel.seekTo((latestPositionMs - 10_000L).coerceAtLeast(0L))
                     "search_play" -> {
                         if (!value.isNullOrBlank()) {
                             searchViewModel.onSearch(value)
@@ -189,12 +194,14 @@ fun TvMainScreen(
                     }
                 }
             },
-            currentTrackProvider = { displayTitle to displayArtist }
+            currentTrackProvider = { latestDisplayTitle to latestDisplayArtist }
         )
     }
     var remoteLanUrl by remember { mutableStateOf<String?>(null) }
-    DisposableEffect(Unit) {
+    LaunchedEffect(remoteServer) {
         remoteLanUrl = remoteServer.start(scope)
+    }
+    DisposableEffect(remoteServer) {
         onDispose { remoteServer.stop() }
     }
 

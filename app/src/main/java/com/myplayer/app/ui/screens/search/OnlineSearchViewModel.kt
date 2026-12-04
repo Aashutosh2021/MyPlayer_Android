@@ -59,13 +59,13 @@ class OnlineSearchViewModel @Inject constructor(
                 durationMs = song.durationMs,
                 thumbnailUrl = song.thumbnailUrl
             )
-            musicRepository.addSongToPlaylist(playlistId, playable, 0)
+            musicRepository.addSongToPlaylist(playlistId, playable, -1)
         }
     }
 
     fun addSongsToPlaylist(playlistId: Long, songs: List<OnlineSong>) {
         viewModelScope.launch {
-            songs.forEachIndexed { index, song ->
+            for (song in songs) {
                 val playable = PlayableSong.Online(
                     id = song.videoId,
                     title = song.title,
@@ -73,7 +73,7 @@ class OnlineSearchViewModel @Inject constructor(
                     durationMs = song.durationMs,
                     thumbnailUrl = song.thumbnailUrl
                 )
-                musicRepository.addSongToPlaylist(playlistId, playable, index)
+                musicRepository.addSongToPlaylist(playlistId, playable, -1)
             }
         }
     }
@@ -144,6 +144,14 @@ class OnlineSearchViewModel @Inject constructor(
      * Resolves the stream URL and plays the song immediately,
      * queueing remaining search results so playback advances continuously.
      */
+    fun playNext(song: OnlineSong) {
+        musicController.playOnlineSongNext(song)
+    }
+
+    fun addToQueue(song: OnlineSong) {
+        musicController.addOnlineSongToQueue(song)
+    }
+
     fun playSongFromSearch(song: OnlineSong, contextSongs: List<OnlineSong> = emptyList()) {
         persistCurrentQueryIfNeeded()
         viewModelScope.launch {

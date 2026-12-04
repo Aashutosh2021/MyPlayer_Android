@@ -200,6 +200,8 @@ import androidx.compose.ui.text.font.FontFamily
 
 
 
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.font.FontWeight
 
 
@@ -17885,27 +17887,17 @@ fun MyPlayerAudioFxScreen(
     var highCrossoverHz by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.highCrossoverHz) }
     var headphoneSurroundPlus by remember { mutableStateOf(MyPlayerAudioFxDspBridge.headphoneSurroundPlus) }
     var soundstageWidth by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.soundstageWidth) }
-    var band1SubDepth by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band1SubDepth) }
-    var band1SubSpeedHz by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band1SubSpeedHz) }
-    var band1SubAngleDeg by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band1SubAngleDeg) }
-    var band2BassDepth by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band2BassDepth) }
-    var band2BassSpeedHz by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band2BassSpeedHz) }
-    var band2BassAngleDeg by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band2BassAngleDeg) }
-    var band3MidDepth by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band3MidDepth) }
-    var band3MidSpeedHz by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band3MidSpeedHz) }
-    var band3MidAngleDeg by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band3MidAngleDeg) }
-    var band4PresenceDepth by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band4PresenceDepth) }
-    var band4PresenceSpeedHz by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band4PresenceSpeedHz) }
-    var band4PresenceAngleDeg by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band4PresenceAngleDeg) }
-    var band5AirDepth by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band5AirDepth) }
-    var band5AirSpeedHz by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band5AirSpeedHz) }
-    var band5AirAngleDeg by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.band5AirAngleDeg) }
+    var customBands by remember { mutableStateOf(MyPlayerAudioFxDspBridge.customBands) }
+    var bandsRevision by remember { mutableIntStateOf(0) }
     var eightDEnabled by remember { mutableStateOf(MyPlayerAudioFxDspBridge.eightDEnabled) }
     var eightDRotationSpeedHz by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.eightDRotationSpeedHz) }
     var eightDDepth by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.eightDDepth) }
     var eightDReverbLevel by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.eightDReverbLevel) }
     var volumeExponent by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.volumeExponent) }
     var volumeLimit by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.volumeLimit) }
+    var dolbyAtmosMode by remember { mutableStateOf(MyPlayerAudioFxDspBridge.dolbyAtmosMode) }
+    var atmosObjectSeparation by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.atmosObjectSeparation) }
+    var atmosDomeImmersion by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.atmosDomeImmersion) }
 
     // Sync any state change straight into the real-time DSP bridge!
     LaunchedEffect(
@@ -17923,13 +17915,10 @@ fun MyPlayerAudioFxScreen(
         highOrbitDepth, highOrbitSpeedHz, highOrbitAngleDeg,
         stereoImagerEnabled,
         lowWidth, midWidth, highWidth, lowCrossoverHz, highCrossoverHz, headphoneSurroundPlus, soundstageWidth,
-        band1SubDepth, band1SubSpeedHz, band1SubAngleDeg,
-        band2BassDepth, band2BassSpeedHz, band2BassAngleDeg,
-        band3MidDepth, band3MidSpeedHz, band3MidAngleDeg,
-        band4PresenceDepth, band4PresenceSpeedHz, band4PresenceAngleDeg,
-        band5AirDepth, band5AirSpeedHz, band5AirAngleDeg,
+        customBands,
         eightDEnabled, eightDRotationSpeedHz, eightDDepth, eightDReverbLevel,
-        volumeExponent, volumeLimit
+        volumeExponent, volumeLimit,
+        dolbyAtmosMode, atmosObjectSeparation, atmosDomeImmersion
     ) {
         MyPlayerAudioFxDspBridge.reverbDry = reverbDry
         MyPlayerAudioFxDspBridge.reverbWidth = reverbWidth
@@ -17958,27 +17947,16 @@ fun MyPlayerAudioFxScreen(
         MyPlayerAudioFxDspBridge.highCrossoverHz = highCrossoverHz
         MyPlayerAudioFxDspBridge.headphoneSurroundPlus = headphoneSurroundPlus
         MyPlayerAudioFxDspBridge.soundstageWidth = soundstageWidth
-        MyPlayerAudioFxDspBridge.band1SubDepth = band1SubDepth
-        MyPlayerAudioFxDspBridge.band1SubSpeedHz = band1SubSpeedHz
-        MyPlayerAudioFxDspBridge.band1SubAngleDeg = band1SubAngleDeg
-        MyPlayerAudioFxDspBridge.band2BassDepth = band2BassDepth
-        MyPlayerAudioFxDspBridge.band2BassSpeedHz = band2BassSpeedHz
-        MyPlayerAudioFxDspBridge.band2BassAngleDeg = band2BassAngleDeg
-        MyPlayerAudioFxDspBridge.band3MidDepth = band3MidDepth
-        MyPlayerAudioFxDspBridge.band3MidSpeedHz = band3MidSpeedHz
-        MyPlayerAudioFxDspBridge.band3MidAngleDeg = band3MidAngleDeg
-        MyPlayerAudioFxDspBridge.band4PresenceDepth = band4PresenceDepth
-        MyPlayerAudioFxDspBridge.band4PresenceSpeedHz = band4PresenceSpeedHz
-        MyPlayerAudioFxDspBridge.band4PresenceAngleDeg = band4PresenceAngleDeg
-        MyPlayerAudioFxDspBridge.band5AirDepth = band5AirDepth
-        MyPlayerAudioFxDspBridge.band5AirSpeedHz = band5AirSpeedHz
-        MyPlayerAudioFxDspBridge.band5AirAngleDeg = band5AirAngleDeg
+        MyPlayerAudioFxDspBridge.customBands = customBands
         MyPlayerAudioFxDspBridge.eightDEnabled = eightDEnabled
         MyPlayerAudioFxDspBridge.eightDRotationSpeedHz = eightDRotationSpeedHz
         MyPlayerAudioFxDspBridge.eightDDepth = eightDDepth
         MyPlayerAudioFxDspBridge.eightDReverbLevel = eightDReverbLevel
         MyPlayerAudioFxDspBridge.volumeExponent = volumeExponent
         MyPlayerAudioFxDspBridge.volumeLimit = volumeLimit
+        MyPlayerAudioFxDspBridge.dolbyAtmosMode = dolbyAtmosMode
+        MyPlayerAudioFxDspBridge.atmosObjectSeparation = atmosObjectSeparation
+        MyPlayerAudioFxDspBridge.atmosDomeImmersion = atmosDomeImmersion
         MyPlayerAudioFxDspBridge.syncFromUiState(myplayerState, selectedLoudnessPreset)
         MyPlayerAudioFxDspBridge.saveFineTune(fxContext)
     }
@@ -18011,6 +17989,9 @@ fun MyPlayerAudioFxScreen(
             amount = myplayerState.spatialAmount,
             mono = myplayerState.monoAudio,
             surround = myplayerState.dolbyAtmosSurround,
+            atmosModeId = dolbyAtmosMode.id,
+            atmosObjectSeparation = atmosObjectSeparation,
+            atmosDomeImmersion = atmosDomeImmersion,
         ),
         eightD = EightDSettings(
             enabled = eightDEnabled,
@@ -18134,6 +18115,9 @@ fun MyPlayerAudioFxScreen(
                             loudnessBoostDb = MyPlayerAudioFxDspBridge.loudnessBoostDb
                             loudnessCompression = MyPlayerAudioFxDspBridge.loudnessCompression
                             speakerAngleDeg = MyPlayerAudioFxDspBridge.speakerAngleDeg
+                            dolbyAtmosMode = MyPlayerAudioFxDspBridge.dolbyAtmosMode
+                            atmosObjectSeparation = MyPlayerAudioFxDspBridge.atmosObjectSeparation
+                            atmosDomeImmersion = MyPlayerAudioFxDspBridge.atmosDomeImmersion
                             eightDEnabled = MyPlayerAudioFxDspBridge.eightDEnabled
                             eightDRotationSpeedHz = MyPlayerAudioFxDspBridge.eightDRotationSpeedHz
                             eightDDepth = MyPlayerAudioFxDspBridge.eightDDepth
@@ -18862,7 +18846,7 @@ fun MyPlayerAudioFxScreen(
                                 com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.MODE_16D ->
                                     "Bass anchored deep, Vocals orbiting clockwise, Highs counter-orbiting"
                                 com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.MODE_5BAND_SPLIT ->
-                                    "5 independent rotating bands (20–40, 60–150, 150–2k, 2k–8k, 8k–16k Hz) + wide soundstage"
+                                    "Custom unlimited frequency bands (type any Min–Max Hz) with independent rotation & width"
                                 else ->
                                     "Rotating 8D/16D/5-Band Split orbit + wide out-of-head soundstage"
                             },
@@ -18891,11 +18875,8 @@ fun MyPlayerAudioFxScreen(
                             stereoImagerEnabled = false
                             headphoneSurroundPlus = false
                             soundstageWidth = 1.0f
-                            band1SubDepth = 0.55f; band1SubSpeedHz = 0.05f; band1SubAngleDeg = 0f
-                            band2BassDepth = 0.75f; band2BassSpeedHz = -0.09f; band2BassAngleDeg = 72f
-                            band3MidDepth = 0.88f; band3MidSpeedHz = 0.13f; band3MidAngleDeg = 144f
-                            band4PresenceDepth = 0.92f; band4PresenceSpeedHz = -0.18f; band4PresenceAngleDeg = 216f
-                            band5AirDepth = 0.95f; band5AirSpeedHz = 0.24f; band5AirAngleDeg = 288f
+                            customBands = com.myplayer.app.myplayerfx.audio.CustomSpatialBand.DEFAULT_5_BANDS
+                            bandsRevision++
                         },
                         modifier = Modifier.size(40.dp)
                     ) {
@@ -19126,105 +19107,278 @@ fun MyPlayerAudioFxScreen(
                             HorizontalDivider(color = MyPlayerCardBorder)
                             Spacer(Modifier.height(10.dp))
                             Text(
-                                text = "5-Band Split Independent Rotation (Wide Stage)",
+                                text = "Unlimited Custom Frequency Band Split",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MyPlayerTextPrimary
                             )
                             Text(
-                                text = "Each frequency zone rotates independently with progressive stereo widening",
+                                text = "Type ANY Min Hz and Max Hz (e.g. 200–400, 400–800, 1600–3200, 6400–12800 or anything up to 20kHz+). Add up to 12 bands.",
                                 fontSize = 11.sp,
                                 color = MyPlayerTextSecondary
                             )
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(10.dp))
 
-                            @Composable
-                            fun fiveBandOrbitCard(
-                                title: String,
-                                bandDepth: Float,
-                                onDepthChange: (Float) -> Unit,
-                                bandSpeed: Float,
-                                onSpeedChange: (Float) -> Unit,
-                                bandAngle: Float,
-                                onAngleChange: (Float) -> Unit
+                            // Quick Presets + Add Band button
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Surface(
-                                    shape = themeShape(16.dp),
-                                    color = MyPlayerSurfaceHigh.copy(alpha = 0.65f),
+                                    shape = themeShape(14.dp),
+                                    color = MyPlayerAccentGreen,
+                                    border = if (ThemeState.isCrimsonTheme) BorderStroke(2.dp, CrimsonDayInk) else null,
+                                    modifier = Modifier
+                                        .brutalistShadow(offsetX = 2.dp, offsetY = 2.dp)
+                                        .clickable {
+                                            if (customBands.size < com.myplayer.app.myplayerfx.audio.CustomSpatialBand.MAX_BANDS) {
+                                                val lastMax = customBands.lastOrNull()?.maxHz ?: 200f
+                                                val nextMin = lastMax.coerceAtMost(18000f)
+                                                val nextMax = (nextMin * 2f).coerceAtMost(20000f).coerceAtLeast(nextMin + 100f)
+                                                val idx = customBands.size
+                                                val sign = if (idx % 2 == 0) 1f else -1f
+                                                customBands = customBands + com.myplayer.app.myplayerfx.audio.CustomSpatialBand(
+                                                    minHz = nextMin,
+                                                    maxHz = nextMax,
+                                                    rotateEnabled = true,
+                                                    width = 1.50f,
+                                                    depth = 0.85f,
+                                                    speedHz = sign * (0.08f + (idx % 5) * 0.04f),
+                                                    angleDeg = ((idx * 60) % 360 - 180).toFloat()
+                                                )
+                                            }
+                                        }
+                                ) {
+                                    Text(
+                                        text = "+ Add Band (${customBands.size}/${com.myplayer.app.myplayerfx.audio.CustomSpatialBand.MAX_BANDS})",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (ThemeState.isCrimsonTheme) Color.White else Color.Black,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                    )
+                                }
+                                Surface(
+                                    shape = themeShape(14.dp),
+                                    color = MyPlayerSurfaceHigh,
                                     border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 4.dp)
                                         .brutalistShadow(offsetX = 2.dp, offsetY = 2.dp)
-                                ) {
-                                    Column(modifier = Modifier.padding(12.dp)) {
-                                        Text(
-                                            text = title,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = MyPlayerAccentGreen
-                                        )
-                                        Spacer(Modifier.height(6.dp))
-                                        MyPlayerLabeledSlider(
-                                            label = "Orbit Depth",
-                                            valueText = "${(bandDepth * 100).roundToInt()}%",
-                                            value = bandDepth,
-                                            valueRange = 0f..1f,
-                                            onValueChange = onDepthChange
-                                        )
-                                        val dir = when {
-                                            bandSpeed > 0.01f -> "CW"
-                                            bandSpeed < -0.01f -> "CCW"
-                                            else -> "Fixed"
+                                        .clickable {
+                                            customBands = com.myplayer.app.myplayerfx.audio.CustomSpatialBand.PRO_OCTAVE_6_BANDS
+                                            bandsRevision++
                                         }
-                                        MyPlayerLabeledSlider(
-                                            label = "Rotation Speed",
-                                            valueText = "${"%.2f".format(bandSpeed)} Hz ($dir)",
-                                            value = bandSpeed,
-                                            valueRange = -0.45f..0.45f,
-                                            onValueChange = onSpeedChange
-                                        )
-                                        MyPlayerLabeledSlider(
-                                            label = "Start Angle",
-                                            valueText = "${bandAngle.roundToInt()}°",
-                                            value = bandAngle,
-                                            valueRange = -180f..180f,
-                                            onValueChange = onAngleChange
-                                        )
-                                    }
+                                ) {
+                                    Text(
+                                        text = "Octave 6-Band (200–12.8k)",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MyPlayerTextPrimary,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                    )
+                                }
+                                Surface(
+                                    shape = themeShape(14.dp),
+                                    color = MyPlayerSurfaceHigh,
+                                    border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
+                                    modifier = Modifier
+                                        .brutalistShadow(offsetX = 2.dp, offsetY = 2.dp)
+                                        .clickable {
+                                            customBands = com.myplayer.app.myplayerfx.audio.CustomSpatialBand.DEFAULT_5_BANDS
+                                            bandsRevision++
+                                        }
+                                ) {
+                                    Text(
+                                        text = "Classic 5-Band",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MyPlayerTextPrimary,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                    )
                                 }
                             }
 
-                            fiveBandOrbitCard(
-                                title = "Band 1 · Sub-Bass (20 – 40 Hz)",
-                                bandDepth = band1SubDepth, onDepthChange = { band1SubDepth = it },
-                                bandSpeed = band1SubSpeedHz, onSpeedChange = { band1SubSpeedHz = it },
-                                bandAngle = band1SubAngleDeg, onAngleChange = { band1SubAngleDeg = it }
-                            )
-                            fiveBandOrbitCard(
-                                title = "Band 2 · Punch Bass (60 – 150 Hz)",
-                                bandDepth = band2BassDepth, onDepthChange = { band2BassDepth = it },
-                                bandSpeed = band2BassSpeedHz, onSpeedChange = { band2BassSpeedHz = it },
-                                bandAngle = band2BassAngleDeg, onAngleChange = { band2BassAngleDeg = it }
-                            )
-                            fiveBandOrbitCard(
-                                title = "Band 3 · Mids & Vocals (150 – 2000 Hz)",
-                                bandDepth = band3MidDepth, onDepthChange = { band3MidDepth = it },
-                                bandSpeed = band3MidSpeedHz, onSpeedChange = { band3MidSpeedHz = it },
-                                bandAngle = band3MidAngleDeg, onAngleChange = { band3MidAngleDeg = it }
-                            )
-                            fiveBandOrbitCard(
-                                title = "Band 4 · Presence (2000 – 8000 Hz)",
-                                bandDepth = band4PresenceDepth, onDepthChange = { band4PresenceDepth = it },
-                                bandSpeed = band4PresenceSpeedHz, onSpeedChange = { band4PresenceSpeedHz = it },
-                                bandAngle = band4PresenceAngleDeg, onAngleChange = { band4PresenceAngleDeg = it }
-                            )
-                            fiveBandOrbitCard(
-                                title = "Band 5 · Air & Brilliance (8000 – 16000 Hz)",
-                                bandDepth = band5AirDepth, onDepthChange = { band5AirDepth = it },
-                                bandSpeed = band5AirSpeedHz, onSpeedChange = { band5AirSpeedHz = it },
-                                bandAngle = band5AirAngleDeg, onAngleChange = { band5AirAngleDeg = it }
-                            )
+                            Spacer(Modifier.height(10.dp))
+
+                            customBands.forEachIndexed { idx, band ->
+                                key(idx, customBands.size, bandsRevision) {
+                                    var minText by remember(idx, customBands.size, bandsRevision) {
+                                        mutableStateOf(band.minHz.roundToInt().toString())
+                                    }
+                                    var maxText by remember(idx, customBands.size, bandsRevision) {
+                                        mutableStateOf(band.maxHz.roundToInt().toString())
+                                    }
+
+                                    fun updateBand(updated: com.myplayer.app.myplayerfx.audio.CustomSpatialBand) {
+                                        if (idx in customBands.indices) {
+                                            customBands = customBands.toMutableList().also { it[idx] = updated }
+                                        }
+                                    }
+
+                                    Surface(
+                                        shape = themeShape(16.dp),
+                                        color = MyPlayerSurfaceHigh.copy(alpha = 0.65f),
+                                        border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 5.dp)
+                                            .brutalistShadow(offsetX = 2.dp, offsetY = 2.dp)
+                                    ) {
+                                        Column(modifier = Modifier.padding(12.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "Band ${idx + 1} · ${band.minHz.roundToInt()} – ${band.maxHz.roundToInt()} Hz",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = MyPlayerAccentGreen,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Surface(
+                                                        shape = themeShape(12.dp),
+                                                        color = if (band.rotateEnabled) MyPlayerAccentGreen else MyPlayerSurface,
+                                                        border = if (ThemeState.isCrimsonTheme) BorderStroke(1.5.dp, CrimsonDayInk) else BorderStroke(1.dp, MyPlayerCardBorder),
+                                                        modifier = Modifier.clickable {
+                                                            updateBand(band.copy(rotateEnabled = !band.rotateEnabled))
+                                                        }
+                                                    ) {
+                                                        Text(
+                                                            text = if (band.rotateEnabled) "Rotate ON" else "Static",
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = if (band.rotateEnabled) (if (ThemeState.isCrimsonTheme) Color.White else Color.Black) else MyPlayerTextSecondary,
+                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                                        )
+                                                    }
+                                                    if (customBands.size > 1) {
+                                                        IconButton(
+                                                            onClick = {
+                                                                customBands = customBands.toMutableList().also { it.removeAt(idx) }
+                                                                bandsRevision++
+                                                            },
+                                                            modifier = Modifier.size(28.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Close,
+                                                                contentDescription = "Remove band",
+                                                                tint = MyPlayerTextSecondary,
+                                                                modifier = Modifier.size(16.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            Spacer(Modifier.height(8.dp))
+
+                                            // Free numeric Min Hz & Max Hz inputs (no arbitrary limit!)
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                OutlinedTextField(
+                                                    value = minText,
+                                                    onValueChange = { raw ->
+                                                        val digits = raw.filter { it.isDigit() }.take(6)
+                                                        minText = digits
+                                                        val parsed = digits.toFloatOrNull()
+                                                        if (parsed != null && parsed >= 1f) {
+                                                            val safeMax = if (band.maxHz <= parsed) parsed + 10f else band.maxHz
+                                                            if (safeMax != band.maxHz) maxText = safeMax.roundToInt().toString()
+                                                            updateBand(band.copy(minHz = parsed, maxHz = safeMax))
+                                                        }
+                                                    },
+                                                    label = { Text("Min Hz", fontSize = 11.sp) },
+                                                    singleLine = true,
+                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                    colors = OutlinedTextFieldDefaults.colors(
+                                                        focusedTextColor = MyPlayerTextPrimary,
+                                                        unfocusedTextColor = MyPlayerTextPrimary,
+                                                        focusedBorderColor = MyPlayerAccentGreen,
+                                                        unfocusedBorderColor = MyPlayerCardBorder,
+                                                        focusedLabelColor = MyPlayerAccentGreen,
+                                                        unfocusedLabelColor = MyPlayerTextSecondary
+                                                    ),
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Text(
+                                                    text = "to",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MyPlayerTextSecondary
+                                                )
+                                                OutlinedTextField(
+                                                    value = maxText,
+                                                    onValueChange = { raw ->
+                                                        val digits = raw.filter { it.isDigit() }.take(6)
+                                                        maxText = digits
+                                                        val parsed = digits.toFloatOrNull()
+                                                        if (parsed != null && parsed > band.minHz) {
+                                                            updateBand(band.copy(maxHz = parsed))
+                                                        }
+                                                    },
+                                                    label = { Text("Max Hz", fontSize = 11.sp) },
+                                                    singleLine = true,
+                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                    colors = OutlinedTextFieldDefaults.colors(
+                                                        focusedTextColor = MyPlayerTextPrimary,
+                                                        unfocusedTextColor = MyPlayerTextPrimary,
+                                                        focusedBorderColor = MyPlayerAccentGreen,
+                                                        unfocusedBorderColor = MyPlayerCardBorder,
+                                                        focusedLabelColor = MyPlayerAccentGreen,
+                                                        unfocusedLabelColor = MyPlayerTextSecondary
+                                                    ),
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+
+                                            Spacer(Modifier.height(8.dp))
+                                            MyPlayerLabeledSlider(
+                                                label = "Band Stereo Width",
+                                                valueText = "${(band.width * 100).roundToInt()}%",
+                                                value = band.width,
+                                                valueRange = 0f..2.5f,
+                                                onValueChange = { updateBand(band.copy(width = it)) }
+                                            )
+                                            if (band.rotateEnabled) {
+                                                MyPlayerLabeledSlider(
+                                                    label = "Orbit Depth",
+                                                    valueText = "${(band.depth * 100).roundToInt()}%",
+                                                    value = band.depth,
+                                                    valueRange = 0f..1f,
+                                                    onValueChange = { updateBand(band.copy(depth = it)) }
+                                                )
+                                                val dir = when {
+                                                    band.speedHz > 0.01f -> "CW"
+                                                    band.speedHz < -0.01f -> "CCW"
+                                                    else -> "Fixed"
+                                                }
+                                                MyPlayerLabeledSlider(
+                                                    label = "Rotation Speed",
+                                                    valueText = "${"%.2f".format(band.speedHz)} Hz ($dir)",
+                                                    value = band.speedHz,
+                                                    valueRange = -0.45f..0.45f,
+                                                    onValueChange = { updateBand(band.copy(speedHz = it)) }
+                                                )
+                                                MyPlayerLabeledSlider(
+                                                    label = "Start Angle",
+                                                    valueText = "${band.angleDeg.roundToInt()}°",
+                                                    value = band.angleDeg,
+                                                    valueRange = -180f..180f,
+                                                    onValueChange = { updateBand(band.copy(angleDeg = it)) }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -20558,11 +20712,15 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                        title = "Dolby Atmos & surround",
+                        title = "Dolby Atmos & Spatial 360°",
 
 
 
-                        subtitle = "Plays 5.1, 7.1 and Atmos beds as 3D sound on any headphones, with MyPlayer's head model, instead of folding them to stereo.",
+                        subtitle = if (myplayerState.dolbyAtmosSurround) {
+                            dolbyAtmosMode.subtitle
+                        } else {
+                            "Apple-style 7.1.4 & 360° binaural engine: locks lead vocals at 0° front while backing vocals & harmonies revolve around & behind your head."
+                        },
 
 
 
@@ -20576,9 +20734,62 @@ fun MyPlayerAudioFxScreen(
 
                     )
 
+                    Spacer(Modifier.height(12.dp))
 
+                    // Apple Spatial 360° | Studio 7.1.4 | Concert Dome Profile Selector
+                    Surface(
+                        shape = themeShape(22.dp),
+                        color = MyPlayerSurfaceHigh,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(modifier = Modifier.padding(4.dp)) {
+                            com.myplayer.app.myplayerfx.audio.DolbyAtmosMode.entries.forEach { modeOption ->
+                                val active = dolbyAtmosMode == modeOption && myplayerState.dolbyAtmosSurround
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(themeShape(18.dp))
+                                        .background(if (active) MyPlayerAccentGreen else Color.Transparent)
+                                        .clickable {
+                                            dolbyAtmosMode = modeOption
+                                            myplayerState.dolbyAtmosSurround = true
+                                        }
+                                        .padding(vertical = 9.dp, horizontal = 4.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = modeOption.label,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (active) {
+                                            if (ThemeState.isCrimsonTheme) Color.White else Color.Black
+                                        } else {
+                                            MyPlayerTextPrimary
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
 
-
+                    if (myplayerState.dolbyAtmosSurround) {
+                        Spacer(Modifier.height(12.dp))
+                        MyPlayerLabeledSlider(
+                            label = "Vocal & Object Separation",
+                            valueText = "${(atmosObjectSeparation * 100).roundToInt()}%",
+                            value = atmosObjectSeparation,
+                            valueRange = 0f..1f,
+                            onValueChange = { atmosObjectSeparation = it }
+                        )
+                        MyPlayerLabeledSlider(
+                            label = "360° Dome & Height Immersion",
+                            valueText = "${(atmosDomeImmersion * 100).roundToInt()}%",
+                            value = atmosDomeImmersion,
+                            valueRange = 0f..1f,
+                            onValueChange = { atmosDomeImmersion = it }
+                        )
+                    }
 
 
 
@@ -20610,7 +20821,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
 
 
 
@@ -20622,7 +20833,9 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                                text = if (myplayerState.dolbyAtmosSurround) "Binaural Active" else "Standby",
+                                text = com.myplayer.app.myplayerfx.audio.AtmosPlatformSpatializer.decoderStatusLabel(
+                                    myplayerState.dolbyAtmosSurround
+                                ),
 
 
 
@@ -20634,7 +20847,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                                color = Color.White
+                                color = if (myplayerState.dolbyAtmosSurround) MyPlayerAccentGreen else MyPlayerTextPrimary
 
 
 
@@ -20646,19 +20859,23 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
 
 
 
-                            Text("ANDROID SPATIALIZER", fontSize = 10.sp, color = MyPlayerTextSecondary)
+                            Text("SPATIAL ENGINE", fontSize = 10.sp, color = MyPlayerTextSecondary)
 
 
 
                             Text(
-                                text = if (myplayerState.dolbyAtmosSurround) "Head Model 3D" else "Off",
+                                text = com.myplayer.app.myplayerfx.audio.AtmosPlatformSpatializer.spatializerStatusLabel(
+                                    fxContext,
+                                    myplayerState.dolbyAtmosSurround,
+                                    dolbyAtmosMode
+                                ),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = MyPlayerTextPrimary
+                                color = if (myplayerState.dolbyAtmosSurround) MyPlayerAccentGreen else MyPlayerTextPrimary
                             )
                         }
                     }
@@ -22471,8 +22688,7 @@ fun MyPlayerAtmosPicture(enabled: Boolean, renderOnHeadphones: Boolean) {
 
 
     val render by animateFloatAsState(if (enabled && renderOnHeadphones) 1f else 0f, tween(500), label = "render")
-
-
+    val accent = MyPlayerAccentGreen
 
     MyPlayerPictureCanvas { t, clock ->
 
@@ -22606,23 +22822,16 @@ fun MyPlayerAtmosPicture(enabled: Boolean, renderOnHeadphones: Boolean) {
 
 
 
-        // the listener
-
-
-
+        // the listener + 0° Front Lead Vocal Anchor
         drawCircle(Color.White.copy(alpha = 0.9f), 9.dp.toPx(), Offset(c.x, c.y - 4.dp.toPx()), style = Stroke(1.5.dp.toPx()))
-
-
-
-
-
-
+        if (on > 0.01f) {
+            val leadPos = Offset(c.x, c.y - ry * 0.92f - dome * 0.14f)
+            drawCircle(accent.copy(alpha = (0.30f + 0.22f * clock.level.punch) * on), 10.dp.toPx(), leadPos)
+            drawCircle(accent.copy(alpha = 0.95f * on), 4.2.dp.toPx(), leadPos)
+        }
 
         // objects: with atmos they fly around and above, without they flatten into stereo
-
-
-
-        val colors = listOf(Color(0xFF6BBAF2), Color(0xFFF28BA8), Color(0xFF8FD98B))
+        val colors = listOf(accent, Color(0xFF6BBAF2), Color(0xFFF28BA8))
 
 
 

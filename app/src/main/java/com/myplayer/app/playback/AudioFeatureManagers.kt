@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.media.audiofx.AudioEffect
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
@@ -690,6 +692,7 @@ class AudioFeatureManagers @Inject constructor(
         val outProcessor = deckFactory.crossmixProcessorFor(outgoingPlayer)
         val inProcessor = deckFactory.crossmixProcessorFor(incomingPlayer)
         var promoted = false
+        var rampAborted = false
         var followListener: Player.Listener? = null
         val startOutgoingVolume = outgoingPlayer.volume.coerceIn(0.1f, 1.0f)
 
@@ -700,21 +703,16 @@ class AudioFeatureManagers @Inject constructor(
             var incomingHeard = false
             while (waitedMs < INCOMING_START_WAIT_MS) {
                 if (host.activePlayer !== outgoingPlayer || incomingPlayer.playerError != null) return
-                if (outgoingPlayer.playbackState == Player.STATE_ENDED && !outgoingPlayer.isPlaying) {
-                    // Outgoing finished while buffering — still promote incoming if ready
-                    if (incomingPlayer.playbackState == Player.STATE_READY && incomingPlayer.isPlaying) {
-                        incomingHeard = true
-                    }
-                    break
-                }
-
                 if (incomingPlayer.playbackState == Player.STATE_READY && incomingPlayer.isPlaying) {
                     val pos = incomingPlayer.currentPosition
-                    if (initialPos < 0L) {
-                        initialPos = pos
-                    } else if (pos > initialPos || pos > 20L) {
+                    if (outgoingPlayer.playbackState == Player.STATE_ENDED ||
+                        (initialPos >= 0L && (pos > initialPos || pos > 20L))
+                    ) {
                         incomingHeard = true
                         break
+                    }
+                    if (initialPos < 0L) {
+                        initialPos = pos
                     }
                 }
                 delay(CROSSFADE_FRAME_MS)
@@ -874,6 +872,9 @@ class AudioFeatureManagers @Inject constructor(
                     _automixTelemetry.value = AutoMixTelemetry()
                 }
             }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            rampAborted = true
+            throw ce
         } finally {
             followListener?.let { runCatching { incomingPlayer.removeListener(it) } }
             pendingIncomingPlayer = null
@@ -892,6 +893,24 @@ class AudioFeatureManagers @Inject constructor(
                 if (fadingOutgoingPlayer === outgoingPlayer) {
                     fadingOutgoingPlayer = null
                 }
+                isCrossfading = false
+                if (!rampAborted) {
+                    val active = host.activePlayer
+                    if (active === outgoingPlayer) {
+                        if (active.playbackState == Player.STATE_ENDED) {
+                            if (active.hasNextMediaItem()) {
+                                active.seekToNext()
+                                active.playWhenReady = true
+                                active.play()
+                            } else {
+                                host.requestNextTrackFromController()
+                            }
+                        } else if (!active.playWhenReady && active.playbackState == Player.STATE_READY) {
+                            active.playWhenReady = true
+                            active.play()
+                        }
+                    }
+                }
             }
             isCrossfading = false
         }
@@ -903,34 +922,43 @@ class AudioFeatureManagers @Inject constructor(
         awaitingOnlineCrossfadeNext = false
         activeRampJob?.cancel()
         activeRampJob = null
-
-        val pending = pendingIncomingPlayer
-        pendingIncomingPlayer = null
-        val out = fadingOutgoingPlayer
-        fadingOutgoingPlayer = null
         isCrossfading = false
 
-        val host = attachedHost
-        host?.activePlayer?.let { active ->
-            deckFactory.crossmixProcessorFor(active)?.finish()
-            active.pauseAtEndOfMediaItems = false
-            active.volume = 1.0f
-        }
-        if (pending != null && pending !== host?.activePlayer) {
-            deckFactory.releaseExoPlayerDeck(pending)
-        }
+        val cleanupOnMain = {
+            val pending = pendingIncomingPlayer
+            pendingIncomingPlayer = null
+            val out = fadingOutgoingPlayer
+            fadingOutgoingPlayer = null
 
-        if (out != null && out !== host?.activePlayer) {
-            val outProc = deckFactory.crossmixProcessorFor(out)
-            outProc?.fadeOutNow()
-            if (scope != null) {
-                scope.launch(Dispatchers.Main) {
-                    delay(65L)
+            val host = attachedHost
+            val active = host?.activePlayer
+            active?.let {
+                deckFactory.crossmixProcessorFor(it)?.finish()
+                it.pauseAtEndOfMediaItems = false
+                it.volume = 1.0f
+            }
+            if (pending != null && pending !== active) {
+                deckFactory.releaseExoPlayerDeck(pending)
+            }
+
+            if (out != null && out !== active) {
+                val outProc = deckFactory.crossmixProcessorFor(out)
+                outProc?.fadeOutNow()
+                if (scope != null) {
+                    scope.launch(Dispatchers.Main) {
+                        delay(65L)
+                        cleanupOutgoingDeck(out, host)
+                    }
+                } else {
                     cleanupOutgoingDeck(out, host)
                 }
-            } else {
-                cleanupOutgoingDeck(out, host)
             }
+        }
+
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            cleanupOnMain()
+        } else {
+            Handler(Looper.getMainLooper()).post(cleanupOnMain)
         }
     }
 

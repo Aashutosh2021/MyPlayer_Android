@@ -1,5 +1,6 @@
 package com.myplayer.app.myplayerfx
 
+import com.myplayer.app.myplayerfx.audio.DolbyAtmosMode
 import com.myplayer.app.myplayerfx.audio.EightDParams
 import com.myplayer.app.myplayerfx.audio.LoudnessParams
 import com.myplayer.app.myplayerfx.audio.ReverbParams
@@ -63,6 +64,9 @@ data class SpatialSettings(
     val amount: Float = 1f,
     val mono: Boolean = false,
     val surround: Boolean = false,
+    val atmosModeId: String = DolbyAtmosMode.APPLE_VOCAL_360.id,
+    val atmosObjectSeparation: Float = 0.82f,
+    val atmosDomeImmersion: Float = 0.85f,
 ) {
     fun toParams() = SpatialParams(
         enabled = enabled,
@@ -72,6 +76,9 @@ data class SpatialSettings(
         speakerAngle = speakerAngleDeg,
         amount = amount,
         surround = surround,
+        atmosMode = DolbyAtmosMode.fromId(atmosModeId),
+        atmosObjectSeparation = atmosObjectSeparation,
+        atmosDomeImmersion = atmosDomeImmersion,
         mono = mono,
     )
 }

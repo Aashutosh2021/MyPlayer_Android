@@ -17,6 +17,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -197,6 +198,7 @@ class YouTubeIntegrationManager @Inject constructor(
     }
 
     fun logout() {
+        backgroundSyncScope.coroutineContext.cancelChildren()
         prefs.edit().clear().apply()
         _isLoggedIn.value = false
         _username.value = null
@@ -369,13 +371,6 @@ class YouTubeIntegrationManager @Inject constructor(
                 )
             }
 
-            // Fire-and-forget full playlists + liked songs DB sync
-            backgroundSyncScope.launch {
-                delay(2_500L)
-                runCatching { syncAllYouTubeLibraryAndPlaylists() }
-                    .onFailure { Log.w(TAG, "Full YouTube library sync failed", it) }
-            }
-
             deduplicated
         } finally {
             _isSyncing.value = false
@@ -431,6 +426,7 @@ class YouTubeIntegrationManager @Inject constructor(
                     val likedExtId = "yt_sync:LM"
                     val existingLikedPl = playlistDao.getPlaylistByExternalId(PlaylistEntity.SOURCE_YOUTUBE, likedExtId)
                         ?: playlistDao.getPlaylistByNameAndSource(likedPlName, PlaylistEntity.SOURCE_YOUTUBE)
+                            ?.takeIf { it.externalId == null }
                     val likedPlId = if (existingLikedPl != null) {
                         playlistDao.updatePlaylistMetadata(existingLikedPl.id, likedPlName, PlaylistEntity.SOURCE_YOUTUBE, likedExtId)
                         playlistDao.deleteAllSongsFromPlaylist(existingLikedPl.id)
@@ -483,6 +479,7 @@ class YouTubeIntegrationManager @Inject constructor(
 
                         val existingPl = playlistDao.getPlaylistByExternalId(PlaylistEntity.SOURCE_YOUTUBE, extId)
                             ?: playlistDao.getPlaylistByNameAndSource(pl.title, PlaylistEntity.SOURCE_YOUTUBE)
+                                ?.takeIf { it.externalId == null }
                         val plId = if (existingPl != null) {
                             playlistDao.updatePlaylistMetadata(existingPl.id, pl.title, PlaylistEntity.SOURCE_YOUTUBE, extId)
                             playlistDao.deleteAllSongsFromPlaylist(existingPl.id)
@@ -595,6 +592,7 @@ class YouTubeIntegrationManager @Inject constructor(
             val extId = "yt_url:${playlistId.removePrefix("VL")}"
             val existingPl = playlistDao.getPlaylistByExternalId(PlaylistEntity.SOURCE_YOUTUBE, extId)
                 ?: playlistDao.getPlaylistByNameAndSource(playlistTitle, PlaylistEntity.SOURCE_YOUTUBE)
+                    ?.takeIf { it.externalId == null }
             val plId = if (existingPl != null) {
                 playlistDao.updatePlaylistMetadata(existingPl.id, playlistTitle, PlaylistEntity.SOURCE_YOUTUBE, extId)
                 playlistDao.deleteAllSongsFromPlaylist(existingPl.id)

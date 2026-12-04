@@ -244,10 +244,7 @@ class MusicService : MediaSessionService() {
             sponsorBlockManager.attachToPlayer(
                 scope = serviceScope,
                 player = incoming,
-                currentVideoIdProvider = {
-                    playbackStateManager.currentOnlineSong.value?.videoId
-                        ?: playbackStateManager.currentSong.value?.id?.takeIf { it.startsWith("online://") }
-                }
+                currentVideoIdProvider = { currentSponsorBlockVideoId() }
             )
 
             // Open system audio effects & LoudnessEnhancer on the incoming player's audioSessionId
@@ -520,10 +517,7 @@ class MusicService : MediaSessionService() {
         sponsorBlockManager.attachToPlayer(
             scope = serviceScope,
             player = player,
-            currentVideoIdProvider = {
-                playbackStateManager.currentOnlineSong.value?.videoId
-                    ?: playbackStateManager.currentSong.value?.id?.takeIf { it.startsWith("online://") }
-            }
+            currentVideoIdProvider = { currentSponsorBlockVideoId() }
         )
 
         player.addListener(servicePlayerListener)
@@ -581,6 +575,8 @@ class MusicService : MediaSessionService() {
 
         // 2. Observe Master Audio & Playback Preferences (15-Band EQ, Studio Master Clarity, -14 LUFS, Bit-Perfect)
         serviceScope.launch {
+            var prevStoreSpatial: Boolean? = null
+            var prevStoreDolby: Boolean? = null
             audioPlaybackStore.stateFlow.collect { state ->
                 currentAudioPlaybackState = state
                 audioFeatureManagers.autoMixProEnabled = state.autoMixProEnabled
@@ -599,7 +595,12 @@ class MusicService : MediaSessionService() {
                     softwareVolumeUsb = state.softwareVolumeUsb,
                 )
                 bitPerfectUsbController.setPhoneOutputSampleRateHz(state.phoneHiResSampleRateHz)
-                if (state.spatialAudioEnabled || state.dolbySurroundAtmos) {
+                val isFirst = prevStoreSpatial == null && prevStoreDolby == null
+                val spatialOrDolbyChanged = !isFirst &&
+                    (state.spatialAudioEnabled != prevStoreSpatial || state.dolbySurroundAtmos != prevStoreDolby)
+                prevStoreSpatial = state.spatialAudioEnabled
+                prevStoreDolby = state.dolbySurroundAtmos
+                if (spatialOrDolbyChanged || (isFirst && (state.spatialAudioEnabled || state.dolbySurroundAtmos))) {
                     com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.spatialEnabled = state.spatialAudioEnabled
                     com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.spatialIsSpeakersMode =
                         (state.spatialMode == com.myplayer.app.data.preferences.SpatialMode.SPEAKERS)
@@ -792,6 +793,14 @@ class MusicService : MediaSessionService() {
         delayedLockReleaseJob = null
         if (wakeLock?.isHeld == true) wakeLock?.release()
         if (wifiLock?.isHeld == true) wifiLock?.release()
+    }
+
+    private fun currentSponsorBlockVideoId(): String? {
+        val song = playbackStateManager.currentSong.value
+        return playbackStateManager.currentOnlineSong.value?.videoId?.takeIf { it.isNotBlank() }
+            ?: song?.videoId?.takeIf { it.isNotBlank() }
+            ?: song?.path?.takeIf { it.startsWith("online://") }?.removePrefix("online://")?.takeIf { it.isNotBlank() }
+            ?: song?.id?.takeIf { it.startsWith("online://") }?.removePrefix("online://")?.takeIf { it.isNotBlank() }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {

@@ -68,6 +68,36 @@ class UpdateChecker @Inject constructor(
         private const val KEY_INCLUDE_BETA = "update_include_beta"
 
         private val VERSION_REGEX = Regex("""(?i)\bv?(\d+(?:\.\d+)+)\b""")
+
+        /**
+         * Extracts semantic version numbers (e.g. "3.1") from tagName, releaseName, or APK name.
+         */
+        fun extractVersion(
+            tagName: String,
+            releaseName: String,
+            assetName: String?
+        ): String {
+            VERSION_REGEX.find(tagName)?.groupValues?.get(1)?.let { return it }
+            VERSION_REGEX.find(releaseName)?.groupValues?.get(1)?.let { return it }
+            if (!assetName.isNullOrBlank()) {
+                VERSION_REGEX.find(assetName)?.groupValues?.get(1)?.let { return it }
+            }
+            val clean = tagName.removePrefix("v").removePrefix("V").trim()
+            return clean.ifBlank { "0.0" }
+        }
+
+        /** Numeric, per-segment comparison — "2.10" > "2.9", unlike plain string comparison. */
+        fun isNewerVersion(remote: String, local: String): Boolean {
+            val r = remote.split(".").mapNotNull { it.filter(Char::isDigit).toIntOrNull() }
+            val l = local.split(".").mapNotNull { it.filter(Char::isDigit).toIntOrNull() }
+            val maxLen = maxOf(r.size, l.size)
+            for (i in 0 until maxLen) {
+                val rv = r.getOrElse(i) { 0 }
+                val lv = l.getOrElse(i) { 0 }
+                if (rv != lv) return rv > lv
+            }
+            return false
+        }
     }
 
     private val prefs: SharedPreferences =
@@ -156,7 +186,6 @@ class UpdateChecker @Inject constructor(
                     val remoteVer = extractVersion(
                         parsed.tagName,
                         parsed.versionName,
-                        parsed.releaseNotes,
                         parsed.apkName
                     )
                     if (isNewerVersion(remoteVer, bestRemoteVersion)) {
@@ -196,7 +225,7 @@ class UpdateChecker @Inject constructor(
             return null
         }
         val parsed = parseReleaseObject(json) ?: return null
-        val remoteVer = extractVersion(parsed.tagName, parsed.versionName, parsed.releaseNotes, parsed.apkName)
+        val remoteVer = extractVersion(parsed.tagName, parsed.versionName, parsed.apkName)
         return if (isNewerVersion(remoteVer, BuildConfig.VERSION_NAME)) parsed else null
     }
 
@@ -221,6 +250,10 @@ class UpdateChecker @Inject constructor(
         var universalName: String? = null
         var universalSize = 0L
 
+        var fallbackApkUrl: String? = null
+        var fallbackApkName: String? = null
+        var fallbackApkSize = 0L
+
         var fallbackUrl: String? = null
         var fallbackName: String? = null
         var fallbackSize = 0L
@@ -235,17 +268,26 @@ class UpdateChecker @Inject constructor(
                 if (url.isBlank()) continue
                 val size = asset.optLong("size", 0L)
 
+                val hasForeignAbi = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+                    .any { abi -> !abi.equals(primaryAbi, ignoreCase = true) && name.contains(abi, ignoreCase = true) }
+
                 if (primaryAbi.isNotBlank() && name.contains(primaryAbi, ignoreCase = true)) {
                     abiUrl = url
                     abiName = name
                     abiSize = size
-                } else if (name.contains("universal", ignoreCase = true) || name.endsWith(".apk", ignoreCase = true)) {
+                } else if (name.contains("universal", ignoreCase = true)) {
                     if (universalUrl == null) {
                         universalUrl = url
                         universalName = name
                         universalSize = size
                     }
-                } else if (fallbackUrl == null) {
+                } else if (name.endsWith(".apk", ignoreCase = true) && !hasForeignAbi) {
+                    if (fallbackApkUrl == null) {
+                        fallbackApkUrl = url
+                        fallbackApkName = name
+                        fallbackApkSize = size
+                    }
+                } else if (fallbackUrl == null && !hasForeignAbi) {
                     fallbackUrl = url
                     fallbackName = name
                     fallbackSize = size
@@ -253,15 +295,16 @@ class UpdateChecker @Inject constructor(
             }
         }
 
-        val apkDownloadUrl = abiUrl ?: universalUrl ?: fallbackUrl
-        val apkFileName = abiName ?: universalName ?: fallbackName
+        val apkDownloadUrl = abiUrl ?: universalUrl ?: fallbackApkUrl ?: fallbackUrl
+        val apkFileName = abiName ?: universalName ?: fallbackApkName ?: fallbackName
         val apkSizeBytes = when {
             abiUrl != null -> abiSize
             universalUrl != null -> universalSize
+            fallbackApkUrl != null -> fallbackApkSize
             else -> fallbackSize
         }
 
-        val remoteVersion = extractVersion(tagName, releaseName, notes, apkFileName)
+        val remoteVersion = extractVersion(tagName, releaseName, apkFileName)
         val defaultUrl = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases"
         val releaseHtmlUrl = json.optString("html_url", defaultUrl)
         val displayName = releaseName.ifBlank { "v$remoteVersion" }
@@ -290,34 +333,14 @@ class UpdateChecker @Inject constructor(
     }
 
     /**
-     * Extracts semantic version numbers (e.g. "3.1") from tagName, releaseName, APK name, or notes.
+     * Extracts semantic version numbers (e.g. "3.1") from tagName, releaseName, or APK name.
      */
     fun extractVersion(
         tagName: String,
         releaseName: String,
-        body: String,
         assetName: String?
-    ): String {
-        VERSION_REGEX.find(tagName)?.groupValues?.get(1)?.let { return it }
-        VERSION_REGEX.find(releaseName)?.groupValues?.get(1)?.let { return it }
-        if (!assetName.isNullOrBlank()) {
-            VERSION_REGEX.find(assetName)?.groupValues?.get(1)?.let { return it }
-        }
-        VERSION_REGEX.find(body)?.groupValues?.get(1)?.let { return it }
-        val clean = tagName.removePrefix("v").removePrefix("V").trim()
-        return clean.ifBlank { "0.0" }
-    }
+    ): String = Companion.extractVersion(tagName, releaseName, assetName)
 
     /** Numeric, per-segment comparison — "2.10" > "2.9", unlike plain string comparison. */
-    fun isNewerVersion(remote: String, local: String): Boolean {
-        val r = remote.split(".").mapNotNull { it.filter(Char::isDigit).toIntOrNull() }
-        val l = local.split(".").mapNotNull { it.filter(Char::isDigit).toIntOrNull() }
-        val maxLen = maxOf(r.size, l.size)
-        for (i in 0 until maxLen) {
-            val rv = r.getOrElse(i) { 0 }
-            val lv = l.getOrElse(i) { 0 }
-            if (rv != lv) return rv > lv
-        }
-        return false
-    }
+    fun isNewerVersion(remote: String, local: String): Boolean = Companion.isNewerVersion(remote, local)
 }

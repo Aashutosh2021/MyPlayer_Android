@@ -275,18 +275,28 @@ class MeldListenTogetherManager @Inject constructor(
 
         webSocket = okHttpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (webSocket !== this@MeldListenTogetherManager.webSocket) return
                 Log.d(TAG, "WebSocket connected to $activeServerUrl")
                 managerScope.launch {
+                    if (webSocket !== this@MeldListenTogetherManager.webSocket) return@launch
                     startPingLoop()
                     onOpenAction(webSocket)
                 }
             }
 
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                if (webSocket !== this@MeldListenTogetherManager.webSocket) return
                 handleIncomingBytes(bytes.toByteArray())
             }
 
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                if (webSocket !== this@MeldListenTogetherManager.webSocket) return
+                Log.d(TAG, "WebSocket closing ($code): $reason")
+                webSocket.close(1000, null)
+            }
+
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (webSocket !== this@MeldListenTogetherManager.webSocket) return
                 Log.e(TAG, "WebSocket failure: ${t.message}", t)
                 disconnect()
                 managerScope.launch {
@@ -300,7 +310,11 @@ class MeldListenTogetherManager @Inject constructor(
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (webSocket !== this@MeldListenTogetherManager.webSocket) return
                 Log.d(TAG, "WebSocket closed ($code): $reason")
+                pingJob?.cancel()
+                pingJob = null
+                this@MeldListenTogetherManager.webSocket = null
                 managerScope.launch {
                     if (_uiState.value.role != LtRole.NONE) {
                         _uiState.update { it.copy(connectionState = LtConnectionState.IDLE) }

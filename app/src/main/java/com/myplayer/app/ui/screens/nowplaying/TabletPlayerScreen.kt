@@ -99,8 +99,8 @@ fun TabletPlayerScreen(
     val duration = durationMs.coerceAtLeast(0L)
     val currentIndex = remember(queue, title, artist) {
         val idx = queue.indexOfFirst {
-            it.title.equals(title, ignoreCase = true) ||
-            (!artist.isNullOrBlank() && it.artist.equals(artist, ignoreCase = true))
+            it.title.equals(title, ignoreCase = true) &&
+                (artist.isNullOrBlank() || it.artist.equals(artist, ignoreCase = true))
         }
         if (idx >= 0) idx else 0
     }

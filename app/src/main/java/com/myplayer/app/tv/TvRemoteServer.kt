@@ -7,11 +7,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.Inet4Address
@@ -36,10 +39,10 @@ class TvRemoteServer(
     var boundUrl: String? = null
         private set
 
-    fun start(scope: CoroutineScope): String? {
-        boundUrl?.let { return it }
-        val ip = findLanIpv4() ?: return null
-        val ss = runCatching { ServerSocket(0) }.getOrNull() ?: return null
+    suspend fun start(scope: CoroutineScope): String? = withContext(Dispatchers.IO) {
+        boundUrl?.let { return@withContext it }
+        val ip = findLanIpv4() ?: return@withContext null
+        val ss = runCatching { ServerSocket(0) }.getOrNull() ?: return@withContext null
         serverSocket = ss
         val url = "http://$ip:${ss.localPort}"
         boundUrl = url
@@ -47,10 +50,17 @@ class TvRemoteServer(
         serverJob = scope.launch(Dispatchers.IO) {
             while (isActive && !ss.isClosed) {
                 val client = runCatching { ss.accept() }.getOrNull() ?: break
-                launch(Dispatchers.IO) { handleClient(client) }
+                launch(Dispatchers.IO) {
+                    try {
+                        handleClient(client)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                    }
+                }
             }
         }
-        return url
+        url
     }
 
     fun stop() {
@@ -60,10 +70,15 @@ class TvRemoteServer(
         boundUrl = null
     }
 
-    private fun handleClient(socket: Socket) {
+    private suspend fun handleClient(socket: Socket) {
         socket.use { s ->
+            s.soTimeout = 5000
             val reader = BufferedReader(InputStreamReader(s.getInputStream()))
             val reqLine = reader.readLine() ?: return
+            while (true) {
+                val line = reader.readLine() ?: break
+                if (line.isBlank()) break
+            }
             val path = reqLine.split(" ").getOrNull(1) ?: "/"
 
             if (path.startsWith("/cmd")) {
@@ -74,18 +89,29 @@ class TvRemoteServer(
                 }.toMap()
                 val action = params["a"].orEmpty()
                 val value = params["v"]
-                if (action.isNotBlank()) {
-                    onCommand(action, value)
+                val (title, artist) = withContext(Dispatchers.Main) {
+                    if (action.isNotBlank()) {
+                        onCommand(action, value)
+                    }
+                    currentTrackProvider()
                 }
-                val (title, artist) = currentTrackProvider()
-                val json = """{"ok":true,"title":"${title.replace("\"", "'")}","artist":"${artist.replace("\"", "'")}"}"""
-                val resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n$json"
-                s.getOutputStream().write(resp.toByteArray(Charsets.UTF_8))
-                s.getOutputStream().flush()
+                val json = JSONObject().apply {
+                    put("ok", true)
+                    put("title", title)
+                    put("artist", artist)
+                }.toString()
+                val jsonBytes = json.toByteArray(Charsets.UTF_8)
+                val header = "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: ${jsonBytes.size}\r\nConnection: close\r\n\r\n"
+                val out = s.getOutputStream()
+                out.write(header.toByteArray(Charsets.UTF_8))
+                out.write(jsonBytes)
+                out.flush()
                 return
             }
 
-            val (title, artist) = currentTrackProvider()
+            val (title, artist) = withContext(Dispatchers.Main) {
+                currentTrackProvider()
+            }
             val html = buildRemoteWebHtml(title, artist)
             val bodyBytes = html.toByteArray(Charsets.UTF_8)
             val header = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${bodyBytes.size}\r\nConnection: close\r\n\r\n"

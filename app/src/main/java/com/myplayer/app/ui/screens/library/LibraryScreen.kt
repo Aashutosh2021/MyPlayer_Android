@@ -1,5 +1,7 @@
 package com.myplayer.app.ui.screens.library
 
+import android.widget.Toast
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
@@ -53,6 +55,8 @@ import com.myplayer.app.ui.theme.*
 import com.myplayer.app.ui.myplayer.*
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
+
+private var hasAutoRequestedAudioPermInSession = false
 
 private enum class LibrarySubPage(val title: String) {
     LIKED("Liked"),
@@ -108,8 +112,34 @@ fun LibraryScreen(
 
     val audioPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
-    ) { _ ->
-        viewModel.rescanLocalSongs()
+    ) { isGranted ->
+        if (isGranted) {
+            viewModel.rescanLocalSongs()
+        } else {
+            Toast.makeText(
+                context,
+                "Audio permission is required to scan local music on this phone",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (!hasAutoRequestedAudioPermInSession) {
+            val perm = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                android.Manifest.permission.READ_MEDIA_AUDIO
+            } else {
+                android.Manifest.permission.READ_EXTERNAL_STORAGE
+            }
+            val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                perm
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            hasAutoRequestedAudioPermInSession = true
+            if (!granted) {
+                audioPermLauncher.launch(perm)
+            }
+        }
     }
 
     var selectedSection by rememberSaveable { mutableStateOf<LibrarySubPage?>(null) }
@@ -472,6 +502,14 @@ fun LibraryScreen(
                         else favoriteSongs.sortedByDescending { it.title.lowercase() }
                     },
                     onPlaySong = onPlaySong,
+                    onPlayNext = {
+                        viewModel.playNext(it)
+                        Toast.makeText(context, "Playing next: ${it.title}", Toast.LENGTH_SHORT).show()
+                    },
+                    onAddToQueue = {
+                        viewModel.addToQueue(it)
+                        Toast.makeText(context, "Added to queue: ${it.title}", Toast.LENGTH_SHORT).show()
+                    },
                     onAddToPlaylist = { songToAddToPlaylist = it },
                     onRemoveDownload = { songToRemoveDownload = it },
                     onExportFile = { song, fmt -> viewModel.exportSongAsFile(song, fmt) },
@@ -483,6 +521,14 @@ fun LibraryScreen(
                         else downloadedSongs.sortedByDescending { it.title.lowercase() }
                     },
                     onPlaySong = onPlaySong,
+                    onPlayNext = {
+                        viewModel.playNext(it)
+                        Toast.makeText(context, "Playing next: ${it.title}", Toast.LENGTH_SHORT).show()
+                    },
+                    onAddToQueue = {
+                        viewModel.addToQueue(it)
+                        Toast.makeText(context, "Added to queue: ${it.title}", Toast.LENGTH_SHORT).show()
+                    },
                     onAddToPlaylist = { songToAddToPlaylist = it },
                     onRemoveDownload = { songToRemoveDownload = it },
                     onExportFile = { song, fmt -> viewModel.exportSongAsFile(song, fmt) },
@@ -494,6 +540,14 @@ fun LibraryScreen(
                         else localSongs.sortedByDescending { it.title.lowercase() }
                     },
                     onPlaySong = onPlaySong,
+                    onPlayNext = {
+                        viewModel.playNext(it)
+                        Toast.makeText(context, "Playing next: ${it.title}", Toast.LENGTH_SHORT).show()
+                    },
+                    onAddToQueue = {
+                        viewModel.addToQueue(it)
+                        Toast.makeText(context, "Added to queue: ${it.title}", Toast.LENGTH_SHORT).show()
+                    },
                     onAddToPlaylist = { songToAddToPlaylist = it },
                     onRemoveDownload = { songToRemoveDownload = it },
                     onExportFile = { song, fmt -> viewModel.exportSongAsFile(song, fmt) },
@@ -1439,6 +1493,8 @@ private fun OpenTunePlaylistTile(
 fun HybridSongsTab(
     songs: List<PlayableSong>,
     onPlaySong: (List<PlayableSong>, Int) -> Unit,
+    onPlayNext: (PlayableSong) -> Unit = {},
+    onAddToQueue: (PlayableSong) -> Unit = {},
     onAddToPlaylist: (PlayableSong) -> Unit,
     onRemoveDownload: (PlayableSong) -> Unit,
     onExportFile: (PlayableSong, String) -> Unit = { _, _ -> },
@@ -1624,6 +1680,8 @@ fun HybridSongsTab(
                 index = index,
                 song = song,
                 onPlaySong = { onPlaySong(songs, index) },
+                onPlayNext = { onPlayNext(song) },
+                onAddToQueue = { onAddToQueue(song) },
                 onAddToPlaylist = { onAddToPlaylist(song) },
                 onRemoveDownload = { onRemoveDownload(song) },
                 onExportFile = { fmt -> onExportFile(song, fmt) }
@@ -1637,6 +1695,8 @@ fun HybridSongItem(
     index: Int = 0,
     song: PlayableSong,
     onPlaySong: () -> Unit,
+    onPlayNext: () -> Unit = {},
+    onAddToQueue: () -> Unit = {},
     onAddToPlaylist: () -> Unit,
     onRemoveDownload: () -> Unit,
     onExportFile: (String) -> Unit = {}
@@ -1713,6 +1773,16 @@ fun HybridSongItem(
                     onDismissRequest = { showMenu = false },
                     modifier = Modifier.background(MaterialTheme.colorScheme.surface)
                 ) {
+                    DropdownMenuItem(
+                        text = { Text("Play Next", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold) },
+                        leadingIcon = { Icon(Icons.Filled.SkipNext, null, tint = MaterialTheme.colorScheme.primary) },
+                        onClick = { showMenu = false; onPlayNext() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Add to Queue", color = MaterialTheme.colorScheme.onSurface) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                        onClick = { showMenu = false; onAddToQueue() }
+                    )
                     DropdownMenuItem(
                         text = { Text("Add to Playlist", color = MaterialTheme.colorScheme.onSurface) },
                         leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },

@@ -127,10 +127,11 @@ void onError(AAudioStream *, void *user, aaudio_result_t) {
 }
 
 void throwState(JNIEnv *env, const char *message) {
-    env->ThrowNew(env->FindClass("java/lang/IllegalStateException"), message);
+    jclass cls = env->FindClass("java/lang/IllegalStateException");
+    if (cls != nullptr) env->ThrowNew(cls, message);
 }
 
-Exclusive *exclusiveOf(jlong handle) { return reinterpret_cast<Exclusive *>(handle); }
+Exclusive *exclusiveOf(jlong handle) { return handle == 0 ? nullptr : reinterpret_cast<Exclusive *>(handle); }
 
 }  // namespace
 
@@ -138,6 +139,10 @@ extern "C" {
 
 JNIEXPORT jlong JNICALL
 Java_com_myplayer_app_playback_usb_UsbPassNative_exclusiveOpen(JNIEnv *env, jobject, jint rate, jint channels, jint bits, jint device) {
+    if (rate <= 0 || channels <= 0 || (bits != 16 && bits != 24 && bits != 32)) {
+        throwState(env, "invalid exclusive format");
+        return 0;
+    }
     AAudioApi &a = api();
     if (!a.ready) {
         throwState(env, "aaudio unavailable");
@@ -194,29 +199,42 @@ Java_com_myplayer_app_playback_usb_UsbPassNative_exclusiveOpen(JNIEnv *env, jobj
 
 JNIEXPORT jint JNICALL
 Java_com_myplayer_app_playback_usb_UsbPassNative_exclusiveDevice(JNIEnv *, jobject, jlong handle) {
+    Exclusive *e = exclusiveOf(handle);
+    if (!e || !e->stream) return 0;
     AAudioApi &a = api();
-    return a.deviceId ? a.deviceId(exclusiveOf(handle)->stream) : 0;
+    return a.deviceId ? a.deviceId(e->stream) : 0;
 }
 
 JNIEXPORT jint JNICALL
 Java_com_myplayer_app_playback_usb_UsbPassNative_exclusiveCapacity(JNIEnv *, jobject, jlong handle) {
     Exclusive *e = exclusiveOf(handle);
+    if (!e || e->frameBytes == 0) return 0;
     return static_cast<jint>(e->ring.size() / e->frameBytes);
 }
 
 JNIEXPORT jint JNICALL
 Java_com_myplayer_app_playback_usb_UsbPassNative_exclusiveWrite(JNIEnv *env, jobject, jlong handle, jobject buffer, jint offset, jint length) {
     Exclusive *e = exclusiveOf(handle);
+    if (!e) {
+        throwState(env, "invalid exclusive handle");
+        return 0;
+    }
     if (e->lost) {
         throwState(env, "aaudio stream lost");
         return 0;
     }
+    if (!buffer || offset < 0 || length < 0) {
+        throwState(env, "invalid buffer arguments");
+        return 0;
+    }
     auto *data = static_cast<uint8_t *>(env->GetDirectBufferAddress(buffer));
-    if (!data) {
-        throwState(env, "not a direct buffer");
+    jlong cap = env->GetDirectBufferCapacity(buffer);
+    if (!data || cap < 0 || static_cast<jlong>(offset) + static_cast<jlong>(length) > cap) {
+        throwState(env, "not a direct buffer or out of bounds");
         return 0;
     }
     std::lock_guard<std::mutex> guard(e->lock);
+    if (e->ring.empty() || e->frameBytes == 0) return 0;
     size_t take = std::min(static_cast<size_t>(length), e->ring.size() - e->ringSize) / e->frameBytes * e->frameBytes;
     size_t end = (e->ringStart + e->ringSize) % e->ring.size();
     size_t first = std::min(take, e->ring.size() - end);
@@ -229,6 +247,10 @@ Java_com_myplayer_app_playback_usb_UsbPassNative_exclusiveWrite(JNIEnv *env, job
 JNIEXPORT void JNICALL
 Java_com_myplayer_app_playback_usb_UsbPassNative_exclusivePlay(JNIEnv *env, jobject, jlong handle, jboolean playing) {
     Exclusive *e = exclusiveOf(handle);
+    if (!e) {
+        throwState(env, "invalid exclusive handle");
+        return;
+    }
     if (e->lost) {
         throwState(env, "aaudio stream lost");
         return;
@@ -240,6 +262,7 @@ Java_com_myplayer_app_playback_usb_UsbPassNative_exclusivePlay(JNIEnv *env, jobj
 JNIEXPORT void JNICALL
 Java_com_myplayer_app_playback_usb_UsbPassNative_exclusiveFlush(JNIEnv *, jobject, jlong handle) {
     Exclusive *e = exclusiveOf(handle);
+    if (!e) return;
     std::lock_guard<std::mutex> guard(e->lock);
     e->playing = false;
     e->ringStart = 0;
@@ -250,6 +273,10 @@ Java_com_myplayer_app_playback_usb_UsbPassNative_exclusiveFlush(JNIEnv *, jobjec
 JNIEXPORT jlong JNICALL
 Java_com_myplayer_app_playback_usb_UsbPassNative_exclusivePlayed(JNIEnv *env, jobject, jlong handle) {
     Exclusive *e = exclusiveOf(handle);
+    if (!e) {
+        throwState(env, "invalid exclusive handle");
+        return 0;
+    }
     if (e->lost) {
         throwState(env, "aaudio stream lost");
         return 0;
@@ -261,9 +288,12 @@ Java_com_myplayer_app_playback_usb_UsbPassNative_exclusivePlayed(JNIEnv *env, jo
 JNIEXPORT void JNICALL
 Java_com_myplayer_app_playback_usb_UsbPassNative_exclusiveClose(JNIEnv *, jobject, jlong handle) {
     Exclusive *e = exclusiveOf(handle);
+    if (!e) return;
     AAudioApi &a = api();
-    a.stop(e->stream);
-    a.close(e->stream);
+    if (e->stream) {
+        a.stop(e->stream);
+        a.close(e->stream);
+    }
     delete e;
 }
 

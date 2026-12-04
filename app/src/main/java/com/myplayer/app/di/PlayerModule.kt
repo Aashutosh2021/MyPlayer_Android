@@ -63,6 +63,8 @@ class NineSecondChunkDataSource(
     private var currentPosition: Long = 0L
     private var totalStreamEndPosition: Long = C.LENGTH_UNSET.toLong()
     private var bytesRemainingInChunk: Long = 0L
+    private var bytesReadInCurrentChunk: Long = 0L
+    private var currentChunkTargetLength: Long = 0L
     private var isChunkedStream: Boolean = false
     private var isChunkOpen: Boolean = false
 
@@ -79,6 +81,8 @@ class NineSecondChunkDataSource(
     override fun open(dataSpec: DataSpec): Long {
         currentDataSpec = dataSpec
         currentPosition = dataSpec.position
+        bytesReadInCurrentChunk = 0L
+        currentChunkTargetLength = 0L
         totalStreamEndPosition = if (dataSpec.length != C.LENGTH_UNSET.toLong()) {
             dataSpec.position + dataSpec.length
         } else {
@@ -87,7 +91,13 @@ class NineSecondChunkDataSource(
 
         val scheme = dataSpec.uri.scheme ?: ""
         val host = dataSpec.uri.host ?: ""
-        isChunkedStream = (scheme == "http" || scheme == "https") &&
+        val uriPath = dataSpec.uri.path?.lowercase() ?: ""
+        val hasRangeParam = dataSpec.uri.isHierarchical && dataSpec.uri.getQueryParameter("range") != null
+        val bypassChunking = hasRangeParam ||
+            uriPath.endsWith(".m3u8") ||
+            uriPath.endsWith(".mpd")
+        isChunkedStream = !bypassChunking &&
+            (scheme == "http" || scheme == "https") &&
             (host.contains("googlevideo.com") ||
                 dataSpec.length == C.LENGTH_UNSET.toLong() ||
                 dataSpec.length > chunkSizeBytes)
@@ -138,6 +148,9 @@ class NineSecondChunkDataSource(
                     isChunkOpen = false
                 }
 
+                bytesReadInCurrentChunk = 0L
+                currentChunkTargetLength = targetChunkLength
+
                 val chunkSpec = baseSpec.buildUpon()
                     .setPosition(currentPosition)
                     .setLength(targetChunkLength)
@@ -146,35 +159,52 @@ class NineSecondChunkDataSource(
                 val openedBytes = upstream.open(chunkSpec)
                 isChunkOpen = true
 
-                // If RenewingDataSource swapped in a fresh signed URI, adopt it for all subsequent chunks!
+                // If RenewingDataSource swapped in a fresh signed URI, adopt it for all subsequent chunks
+                // unless the container format (itag) changed mid-stream.
+                val currentResolved = baseSpec.uri
                 upstream.uri?.let { activeUri ->
-                    if (activeUri != baseSpec.uri) {
+                    if (activeUri != currentResolved) {
+                        val oldItag = if (currentResolved.isHierarchical) currentResolved.getQueryParameter("itag") else null
+                        val newItag = if (activeUri.isHierarchical) activeUri.getQueryParameter("itag") else null
+                        if (oldItag != null && newItag != null && oldItag != newItag) {
+                            try { upstream.close() } catch (_: Exception) {}
+                            isChunkOpen = false
+                            throw androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException(
+                                403,
+                                null,
+                                null,
+                                emptyMap(),
+                                baseSpec,
+                                byteArrayOf()
+                            )
+                        }
                         currentDataSpec = baseSpec.buildUpon().setUri(activeUri).build()
                     }
                 }
 
-                if (totalStreamEndPosition == C.LENGTH_UNSET.toLong()) {
-                    val headers = upstream.responseHeaders
-                    val contentRange = headers.entries
-                        .firstOrNull { it.key.equals("Content-Range", ignoreCase = true) }
-                        ?.value?.firstOrNull()
-                    if (!contentRange.isNullOrBlank()) {
-                        val totalSize = CONTENT_RANGE_REGEX.find(contentRange)
-                            ?.groupValues?.getOrNull(1)?.toLongOrNull()
-                        if (totalSize != null && totalSize > 0L) {
-                            totalStreamEndPosition = if (baseSpec.length != C.LENGTH_UNSET.toLong()) {
-                                min(totalSize, baseSpec.position + baseSpec.length)
-                            } else {
-                                totalSize
-                            }
-                        }
-                    } else if (openedBytes != C.LENGTH_UNSET.toLong() && openedBytes > targetChunkLength) {
-                        // Server ignored Range and returned 200 OK full stream — stream it directly
-                        // without cutting off after one chunk!
+                val headers = upstream.responseHeaders
+                val contentRange = headers.entries
+                    .firstOrNull { it.key.equals("Content-Range", ignoreCase = true) }
+                    ?.value?.firstOrNull()
+                if (contentRange.isNullOrBlank()) {
+                    // Server ignored Range and returned 200 OK — stream directly without further chunking.
+                    if (totalStreamEndPosition == C.LENGTH_UNSET.toLong() && openedBytes != C.LENGTH_UNSET.toLong()) {
                         totalStreamEndPosition = currentPosition + openedBytes
-                        isChunkedStream = false
-                        bytesRemainingInChunk = openedBytes
-                        return openedBytes > 0L
+                    }
+                    isChunkedStream = false
+                    bytesRemainingInChunk = openedBytes
+                    return openedBytes == C.LENGTH_UNSET.toLong() || openedBytes > 0L
+                }
+
+                if (totalStreamEndPosition == C.LENGTH_UNSET.toLong()) {
+                    val totalSize = CONTENT_RANGE_REGEX.find(contentRange)
+                        ?.groupValues?.getOrNull(1)?.toLongOrNull()
+                    if (totalSize != null && totalSize > 0L) {
+                        totalStreamEndPosition = if (baseSpec.length != C.LENGTH_UNSET.toLong()) {
+                            min(totalSize, baseSpec.position + baseSpec.length)
+                        } else {
+                            totalSize
+                        }
                     }
                 }
 
@@ -195,6 +225,9 @@ class NineSecondChunkDataSource(
                     totalStreamEndPosition = currentPosition
                     bytesRemainingInChunk = 0L
                     return false
+                }
+                if (e.responseCode == 400 || e.responseCode == 403 || e.responseCode == 404 || e.responseCode == 410) {
+                    throw e
                 }
                 lastException = e
                 android.util.Log.w(TAG, "Chunk HTTP ${e.responseCode} at pos=$currentPosition (attempt $attempt/$MAX_CHUNK_RETRIES)")
@@ -234,8 +267,11 @@ class NineSecondChunkDataSource(
                 return C.RESULT_END_OF_INPUT
             }
             val opened = openNextNineSecondChunkWithRetry(isInitialOpen = false)
-            if (!opened || bytesRemainingInChunk <= 0L) {
+            if (!opened || (isChunkedStream && bytesRemainingInChunk <= 0L)) {
                 return C.RESULT_END_OF_INPUT
+            }
+            if (!isChunkedStream) {
+                return upstream.read(buffer, offset, length)
             }
         }
 
@@ -249,7 +285,10 @@ class NineSecondChunkDataSource(
                 isChunkOpen = false
             }
             val reopened = openNextNineSecondChunkWithRetry(isInitialOpen = false)
-            if (!reopened || bytesRemainingInChunk <= 0L) return C.RESULT_END_OF_INPUT
+            if (!reopened || (isChunkedStream && bytesRemainingInChunk <= 0L)) return C.RESULT_END_OF_INPUT
+            if (!isChunkedStream) {
+                return upstream.read(buffer, offset, length)
+            }
             upstream.read(buffer, offset, min(length.toLong(), bytesRemainingInChunk).toInt())
         }
 
@@ -258,13 +297,13 @@ class NineSecondChunkDataSource(
                 try { upstream.close() } catch (_: Exception) {}
                 isChunkOpen = false
             }
-            val hadFullChunk = bytesRemainingInChunk <= 0L
+            val hadFullChunk = currentChunkTargetLength > 0L && bytesReadInCurrentChunk >= currentChunkTargetLength
             bytesRemainingInChunk = 0L
             val moreBytesExpected = (totalStreamEndPosition != C.LENGTH_UNSET.toLong() && currentPosition < totalStreamEndPosition) ||
                 (totalStreamEndPosition == C.LENGTH_UNSET.toLong() && hadFullChunk)
             if (moreBytesExpected) {
                 val opened = openNextNineSecondChunkWithRetry(isInitialOpen = false)
-                if (opened && bytesRemainingInChunk > 0L) {
+                if (opened && (!isChunkedStream || bytesRemainingInChunk > 0L)) {
                     return read(buffer, offset, length)
                 }
             }
@@ -273,6 +312,7 @@ class NineSecondChunkDataSource(
 
         currentPosition += bytesRead
         bytesRemainingInChunk -= bytesRead
+        bytesReadInCurrentChunk += bytesRead
         return bytesRead
     }
 
@@ -283,6 +323,8 @@ class NineSecondChunkDataSource(
     override fun close() {
         currentDataSpec = null
         bytesRemainingInChunk = 0L
+        bytesReadInCurrentChunk = 0L
+        currentChunkTargetLength = 0L
         isChunkedStream = false
         if (isChunkOpen) {
             isChunkOpen = false
@@ -612,6 +654,86 @@ class MyPlayerDeckFactory @Inject constructor(
     }
 }
 
+object YouTubeUserAgentAligner {
+    private const val UA_IOS = "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)"
+    private const val UA_ANDROID_VR = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+    private const val UA_WEB_OR_EMBED = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+
+    fun resolveForHostAndClient(host: String?, clientParam: String?): String? {
+        if (host.isNullOrBlank()) return null
+        val isYtHost = host.contains("googlevideo.com", ignoreCase = true) ||
+            host.contains("youtube.com", ignoreCase = true)
+        if (!isYtHost) return null
+        return when (clientParam) {
+            "IOS" -> UA_IOS
+            "ANDROID_VR" -> UA_ANDROID_VR
+            "TVHTML5_SIMPLY_EMBEDDED_PLAYER", "WEB" -> UA_WEB_OR_EMBED
+            else -> null
+        }
+    }
+
+    fun resolveForUri(uri: Uri?): String? {
+        if (uri == null || !uri.isHierarchical) return null
+        return resolveForHostAndClient(uri.host, uri.getQueryParameter("c"))
+    }
+
+    fun resolveForHttpUrl(url: okhttp3.HttpUrl): String? {
+        return resolveForHostAndClient(url.host, url.queryParameter("c"))
+    }
+}
+
+class YouTubeUserAgentInterceptor : okhttp3.Interceptor {
+    override fun intercept(chain: okhttp3.Interceptor.Chain): okhttp3.Response {
+        val request = chain.request()
+        val alignedUa = YouTubeUserAgentAligner.resolveForHttpUrl(request.url)
+        return if (alignedUa != null) {
+            chain.proceed(
+                request.newBuilder()
+                    .header("User-Agent", alignedUa)
+                    .build()
+            )
+        } else {
+            chain.proceed(request)
+        }
+    }
+}
+
+@UnstableApi
+private class UserAgentAligningDataSource(
+    private val upstream: DataSource
+) : DataSource {
+    override fun addTransferListener(transferListener: TransferListener) {
+        upstream.addTransferListener(transferListener)
+    }
+
+    override fun open(dataSpec: DataSpec): Long {
+        val alignedUa = YouTubeUserAgentAligner.resolveForUri(dataSpec.uri)
+        val effectiveSpec = if (alignedUa != null) {
+            val mergedHeaders = HashMap(dataSpec.httpRequestHeaders).apply {
+                put("User-Agent", alignedUa)
+            }
+            dataSpec.buildUpon().setHttpRequestHeaders(mergedHeaders).build()
+        } else {
+            dataSpec
+        }
+        return upstream.open(effectiveSpec)
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+        upstream.read(buffer, offset, length)
+
+    override fun getUri(): Uri? = upstream.uri
+
+    override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
+
+    override fun close() = upstream.close()
+
+    class Factory(private val upstreamFactory: DataSource.Factory) : DataSource.Factory {
+        override fun createDataSource(): DataSource =
+            UserAgentAligningDataSource(upstreamFactory.createDataSource())
+    }
+}
+
 @UnstableApi
 @Module
 @InstallIn(SingletonComponent::class)
@@ -623,6 +745,7 @@ object PlayerModule {
         return AudioAttributes.Builder()
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .setUsage(C.USAGE_MEDIA)
+            .setSpatializationBehavior(C.SPATIALIZATION_BEHAVIOR_AUTO)
             .build()
     }
 
@@ -639,10 +762,13 @@ object PlayerModule {
             .setConnectTimeoutMs(30_000)
             .setReadTimeoutMs(30_000)
             .setKeepPostFor302Redirects(true)
-            .setUserAgent("com.google.android.youtube/19.29.37 (Linux; U; Android 14) gzip")
+            .setDefaultRequestProperties(
+                mapOf("User-Agent" to "com.google.android.youtube/19.29.37 (Linux; U; Android 14) gzip")
+            )
 
+        val alignedHttpFactory = UserAgentAligningDataSource.Factory(httpDataSourceFactory)
         val renewingHttpFactory = com.myplayer.app.playback.RenewingDataSource.Factory(
-            upstreamFactory = httpDataSourceFactory,
+            upstreamFactory = alignedHttpFactory,
             renewStreamUrl = { failedUrl -> playbackSourceResolverProvider.get().renewExpiredUrlBlocking(failedUrl) }
         )
         val chunkedHttpFactory = NineSecondChunkDataSource.Factory(renewingHttpFactory)

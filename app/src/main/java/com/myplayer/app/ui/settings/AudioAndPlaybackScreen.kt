@@ -53,6 +53,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.myplayer.app.data.preferences.*
 import com.myplayer.app.playback.AudioFeatureManagers
 import com.myplayer.app.playback.dsp.MasterAudioDspProcessor
@@ -77,6 +80,16 @@ fun AudioAndPlaybackScreen(
     var showClarityPresetDialog by remember { mutableStateOf(false) }
     val usbStatus by com.myplayer.app.playback.BitPerfectUsbController.liveStatus.collectAsState()
     var isBatteryUnrestricted by remember { mutableStateOf(featureManagers.isBatteryUnrestricted()) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isBatteryUnrestricted = featureManagers.isBatteryUnrestricted()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     androidx.activity.compose.BackHandler(enabled = currentSubScreen != SubScreen.MAIN) {
         currentSubScreen = SubScreen.MAIN
@@ -479,6 +492,53 @@ fun AudioAndPlaybackScreen(
                     subtitle = "${state.clarityOutputPreset.title} • ${state.clarityOutputPreset.description}",
                     onClick = { showClarityPresetDialog = true }
                 )
+            }
+
+            // 15b. Apple Spatial Audio & Dolby Atmos 360°
+            item {
+                var selectedAtmosMode by remember {
+                    mutableStateOf(com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.dolbyAtmosMode)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsRowToggle(
+                        icon = Icons.Default.SurroundSound,
+                        title = "Dolby Atmos & Spatial 360°",
+                        subtitle = if (state.dolbySurroundAtmos) {
+                            "${selectedAtmosMode.label} • ${selectedAtmosMode.subtitle}"
+                        } else {
+                            "Apple-style 7.1.4 & 360° vocal-object separation (lead vocal locked front, backing vocals revolve 360°)"
+                        },
+                        checked = state.dolbySurroundAtmos,
+                        onCheckedChange = { enabled ->
+                            com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.dolbySurroundEnabled = enabled
+                            com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.pushFx()
+                            com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.saveFineTune(context)
+                            scope.launch { store.setDolbySurroundAtmos(enabled) }
+                        }
+                    )
+                    if (state.dolbySurroundAtmos) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp)
+                        ) {
+                            com.myplayer.app.myplayerfx.audio.DolbyAtmosMode.entries.forEach { modeOption ->
+                                FilterChip(
+                                    selected = selectedAtmosMode == modeOption,
+                                    onClick = {
+                                        selectedAtmosMode = modeOption
+                                        com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.dolbyAtmosMode = modeOption
+                                        com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.pushFx()
+                                        com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.saveFineTune(context)
+                                    },
+                                    label = { Text(modeOption.label, maxLines = 1, fontSize = 12.sp) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             // 16. Clarity Spatial Bypass

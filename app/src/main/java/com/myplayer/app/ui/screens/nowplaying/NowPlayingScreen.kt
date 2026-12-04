@@ -433,7 +433,7 @@ fun NowPlayingScreen(
                         )
                     }
                     DropdownMenuItem(
-                        text = { Text("Audio Quality (${audioQuality.displayBadge})", color = MaterialTheme.colorScheme.onSurface) },
+                        text = { Text("Audio Quality (${effectiveAudioQuality.displayBadge})", color = MaterialTheme.colorScheme.onSurface) },
                         leadingIcon = { Icon(Icons.Filled.GraphicEq, null, tint = MaterialTheme.colorScheme.onSurface) },
                         onClick = { showMoreSheet = false; showQualityDetails = true }
                     )

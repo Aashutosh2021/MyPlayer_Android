@@ -238,7 +238,7 @@ class PlaylistRepository @Inject constructor(
         }
     }
 
-    suspend fun addSongToPlaylist(playlistId: Long, song: PlayableSong, position: Int) = withContext(Dispatchers.IO) {
+    suspend fun addSongToPlaylist(playlistId: Long, song: PlayableSong, position: Int = -1) = withContext(Dispatchers.IO) {
         try {
             when (song) {
                 is PlayableSong.Online -> {
@@ -256,7 +256,14 @@ class PlaylistRepository @Inject constructor(
                     songDao.insertSongs(listOf(song.entity))
                 }
             }
-            playlistDao.insertSongToPlaylist(PlaylistSongCrossReference(playlistId, song.id, position))
+            val effectivePosition = if (position >= 0) {
+                position
+            } else {
+                val existing = playlistDao.getAllPlaylistSongsSync().filter { it.playlistId == playlistId }
+                val nextAfterMax = (existing.maxOfOrNull { it.position } ?: -1) + 1
+                maxOf(existing.size, nextAfterMax)
+            }
+            playlistDao.insertSongToPlaylist(PlaylistSongCrossReference(playlistId, song.id, effectivePosition))
         } catch (e: Exception) {
             android.util.Log.e("PlaylistRepository", "Failed to add song ${song.id} to playlist $playlistId", e)
         }

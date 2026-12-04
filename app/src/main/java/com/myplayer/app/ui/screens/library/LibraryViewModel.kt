@@ -1,5 +1,6 @@
 package com.myplayer.app.ui.screens.library
 
+import com.myplayer.app.playback.MusicController
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.myplayer.app.data.local.dao.PlayedSongHistoryDao
@@ -12,6 +13,7 @@ import com.myplayer.app.data.online.InnertubeApi
 import com.myplayer.app.data.online.model.OnlineSong
 import com.myplayer.app.data.repository.DownloadRepository
 import com.myplayer.app.data.repository.HybridLibraryRepository
+import com.myplayer.app.data.repository.MediaScanner
 import com.myplayer.app.data.repository.MusicRepository
 import com.myplayer.app.data.repository.PlayableSong
 import com.myplayer.app.data.repository.PlaylistRepository
@@ -38,12 +40,51 @@ class LibraryViewModel @Inject constructor(
     private val settingsDataStore: SettingsDataStore,
     private val innertubeApi: InnertubeApi,
     val spotifyManager: SpotifyIntegrationManager,
-    val youtubeManager: YouTubeIntegrationManager
+    val youtubeManager: YouTubeIntegrationManager,
+    private val musicController: MusicController,
+    private val mediaScanner: MediaScanner
 ) : ViewModel() {
+
+    private fun PlayableSong.toSongEntity(): SongEntity = when (this) {
+        is PlayableSong.Local -> entity
+        is PlayableSong.Downloaded -> SongEntity(
+            id = entity.id,
+            title = entity.title,
+            artist = entity.artist,
+            album = entity.album.ifBlank { "Downloads" },
+            duration = entity.durationMs,
+            path = entity.localPath,
+            albumArt = entity.thumbnailUrl,
+            dateAdded = entity.downloadedAt,
+            videoId = entity.id
+        )
+        is PlayableSong.Online -> SongEntity(
+            id = id,
+            title = title,
+            artist = artist,
+            album = "Online",
+            duration = durationMs,
+            path = "online://$id",
+            albumArt = thumbnailUrl,
+            dateAdded = System.currentTimeMillis(),
+            videoId = id
+        )
+    }
+
+    fun playNext(song: PlayableSong) {
+        musicController.playSongNext(song.toSongEntity())
+    }
+
+    fun addToQueue(song: PlayableSong) {
+        musicController.addSongToQueue(song.toSongEntity())
+    }
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
-            repository.rescanAllFolders()
+            val hasFolders = repository.getAllFolders().first().isNotEmpty()
+            if (mediaScanner.hasAudioPermission() || hasFolders) {
+                repository.rescanAllFolders()
+            }
         }
     }
 
@@ -170,7 +211,17 @@ class LibraryViewModel @Inject constructor(
             _isScanningLocal.value = true
             try {
                 repository.addFolder(uri, name)
-                _importStatusMessage.value = "Added local folder '$name' & scanned audio files!"
+                val count = repository.getAllSongs().first().count { song ->
+                    !song.path.startsWith("online://") &&
+                        !song.path.startsWith("http") &&
+                        !song.id.startsWith("spotify:") &&
+                        (song.id.startsWith("local_") || song.videoId.isNullOrBlank())
+                }
+                _importStatusMessage.value = if (count > 0) {
+                    "Added local folder '$name' ($count local ${if (count == 1) "file" else "files"} indexed)!"
+                } else {
+                    "Added local folder '$name', but no audio files were found."
+                }
             } catch (e: Exception) {
                 _importStatusMessage.value = com.myplayer.app.playback.userErrorMessage("Failed to scan selected folder.", e)
             } finally {
@@ -183,8 +234,23 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             _isScanningLocal.value = true
             try {
+                val hasFolders = repository.getAllFolders().first().isNotEmpty()
+                if (!mediaScanner.hasAudioPermission() && !hasFolders) {
+                    _importStatusMessage.value = "Audio permission is required to scan local music on this phone."
+                    return@launch
+                }
                 repository.rescanAllFolders()
-                _importStatusMessage.value = "Scanned local storage for audio files!"
+                val count = repository.getAllSongs().first().count { song ->
+                    !song.path.startsWith("online://") &&
+                        !song.path.startsWith("http") &&
+                        !song.id.startsWith("spotify:") &&
+                        (song.id.startsWith("local_") || song.videoId.isNullOrBlank())
+                }
+                _importStatusMessage.value = if (count > 0) {
+                    "Found $count local audio ${if (count == 1) "file" else "files"}!"
+                } else {
+                    "No local audio files found on this device. Try selecting a folder."
+                }
             } catch (e: Exception) {
                 _importStatusMessage.value = com.myplayer.app.playback.userErrorMessage("Couldn't scan local audio files.", e)
             } finally {
@@ -273,8 +339,8 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun addSongToPlaylist(playlistId: Long, song: PlayableSong) {
-        viewModelScope.launch { 
-            repository.addSongToPlaylist(playlistId, song, 0)
+        viewModelScope.launch {
+            repository.addSongToPlaylist(playlistId, song, -1)
         }
     }
 

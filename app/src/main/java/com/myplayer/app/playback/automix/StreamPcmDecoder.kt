@@ -2,6 +2,7 @@
 
 package com.myplayer.app.playback.automix
 
+import android.annotation.SuppressLint
 import android.media.MediaCodec
 import android.media.MediaDataSource
 import android.media.MediaExtractor
@@ -16,6 +17,7 @@ import kotlinx.coroutines.ensureActive
 import java.nio.ByteOrder
 import java.nio.ShortBuffer
 import kotlin.coroutines.coroutineContext
+import kotlin.math.roundToInt
 
 /**
  * Decodes a song to 16-bit PCM for the analysers that read whole songs (Crossmix, lyrics auto
@@ -36,6 +38,7 @@ internal object StreamPcmDecoder {
      * decoder's own: for a stream whose first samples are encoder padding it starts below zero,
      * which is what the player skips too.
      */
+    @SuppressLint("InlinedApi")
     suspend fun decode(
         factory: DataSource.Factory,
         uri: Uri,
@@ -61,6 +64,8 @@ internal object StreamPcmDecoder {
             }
             var sampleRate = format.intOr(MediaFormat.KEY_SAMPLE_RATE, 0)
             var channels = format.intOr(MediaFormat.KEY_CHANNEL_COUNT, 0)
+            var pcmEncoding = format.intOr(MediaFormat.KEY_PCM_ENCODING, android.media.AudioFormat.ENCODING_PCM_16BIT)
+            var scratchShorts = ShortArray(0)
             val info = MediaCodec.BufferInfo()
             var inputDone = false
             var reachedEnd = false
@@ -88,16 +93,59 @@ internal object StreamPcmDecoder {
                         val out = codec.outputFormat
                         sampleRate = out.intOr(MediaFormat.KEY_SAMPLE_RATE, sampleRate)
                         channels = out.intOr(MediaFormat.KEY_CHANNEL_COUNT, channels)
-                        val encoding = out.intOr(MediaFormat.KEY_PCM_ENCODING, android.media.AudioFormat.ENCODING_PCM_16BIT)
-                        if (encoding != android.media.AudioFormat.ENCODING_PCM_16BIT) error("decoder gives PCM encoding $encoding")
+                        pcmEncoding = out.intOr(MediaFormat.KEY_PCM_ENCODING, android.media.AudioFormat.ENCODING_PCM_16BIT)
+                        if (pcmEncoding != android.media.AudioFormat.ENCODING_PCM_16BIT &&
+                            pcmEncoding != android.media.AudioFormat.ENCODING_PCM_FLOAT &&
+                            pcmEncoding != android.media.AudioFormat.ENCODING_PCM_24BIT_PACKED &&
+                            pcmEncoding != android.media.AudioFormat.ENCODING_PCM_32BIT
+                        ) {
+                            error("decoder gives PCM encoding $pcmEncoding")
+                        }
                     }
                     outputIndex >= 0 -> {
                         val buffer = codec.getOutputBuffer(outputIndex)
                         if (buffer != null && info.size > 0 && sampleRate > 0 && channels > 0) {
                             buffer.position(info.offset)
                             buffer.limit(info.offset + info.size)
-                            onPcm(buffer.order(ByteOrder.nativeOrder()).asShortBuffer(), channels, sampleRate, info.presentationTimeUs)
-                            lastPresentationUs = info.presentationTimeUs
+                            buffer.order(ByteOrder.nativeOrder())
+                            val pcmShorts: ShortBuffer = when (pcmEncoding) {
+                                android.media.AudioFormat.ENCODING_PCM_FLOAT -> {
+                                    val floatBuf = buffer.asFloatBuffer()
+                                    val count = floatBuf.remaining()
+                                    if (scratchShorts.size < count) scratchShorts = ShortArray(count)
+                                    for (i in 0 until count) {
+                                        val v = floatBuf.get()
+                                        scratchShorts[i] = if (!v.isFinite()) 0
+                                        else (v.coerceIn(-1f, 1f) * 32767f).roundToInt().coerceIn(-32768, 32767).toShort()
+                                    }
+                                    ShortBuffer.wrap(scratchShorts, 0, count)
+                                }
+                                android.media.AudioFormat.ENCODING_PCM_24BIT_PACKED -> {
+                                    val count = buffer.remaining() / 3
+                                    if (scratchShorts.size < count) scratchShorts = ShortArray(count)
+                                    for (i in 0 until count) {
+                                        buffer.get() // LSB
+                                        val mid = buffer.get().toInt() and 0xFF
+                                        val msb = buffer.get().toInt()
+                                        scratchShorts[i] = ((msb shl 8) or mid).toShort()
+                                    }
+                                    ShortBuffer.wrap(scratchShorts, 0, count)
+                                }
+                                android.media.AudioFormat.ENCODING_PCM_32BIT -> {
+                                    val intBuf = buffer.asIntBuffer()
+                                    val count = intBuf.remaining()
+                                    if (scratchShorts.size < count) scratchShorts = ShortArray(count)
+                                    for (i in 0 until count) {
+                                        scratchShorts[i] = (intBuf.get() shr 16).toShort()
+                                    }
+                                    ShortBuffer.wrap(scratchShorts, 0, count)
+                                }
+                                else -> buffer.asShortBuffer()
+                            }
+                            if (pcmShorts.hasRemaining()) {
+                                onPcm(pcmShorts, channels, sampleRate, info.presentationTimeUs)
+                                lastPresentationUs = info.presentationTimeUs
+                            }
                         }
                         codec.releaseOutputBuffer(outputIndex, false)
                         if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
@@ -186,6 +234,9 @@ private class Media3MediaDataSource(
                 return false
             }
             throw error
+        } catch (t: Throwable) {
+            runCatching { next.close() }
+            throw t
         }
         val headers = next.responseHeaders
         totalFromContentRange(headers)?.let { length = it }

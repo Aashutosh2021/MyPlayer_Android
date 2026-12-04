@@ -52,10 +52,10 @@ class CrossmixAnalysisRepository @Inject constructor(
     }.asCoroutineDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
-    // stops the background analysis thread when the service destroys
+    // cancels active child jobs and clears memory caches without destroying the singleton scope/dispatcher
     fun release() {
-        scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
-        dispatcher.close()
+        scope.coroutineContext[kotlinx.coroutines.Job]?.children?.forEach { it.cancel() }
+        inFlight.clear()
         memory.evictAll()
         bpmCache.evictAll()
     }

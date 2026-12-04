@@ -255,7 +255,6 @@ class DownloadRepository @Inject constructor(
 
             // 2. Save ONLY to the configured download/local folder path when set
             val targetFolderUriStr = preferencesManager.downloadFolderUri.firstOrNull()?.takeIf { it.isNotBlank() }
-                ?: folderDao.getFoldersSync().lastOrNull()?.uri?.takeIf { it.isNotBlank() }
 
             if (!targetFolderUriStr.isNullOrBlank()) {
                 try {
@@ -427,6 +426,7 @@ class DownloadRepository @Inject constructor(
         useDownloadsCollection: Boolean
     ): Uri? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        var insertedUri: Uri? = null
         return try {
             val collectionUri = if (useDownloadsCollection) {
                 MediaStore.Downloads.EXTERNAL_CONTENT_URI
@@ -446,14 +446,20 @@ class DownloadRepository @Inject constructor(
                 }
             }
             val uri = context.contentResolver.insert(collectionUri, values) ?: return null
-            context.contentResolver.openOutputStream(uri)?.use { out ->
-                FileInputStream(sourceFile).use { input -> input.copyTo(out) }
+            insertedUri = uri
+            val out = context.contentResolver.openOutputStream(uri)
+                ?: throw IOException("Failed to open MediaStore output stream for $uri")
+            out.use { output ->
+                FileInputStream(sourceFile).use { input -> input.copyTo(output) }
             }
             values.clear()
             values.put(MediaStore.MediaColumns.IS_PENDING, 0)
             context.contentResolver.update(uri, values, null, null)
             uri
         } catch (e: Exception) {
+            insertedUri?.let { uri ->
+                runCatching { context.contentResolver.delete(uri, null, null) }
+            }
             Log.w("DownloadRepository", "MediaStore insert failed: ${e.message}")
             null
         }
@@ -483,6 +489,9 @@ class DownloadRepository @Inject constructor(
     }
 
     private suspend fun downloadHttpStreamToFile(videoId: String, streamUrl: String, targetFile: File) {
+        val alignedClient = okHttpClient.newBuilder()
+            .addInterceptor(com.myplayer.app.di.YouTubeUserAgentInterceptor())
+            .build()
         val userAgent = "com.google.android.youtube/19.29.37 (Linux; U; Android 14) gzip"
         val chunkSize = 512L * 1024L
 
@@ -493,10 +502,14 @@ class DownloadRepository @Inject constructor(
                 .addHeader("User-Agent", userAgent)
                 .addHeader("Range", "bytes=0-0")
                 .build()
-            okHttpClient.newCall(headReq).execute().use { response ->
+            alignedClient.newCall(headReq).execute().use { response ->
                 val cr = response.header("Content-Range")
-                totalSize = cr?.substringAfterLast('/')?.toLongOrNull()
-                    ?: (if (response.isSuccessful) response.body?.contentLength() ?: -1L else -1L)
+                val parsedFromRange = cr?.substringAfterLast('/')?.toLongOrNull()
+                totalSize = when {
+                    parsedFromRange != null && parsedFromRange > 0L -> parsedFromRange
+                    response.code == 200 -> response.body?.contentLength()?.takeIf { it > 0L } ?: -1L
+                    else -> -1L
+                }
             }
         } catch (_: Exception) {}
 
@@ -516,7 +529,7 @@ class DownloadRepository @Inject constructor(
                             .addHeader("Range", "bytes=$downloaded-$endOffset")
                             .build()
 
-                        bytesReadThisChunk = okHttpClient.newCall(req).execute().use { response ->
+                        bytesReadThisChunk = alignedClient.newCall(req).execute().use { response ->
                             if (response.code == 416) return@use -1L
                             if (!response.isSuccessful && response.code != 206) throw IOException("HTTP ${response.code}")
                             if (response.code == 200) serverIgnoredRange = true
@@ -713,12 +726,26 @@ class DownloadRepository @Inject constructor(
                 val fileExists = try {
                     if (path.startsWith("content://") || path.startsWith("file://")) {
                         val uri = android.net.Uri.parse(path)
-                        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use {
-                            it.length > 0
-                        } ?: false
+                        if (uri.scheme == "file") {
+                            val f = File(uri.path ?: "")
+                            f.exists() && f.length() > 0L
+                        } else {
+                            val viaAfd = runCatching {
+                                context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
+                                    afd.length == android.content.res.AssetFileDescriptor.UNKNOWN_LENGTH || afd.length > 0L
+                                } ?: false
+                            }.getOrNull()
+                            if (viaAfd == true) {
+                                true
+                            } else {
+                                runCatching {
+                                    context.contentResolver.openInputStream(uri)?.use { true } ?: false
+                                }.getOrDefault(false)
+                            }
+                        }
                     } else {
                         val file = File(path)
-                        file.exists() && file.length() > 0
+                        file.exists() && file.length() > 0L
                     }
                 } catch (e: Exception) {
                     false

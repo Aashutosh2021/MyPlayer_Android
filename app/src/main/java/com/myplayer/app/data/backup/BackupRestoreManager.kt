@@ -329,7 +329,12 @@ class BackupRestoreManager @Inject constructor(
 
         // 1. Restore Preferences
         settingsDataStore.setAutoplayEnabled(backupData.settings.isAutoplayEnabled)
-        preferencesManager.setDownloadFolderUri(backupData.settings.downloadFolderUri)
+        val folderUri = backupData.settings.downloadFolderUri
+        val hasPersistedWritePermission = !folderUri.isNullOrBlank() &&
+            context.contentResolver.persistedUriPermissions.any {
+                it.uri.toString() == folderUri && it.isWritePermission
+            }
+        preferencesManager.setDownloadFolderUri(if (hasPersistedWritePermission) folderUri else null)
 
         // 2. Clear all tables and insert DB rows in a single clean transaction to respect Foreign Key Constraints
         db.withTransaction {
@@ -586,8 +591,12 @@ class BackupRestoreManager @Inject constructor(
             if (checkFileExists(context, altPkgPath)) return altPkgPath
 
             val musicDir = context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: context.filesDir
-            val cleanName = File(originalPath).name.ifBlank {
-                fallbackFileName.replace(Regex("[^a-zA-Z0-9 _\\-\\.]"), "").trim().take(60)
+            val sanitizedFallback = fallbackFileName.replace(Regex("[^a-zA-Z0-9 _\\-\\.]"), "").trim().take(60)
+                .ifBlank { "track.m4a" }
+            val cleanName = if (originalPath.startsWith("content://")) {
+                sanitizedFallback
+            } else {
+                File(originalPath).name.ifBlank { sanitizedFallback }
             }
             val candidate = File(musicDir, cleanName)
             if (candidate.exists() && candidate.length() > 0) return candidate.absolutePath

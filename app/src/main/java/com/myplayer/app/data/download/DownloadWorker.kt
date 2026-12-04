@@ -33,8 +33,29 @@ class DownloadWorker @AssistedInject constructor(
     private val preferencesManager: PreferencesManager,
     private val lyricsRepository: com.myplayer.app.data.lyrics.LyricsRepository,
     private val songDao: SongDao,
-    private val audioTagHelper: AudioTagHelper
+    private val audioTagHelper: AudioTagHelper,
+    private val innertubeApi: com.myplayer.app.data.online.InnertubeApi
 ) : CoroutineWorker(context, workerParams) {
+
+    private val alignedHttpClient: OkHttpClient by lazy {
+        okHttpClient.newBuilder()
+            .addInterceptor(com.myplayer.app.di.YouTubeUserAgentInterceptor())
+            .build()
+    }
+
+    private fun detectContainerFormat(url: String, contentTypeHeader: String?): Pair<String, String> {
+        val urlMime = runCatching {
+            val uri = Uri.parse(url)
+            if (uri.isHierarchical) uri.getQueryParameter("mime") else null
+        }.getOrNull().orEmpty().lowercase()
+        val headerMime = contentTypeHeader.orEmpty().lowercase()
+        val combined = "$urlMime $headerMime"
+        return when {
+            combined.contains("webm") || combined.contains("opus") -> "webm" to "audio/webm"
+            combined.contains("mpeg") || combined.contains("mp3") -> "mp3" to "audio/mpeg"
+            else -> "m4a" to "audio/mp4"
+        }
+    }
 
     companion object {
         const val TAG_DOWNLOAD = "download"
@@ -241,8 +262,6 @@ class DownloadWorker @AssistedInject constructor(
                 .take(60)
 
             val cleanTitle = safeTitle.ifBlank { "track" }
-            val finalFileName = "$cleanTitle [$videoId].m4a"
-            val tmpFileName = "$cleanTitle [$videoId].tmp"
 
             val existing = downloadedSongDao.getById(videoId)
             if (existing != null &&
@@ -277,85 +296,156 @@ class DownloadWorker @AssistedInject constructor(
             var savedPath = ""
             var fileSize = 0L
 
+            var activeStreamUrl = streamUrl
             val userAgent = "com.google.android.youtube/19.29.37 (Linux; U; Android 14) gzip"
             val CHUNK_SIZE = 512L * 1024L // 512 KB chunks for reliable download on slow internet
 
             var totalSize = -1L
-            try {
-                val headReq = Request.Builder()
-                    .url(streamUrl)
-                    .addHeader("User-Agent", userAgent)
-                    .addHeader("Range", "bytes=0-0")
-                    .build()
-                okHttpClient.newCall(headReq).execute().use { response ->
-                    val cr = response.header("Content-Range")
-                    totalSize = cr?.substringAfterLast('/')?.toLongOrNull()
-                        ?: (if (response.isSuccessful) response.body?.contentLength() ?: -1L else -1L)
-                }
-            } catch (e: Exception) {
-                Log.e("DownloadWorker", "Failed to fetch file size", e)
-            }
-
-            suspend fun downloadToStream(out: java.io.OutputStream, startOffset: Long): Long {
-                var downloaded = startOffset
-                var serverIgnoredRange = false
-                while (true) {
-                    if (isStopped) throw IOException("Stopped by user")
-                    val endOffset = if (totalSize > 0) minOf(downloaded + CHUNK_SIZE - 1, totalSize - 1) else downloaded + CHUNK_SIZE - 1
-
-                    var bytesReadThisChunk = -1L
-                    var lastErr: Exception? = null
-                    for (attempt in 1..4) {
-                        try {
-                            val req = Request.Builder()
-                                .url(streamUrl)
-                                .addHeader("User-Agent", userAgent)
-                                .addHeader("Range", "bytes=$downloaded-$endOffset")
-                                .build()
-
-                            bytesReadThisChunk = withContext(Dispatchers.IO) {
-                                okHttpClient.newCall(req).execute().use { response ->
-                                    if (response.code == 416) return@use -1L
-                                    if (!response.isSuccessful && response.code != 206) throw IOException("HTTP ${response.code}")
-                                    if (response.code == 200) {
-                                        serverIgnoredRange = true
-                                    }
-                                    val body = response.body ?: throw IOException("Empty body")
-                                    val stream = body.byteStream()
-                                    val buf = ByteArray(8192)
-                                    var readThisChunk = 0L
-                                    while (true) {
-                                        val r = stream.read(buf)
-                                        if (r == -1) break
-                                        out.write(buf, 0, r)
-                                        readThisChunk += r
-                                    }
-                                    readThisChunk
-                                }
-                            }
-                            lastErr = null
-                            break
-                        } catch (e: Exception) {
-                            lastErr = e
-                            if (attempt < 4) kotlinx.coroutines.delay(500L * attempt)
+            var probeContentType: String? = null
+            var probeRetriedAfterRenewal = false
+            while (true) {
+                try {
+                    val headReq = Request.Builder()
+                        .url(activeStreamUrl)
+                        .addHeader("User-Agent", userAgent)
+                        .addHeader("Range", "bytes=0-0")
+                        .build()
+                    val probeCode = alignedHttpClient.newCall(headReq).execute().use { response ->
+                        if ((response.code == 403 || response.code == 410) && !probeRetriedAfterRenewal) {
+                            return@use response.code
+                        }
+                        probeContentType = response.header("Content-Type")
+                        val cr = response.header("Content-Range")
+                        val parsedFromRange = cr?.substringAfterLast('/')?.toLongOrNull()
+                        totalSize = when {
+                            parsedFromRange != null && parsedFromRange > 0L -> parsedFromRange
+                            response.code == 200 -> response.body?.contentLength()?.takeIf { it > 0L } ?: -1L
+                            else -> -1L
+                        }
+                        response.code
+                    }
+                    if ((probeCode == 403 || probeCode == 410) && !probeRetriedAfterRenewal) {
+                        probeRetriedAfterRenewal = true
+                        val refreshed = innertubeApi.getStreamUrl(videoId, forceRefresh = true)
+                        if (!refreshed.isNullOrBlank()) {
+                            activeStreamUrl = refreshed
+                            continue
                         }
                     }
-                    if (lastErr != null) throw lastErr
-
-                    if (bytesReadThisChunk <= 0L) break
-                    downloaded += bytesReadThisChunk
-                    if (totalSize > 0) {
-                        val prog = ((downloaded.toFloat() / totalSize) * 100).toInt()
-                        setProgress(workDataOf(KEY_PROGRESS to prog.coerceIn(0, 99)))
-                    } else {
-                        setProgress(workDataOf(KEY_PROGRESS to 50))
-                    }
-
-                    if (serverIgnoredRange) break
-                    if (totalSize > 0 && downloaded >= totalSize) break
-                    if (bytesReadThisChunk < CHUNK_SIZE && totalSize == -1L) break
+                } catch (e: Exception) {
+                    Log.e("DownloadWorker", "Failed to fetch file size", e)
                 }
-                return downloaded
+                break
+            }
+
+            val (containerExt, containerMime) = detectContainerFormat(activeStreamUrl, probeContentType)
+            val finalFileName = "$cleanTitle [$videoId].$containerExt"
+            val tmpFileName = "$cleanTitle [$videoId].tmp"
+
+            suspend fun downloadToStream(
+                initialOut: java.io.OutputStream,
+                startOffset: Long,
+                onResetForFull200: (() -> java.io.OutputStream)? = null
+            ): Long {
+                var out = initialOut
+                var downloaded = startOffset
+                var serverIgnoredRange = false
+                var renewedDuringTransfer = false
+                try {
+                    while (true) {
+                        if (isStopped) throw IOException("Stopped by user")
+                        val endOffset = if (totalSize > 0) minOf(downloaded + CHUNK_SIZE - 1, totalSize - 1) else downloaded + CHUNK_SIZE - 1
+
+                        var bytesReadThisChunk = -1L
+                        var lastErr: Exception? = null
+                        var attempt = 1
+                        while (attempt <= 4) {
+                            try {
+                                val req = Request.Builder()
+                                    .url(activeStreamUrl)
+                                    .addHeader("User-Agent", userAgent)
+                                    .addHeader("Range", "bytes=$downloaded-$endOffset")
+                                    .build()
+
+                                var needsRenewalRetry = false
+                                bytesReadThisChunk = withContext(Dispatchers.IO) {
+                                    alignedHttpClient.newCall(req).execute().use { response ->
+                                        if ((response.code == 403 || response.code == 410) && !renewedDuringTransfer) {
+                                            needsRenewalRetry = true
+                                            return@use -2L
+                                        }
+                                        if (response.code == 416) return@use -1L
+                                        if (!response.isSuccessful && response.code != 206) throw IOException("HTTP ${response.code}")
+                                        if (response.code == 200) {
+                                            serverIgnoredRange = true
+                                            if (downloaded > 0L) {
+                                                if (onResetForFull200 != null) {
+                                                    runCatching { out.close() }
+                                                    out = onResetForFull200()
+                                                    downloaded = 0L
+                                                } else {
+                                                    throw IOException("Server returned HTTP 200 mid-stream ignoring Range")
+                                                }
+                                            }
+                                        }
+                                        val body = response.body ?: throw IOException("Empty body")
+                                        val stream = body.byteStream()
+                                        val buf = ByteArray(8192)
+                                        var readThisChunk = 0L
+                                        while (true) {
+                                            val r = stream.read(buf)
+                                            if (r == -1) break
+                                            out.write(buf, 0, r)
+                                            readThisChunk += r
+                                        }
+                                        readThisChunk
+                                    }
+                                }
+                                if (needsRenewalRetry) {
+                                    renewedDuringTransfer = true
+                                    val refreshed = innertubeApi.getStreamUrl(videoId, forceRefresh = true)
+                                        ?: throw IOException("Failed to refresh expired stream URL")
+                                    val oldItag = runCatching {
+                                        Uri.parse(activeStreamUrl).takeIf { it.isHierarchical }?.getQueryParameter("itag")
+                                    }.getOrNull()
+                                    val newItag = runCatching {
+                                        Uri.parse(refreshed).takeIf { it.isHierarchical }?.getQueryParameter("itag")
+                                    }.getOrNull()
+                                    if (downloaded > 0L && oldItag != null && newItag != null && oldItag != newItag) {
+                                        throw IOException("Stream itag changed ($oldItag -> $newItag) on renewal")
+                                    }
+                                    activeStreamUrl = refreshed
+                                    lastErr = null
+                                    continue
+                                }
+                                lastErr = null
+                                break
+                            } catch (e: Exception) {
+                                lastErr = e
+                                if (attempt < 4) kotlinx.coroutines.delay(500L * attempt)
+                                attempt++
+                            }
+                        }
+                        if (lastErr != null) throw lastErr
+
+                        if (bytesReadThisChunk <= 0L) break
+                        downloaded += bytesReadThisChunk
+                        if (totalSize > 0) {
+                            val prog = ((downloaded.toFloat() / totalSize) * 100).toInt()
+                            setProgress(workDataOf(KEY_PROGRESS to prog.coerceIn(0, 99)))
+                        } else {
+                            setProgress(workDataOf(KEY_PROGRESS to 50))
+                        }
+
+                        if (serverIgnoredRange) break
+                        if (totalSize > 0 && downloaded >= totalSize) break
+                        if (bytesReadThisChunk < CHUNK_SIZE && totalSize == -1L) break
+                    }
+                    out.flush()
+                    return downloaded
+                } finally {
+                    runCatching { out.close() }
+                }
             }
 
             if (hasCustomFolder) {
@@ -364,20 +454,25 @@ class DownloadWorker @AssistedInject constructor(
                     ?: return Result.failure(workDataOf(KEY_ERROR to "Could not access custom folder"))
 
                 rootDoc.findFile(tmpFileName)?.delete()
-                val tmpDoc = rootDoc.createFile("application/octet-stream", tmpFileName)
+                val tmpDoc = rootDoc.createFile(containerMime, tmpFileName)
                     ?: return Result.failure(workDataOf(KEY_ERROR to "Could not create temp file"))
                 tmpDocToClean = tmpDoc
 
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(tmpDoc.uri)?.use { out ->
-                        downloadToStream(out, 0L)
-                    }
+                val safOut = context.contentResolver.openOutputStream(tmpDoc.uri)
+                    ?: throw IOException("Could not open output stream for custom download folder")
+                val writtenBytes = withContext(Dispatchers.IO) {
+                    downloadToStream(safOut, 0L)
                 }
 
                 rootDoc.findFile(finalFileName)?.delete()
-                tmpDoc.renameTo(finalFileName)
-                savedPath = tmpDoc.uri.toString()
-                fileSize = tmpDoc.length()
+                val renamed = tmpDoc.renameTo(finalFileName)
+                if (!renamed) {
+                    Log.w("DownloadWorker", "SAF renameTo($finalFileName) failed; keeping ${tmpDoc.uri}")
+                }
+                val resultDoc = if (renamed) (rootDoc.findFile(finalFileName) ?: tmpDoc) else tmpDoc
+                tmpDocToClean = resultDoc
+                savedPath = resultDoc.uri.toString()
+                fileSize = resultDoc.length().let { if (it > 0L) it else writtenBytes }
             } else {
                 val musicDir = context.getExternalFilesDir(android.os.Environment.DIRECTORY_MUSIC) ?: context.filesDir
                 musicDir.mkdirs()
@@ -392,9 +487,11 @@ class DownloadWorker @AssistedInject constructor(
                 }
 
                 withContext(Dispatchers.IO) {
-                    java.io.FileOutputStream(tempFile, alreadyDownloaded > 0L).use { out ->
-                        downloadToStream(out, alreadyDownloaded)
-                    }
+                    downloadToStream(
+                        initialOut = java.io.FileOutputStream(tempFile, alreadyDownloaded > 0L),
+                        startOffset = alreadyDownloaded,
+                        onResetForFull200 = { java.io.FileOutputStream(tempFile, false) }
+                    )
                 }
 
                 if (!tempFile.renameTo(destFile)) {

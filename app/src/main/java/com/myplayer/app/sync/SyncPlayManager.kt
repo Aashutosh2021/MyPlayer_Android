@@ -54,6 +54,7 @@ class SyncPlayManager @Inject constructor(
     private var advertiseJob: Job? = null
     private var discoveryJob: Job? = null
     private var slavePrepareJob: Job? = null
+    private var scheduledStartJob: Job? = null
 
     private var pendingTrack: SongEntity? = null
     private var pendingStartPositionMs: Long = 0L
@@ -232,6 +233,7 @@ class SyncPlayManager @Inject constructor(
     }
 
     private fun initiateMasterSyncTrack(song: SongEntity, startPositionMs: Long) {
+        scheduledStartJob?.cancel(); scheduledStartJob = null
         pendingTrack = song
         pendingStartPositionMs = startPositionMs
         isMasterPrepared = false
@@ -345,7 +347,8 @@ class SyncPlayManager @Inject constructor(
             )
         )
 
-        managerScope.launch {
+        scheduledStartJob?.cancel()
+        scheduledStartJob = managerScope.launch {
             delay(leadMs)
             Log.i(TAG, "SYNC START:\ndevice=Master\nposition=$startPos")
             musicController.startPreparedSyncPlayback(startPos)
@@ -633,8 +636,9 @@ class SyncPlayManager @Inject constructor(
             }
 
             is SyncMessage.PlayAt -> {
+                scheduledStartJob?.cancel()
                 updateState { it.copy(playbackState = SyncPlaybackState.SCHEDULED) }
-                managerScope.launch {
+                scheduledStartJob = managerScope.launch {
                     delay(message.startDelayMs)
                     Log.i(TAG, "SYNC START:\ndevice=Slave\nposition=${message.positionMs}")
                     musicController.startPreparedSyncPlayback(message.positionMs)
@@ -643,6 +647,7 @@ class SyncPlayManager @Inject constructor(
             }
 
             is SyncMessage.Pause -> {
+                scheduledStartJob?.cancel(); scheduledStartJob = null
                 musicController.pause()
                 updateState { it.copy(playbackState = SyncPlaybackState.PAUSED) }
             }
@@ -695,6 +700,7 @@ class SyncPlayManager @Inject constructor(
     // ---------------------------------------------------------------
 
     private fun handleSlaveTrackPrepare(message: SyncMessage.TrackPrepare) {
+        scheduledStartJob?.cancel(); scheduledStartJob = null
         slavePrepareJob?.cancel()
         val resolvedArt = message.albumArt ?: message.videoId?.let { "https://img.youtube.com/vi/$it/hqdefault.jpg" }
         val ref = SyncTrackRef(
@@ -963,6 +969,7 @@ class SyncPlayManager @Inject constructor(
         // the user pauses during an active Wi-Fi room.
         if (!inSyncCommand.compareAndSet(false, true)) return
         try {
+            scheduledStartJob?.cancel(); scheduledStartJob = null
             musicController.pause()
             if (_uiState.value.role == SyncRole.MASTER) {
                 sendMessage(
@@ -1054,6 +1061,7 @@ class SyncPlayManager @Inject constructor(
 
     fun stop() {
         musicController.syncPlaybackInterceptor = null
+        scheduledStartJob?.cancel(); scheduledStartJob = null
         slavePrepareJob?.cancel(); slavePrepareJob = null
         discoveryJob?.cancel(); discoveryJob = null
         advertiseJob?.cancel(); advertiseJob = null

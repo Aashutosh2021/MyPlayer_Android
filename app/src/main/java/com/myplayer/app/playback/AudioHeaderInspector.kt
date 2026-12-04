@@ -100,7 +100,11 @@ object AudioHeaderInspector {
                 if (urlOrUri.startsWith("content://")) {
                     context.contentResolver.openInputStream(Uri.parse(urlOrUri))
                 } else {
-                    val path = urlOrUri.removePrefix("file://")
+                    val path = if (urlOrUri.startsWith("file://")) {
+                        Uri.parse(urlOrUri).path ?: urlOrUri.removePrefix("file://")
+                    } else {
+                        urlOrUri
+                    }
                     File(path).takeIf { it.isFile && it.canRead() }?.inputStream()
                 }
             }
@@ -136,7 +140,7 @@ object AudioHeaderInspector {
             } else {
                 null
             }
-            ?: "audio/flac"
+            ?: "audio/*"
 
         var bitrateKbps: Int? = knownBitrate?.takeIf { it > 0 }
         var bitDepth: Int? = null

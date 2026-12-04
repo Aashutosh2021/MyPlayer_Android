@@ -34,7 +34,7 @@
     <!-- Permission to bind to AriaService. Restricted to same-certificate applications -->
     <permission
         android:name="com.myplayer.app.permission.ARIA_CONNECT"
-        android:protectionLevel="normal" />
+        android:protectionLevel="signature" />
     <uses-permission android:name="com.myplayer.app.permission.ARIA_CONNECT" />
     <!-- Android TV / Google TV / Fire TV Support (optional so mobile devices stay compatible) -->
     <uses-feature

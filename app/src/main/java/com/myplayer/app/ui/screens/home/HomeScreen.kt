@@ -1,5 +1,8 @@
 package com.myplayer.app.ui.screens.home
 
+import android.widget.Toast
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.SkipNext
 import java.util.Calendar
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -65,6 +68,8 @@ import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -744,6 +749,14 @@ fun HomeScreen(
                         isPlaying = isPlaying,
                         posterBlockIndex = index,
                         modifier = Modifier.padding(horizontal = 12.dp).slidePopIn(index),
+                        onPlayNext = {
+                            viewModel.playRecommendedSongNext(reco)
+                            Toast.makeText(context, "Playing next: ${reco.title}", Toast.LENGTH_SHORT).show()
+                        },
+                        onAddToQueue = {
+                            viewModel.addRecommendedSongToQueue(reco)
+                            Toast.makeText(context, "Added to queue: ${reco.title}", Toast.LENGTH_SHORT).show()
+                        },
                         onClick = {
                             viewModel.playRecommendedSongs(recommendations, index)
                             onNavigateToNowPlaying()
@@ -762,6 +775,14 @@ fun HomeScreen(
                         isPlaying = isPlaying,
                         posterBlockIndex = index,
                         modifier = Modifier.padding(horizontal = 12.dp).slidePopIn(index),
+                        onPlayNext = {
+                            viewModel.playSongNext(s)
+                            Toast.makeText(context, "Playing next: ${s.title}", Toast.LENGTH_SHORT).show()
+                        },
+                        onAddToQueue = {
+                            viewModel.addSongToQueue(s)
+                            Toast.makeText(context, "Added to queue: ${s.title}", Toast.LENGTH_SHORT).show()
+                        },
                         onClick = {
                             viewModel.playSong(allSongs, index)
                             onNavigateToNowPlaying()
@@ -1487,8 +1508,11 @@ private fun StitchTrackRow(
     isPlaying: Boolean,
     posterBlockIndex: Int = 0,
     modifier: Modifier = Modifier,
+    onPlayNext: (() -> Unit)? = null,
+    onAddToQueue: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
+    var showMenu by remember { mutableStateOf(false) }
     val isCrimsonRow = ThemeState.isCrimsonTheme
     val block = if (isCrimsonRow) crimsonPosterBlock(posterBlockIndex) else null
     val rowShape = themeShape(14.dp)
@@ -1590,16 +1614,40 @@ private fun StitchTrackRow(
             )
         }
 
-        IconButton(
-            onClick = { /* more options */ },
-            modifier = Modifier.size(36.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Filled.MoreVert,
-                contentDescription = "More",
-                tint = subColor,
-                modifier = Modifier.size(18.dp)
-            )
+        Box {
+            IconButton(
+                onClick = { showMenu = true },
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.MoreVert,
+                    contentDescription = "More",
+                    tint = subColor,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            if (showMenu) {
+                DropdownMenu(
+                    expanded = showMenu,
+                    onDismissRequest = { showMenu = false },
+                    modifier = Modifier.background(MaterialTheme.colorScheme.surface)
+                ) {
+                    if (onPlayNext != null) {
+                        DropdownMenuItem(
+                            text = { Text("Play Next", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold) },
+                            leadingIcon = { Icon(Icons.Filled.SkipNext, null, tint = MaterialTheme.colorScheme.primary) },
+                            onClick = { showMenu = false; onPlayNext() }
+                        )
+                    }
+                    if (onAddToQueue != null) {
+                        DropdownMenuItem(
+                            text = { Text("Add to Queue", color = MaterialTheme.colorScheme.onSurface) },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                            onClick = { showMenu = false; onAddToQueue() }
+                        )
+                    }
+                }
+            }
         }
     }
 }

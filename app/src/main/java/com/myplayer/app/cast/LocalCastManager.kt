@@ -1,11 +1,13 @@
 package com.myplayer.app.cast
 
 import android.content.Context
+import android.net.Uri
 import android.net.wifi.WifiManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -58,10 +60,13 @@ class LocalCastManager @Inject constructor(
     private val _activeDevice = MutableStateFlow<CastSpeakerDevice?>(null)
     val activeDevice: StateFlow<CastSpeakerDevice?> = _activeDevice.asStateFlow()
 
+    private val serverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var serverSocket: ServerSocket? = null
     private var serverJob: Job? = null
     @Volatile
     private var currentSourceFile: File? = null
+    @Volatile
+    private var currentContentUri: Uri? = null
     @Volatile
     private var currentRemoteUrl: String? = null
 
@@ -136,16 +141,21 @@ class LocalCastManager @Inject constructor(
     }
 
     suspend fun castTrackToDevice(
-        scope: CoroutineScope,
+        @Suppress("UNUSED_PARAMETER") scope: CoroutineScope? = null,
         device: CastSpeakerDevice,
         title: String,
         artist: String,
         localFile: File? = null,
-        remoteStreamUrl: String? = null
+        remoteStreamUrl: String? = null,
+        contentUri: Uri? = null
     ): Boolean = withContext(Dispatchers.IO) {
-        currentSourceFile = localFile
+        val resolvedFile = localFile
+            ?: contentUri?.takeIf { it.scheme.equals("file", ignoreCase = true) }
+                ?.path?.let { File(it) }?.takeIf { it.exists() }
+        currentSourceFile = resolvedFile
+        currentContentUri = if (resolvedFile == null) contentUri else null
         currentRemoteUrl = remoteStreamUrl
-        val port = ensureHttpServerRunning(scope)
+        val port = ensureHttpServerRunning()
         val lanIp = findLocalIpv4() ?: return@withContext false
         val streamUrl = "http://$lanIp:$port/stream.mp3"
         val controlUrl = device.avTransportControlUrl ?: return@withContext false
@@ -192,11 +202,24 @@ class LocalCastManager @Inject constructor(
         }.getOrDefault(false)
     }
 
-    private fun ensureHttpServerRunning(scope: CoroutineScope): Int {
-        serverSocket?.takeIf { !it.isClosed }?.let { return it.localPort }
+    fun stopCasting() {
+        serverJob?.cancel()
+        serverJob = null
+        runCatching { serverSocket?.close() }
+        serverSocket = null
+        currentSourceFile = null
+        currentContentUri = null
+        currentRemoteUrl = null
+        _activeDevice.value = null
+    }
+
+    private fun ensureHttpServerRunning(): Int {
+        serverSocket?.takeIf { !it.isClosed && serverJob?.isActive == true }?.let { return it.localPort }
+        serverJob?.cancel()
+        runCatching { serverSocket?.close() }
         val ss = ServerSocket(0)
         serverSocket = ss
-        serverJob = scope.launch(Dispatchers.IO) {
+        serverJob = serverScope.launch {
             while (isActive && !ss.isClosed) {
                 val client = runCatching { ss.accept() }.getOrNull() ?: break
                 launch(Dispatchers.IO) { handleHttpClient(client) }
@@ -209,6 +232,7 @@ class LocalCastManager @Inject constructor(
         socket.use { s ->
             val reader = BufferedReader(InputStreamReader(s.getInputStream()))
             val reqLine = reader.readLine() ?: return
+            val isHead = reqLine.startsWith("HEAD", ignoreCase = true)
             var rangeStart = 0L
             while (true) {
                 val line = reader.readLine() ?: break
@@ -220,6 +244,7 @@ class LocalCastManager @Inject constructor(
 
             val out = s.getOutputStream()
             val file = currentSourceFile
+            val uri = currentContentUri
             if (file != null && file.exists()) {
                 val total = file.length()
                 val rem = (total - rangeStart).coerceAtLeast(0L)
@@ -232,23 +257,73 @@ class LocalCastManager @Inject constructor(
                     append("Connection: close\r\n\r\n")
                 }
                 out.write(headers.toByteArray(Charsets.UTF_8))
-                if (!reqLine.startsWith("HEAD")) {
+                if (!isHead) {
                     FileInputStream(file).use { fis ->
-                        if (rangeStart > 0) fis.skip(rangeStart)
+                        if (rangeStart > 0) skipFully(fis, rangeStart)
                         fis.copyTo(out, 16 * 1024)
+                    }
+                }
+            } else if (uri != null) {
+                val mime = context.contentResolver.getType(uri) ?: "audio/mpeg"
+                val total = runCatching {
+                    context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+                }.getOrDefault(-1L)
+                val headers = buildString {
+                    if (total > 0L) {
+                        val rem = (total - rangeStart).coerceAtLeast(0L)
+                        append(if (rangeStart > 0) "HTTP/1.1 206 Partial Content\r\n" else "HTTP/1.1 200 OK\r\n")
+                        append("Content-Type: $mime\r\n")
+                        append("Accept-Ranges: bytes\r\n")
+                        append("Content-Length: $rem\r\n")
+                        if (rangeStart > 0) append("Content-Range: bytes $rangeStart-${total - 1}/$total\r\n")
+                    } else {
+                        append("HTTP/1.1 200 OK\r\n")
+                        append("Content-Type: $mime\r\n")
+                    }
+                    append("Connection: close\r\n\r\n")
+                }
+                out.write(headers.toByteArray(Charsets.UTF_8))
+                if (!isHead) {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        if (rangeStart > 0 && total > 0L) skipFully(input, rangeStart)
+                        input.copyTo(out, 16 * 1024)
                     }
                 }
             } else {
                 val remote = currentRemoteUrl ?: return
                 val reqBuilder = Request.Builder().url(remote)
+                if (isHead) reqBuilder.head()
                 if (rangeStart > 0) reqBuilder.header("Range", "bytes=$rangeStart-")
                 okHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
                     val mime = resp.header("Content-Type") ?: "audio/mp4"
-                    out.write("HTTP/1.1 200 OK\r\nContent-Type: $mime\r\nConnection: close\r\n\r\n".toByteArray())
-                    resp.body?.byteStream()?.copyTo(out, 16 * 1024)
+                    val contentLength = resp.header("Content-Length")
+                    val headers = buildString {
+                        append(if (resp.code == 206) "HTTP/1.1 206 Partial Content\r\n" else "HTTP/1.1 200 OK\r\n")
+                        append("Content-Type: $mime\r\n")
+                        if (!contentLength.isNullOrBlank()) append("Content-Length: $contentLength\r\n")
+                        resp.header("Content-Range")?.let { append("Content-Range: $it\r\n") }
+                        append("Connection: close\r\n\r\n")
+                    }
+                    out.write(headers.toByteArray(Charsets.UTF_8))
+                    if (!isHead) {
+                        resp.body?.byteStream()?.copyTo(out, 16 * 1024)
+                    }
                 }
             }
             out.flush()
+        }
+    }
+
+    private fun skipFully(input: java.io.InputStream, bytesToSkip: Long) {
+        var remaining = bytesToSkip
+        while (remaining > 0L) {
+            val skipped = input.skip(remaining)
+            if (skipped <= 0L) {
+                if (input.read() == -1) break
+                remaining--
+            } else {
+                remaining -= skipped
+            }
         }
     }
 

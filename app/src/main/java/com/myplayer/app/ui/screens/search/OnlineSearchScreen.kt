@@ -1,5 +1,9 @@
 package com.myplayer.app.ui.screens.search
 
+import android.widget.Toast
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.RectangleShape
 import com.myplayer.app.ui.theme.CrimsonDayBg
 import com.myplayer.app.ui.theme.CrimsonDayInk
@@ -62,6 +66,7 @@ fun OnlineSearchScreen(
     val downloadedIds by viewModel.downloadedIds.collectAsStateWithLifecycle()
     val downloadProgress by viewModel.downloadProgress.collectAsStateWithLifecycle()
     val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
 
     val searchResults = viewModel.searchResults.collectAsLazyPagingItems()
@@ -278,6 +283,14 @@ fun OnlineSearchScreen(
                 },
                 onDownloadClick = { song -> viewModel.downloadSong(song) },
                 onExportFileClick = { song, fmt -> viewModel.exportSongAsFile(song, fmt) },
+                onPlayNextClick = { song ->
+                    viewModel.playNext(song)
+                    Toast.makeText(context, "Playing next: ${song.title}", Toast.LENGTH_SHORT).show()
+                },
+                onAddToQueueClick = { song ->
+                    viewModel.addToQueue(song)
+                    Toast.makeText(context, "Added to queue: ${song.title}", Toast.LENGTH_SHORT).show()
+                },
                 onAddToPlaylistClick = { song -> songToAddToPlaylist = song },
                 onRemoveDownloadClick = { songToRemoveDownload = it },
                 onAddAllClick = { showAddAllDialog = true },
@@ -487,6 +500,8 @@ fun OnlineResultsList(
     onPlayClick: (OnlineSong, List<OnlineSong>) -> Unit,
     onDownloadClick: (OnlineSong) -> Unit,
     onExportFileClick: (OnlineSong, String) -> Unit = { _, _ -> },
+    onPlayNextClick: (OnlineSong) -> Unit = {},
+    onAddToQueueClick: (OnlineSong) -> Unit = {},
     onAddToPlaylistClick: (OnlineSong) -> Unit,
     onRemoveDownloadClick: (OnlineSong) -> Unit,
     onAddAllClick: () -> Unit,
@@ -589,6 +604,8 @@ fun OnlineResultsList(
                 },
                 onDownloadClick = { onDownloadClick(song) },
                 onExportFileClick = { fmt -> onExportFileClick(song, fmt) },
+                onPlayNextClick = { onPlayNextClick(song) },
+                onAddToQueueClick = { onAddToQueueClick(song) },
                 onAddToPlaylistClick = { onAddToPlaylistClick(song) },
                 onRemoveDownloadClick = { onRemoveDownloadClick(song) }
             )
@@ -619,6 +636,8 @@ fun OnlineSongCard(
     onPlayClick: () -> Unit,
     onDownloadClick: () -> Unit,
     onExportFileClick: (String) -> Unit = {},
+    onPlayNextClick: () -> Unit = {},
+    onAddToQueueClick: () -> Unit = {},
     onAddToPlaylistClick: () -> Unit,
     onRemoveDownloadClick: () -> Unit
 ) {
@@ -777,6 +796,22 @@ fun OnlineSongCard(
                         onDismissRequest = { showMenu = false },
                         modifier = Modifier.background(MaterialTheme.colorScheme.surface)
                     ) {
+                        DropdownMenuItem(
+                            text = { Text("Play Next", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold) },
+                            leadingIcon = { Icon(Icons.Filled.SkipNext, null, tint = MaterialTheme.colorScheme.primary) },
+                            onClick = {
+                                showMenu = false
+                                onPlayNextClick()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Add to Queue", color = MaterialTheme.colorScheme.onSurface) },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                            onClick = {
+                                showMenu = false
+                                onAddToQueueClick()
+                            }
+                        )
                         DropdownMenuItem(
                             text = { Text("Add to Playlist", color = MaterialTheme.colorScheme.onSurface) },
                             leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },

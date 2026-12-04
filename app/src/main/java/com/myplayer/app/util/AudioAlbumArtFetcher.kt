@@ -70,6 +70,28 @@ class AudioAlbumArtFetcher(
 
         // 2. Handle content:// URIs (MediaStore / SAF custom download folder)
         if (data.scheme == "content") {
+            val uriStr = data.toString()
+            val isDirectImageUri = uriStr.contains("/albumart/", ignoreCase = true) ||
+                runCatching { context.contentResolver.getType(data) }
+                    .getOrNull()
+                    ?.startsWith("image/", ignoreCase = true) == true
+            if (isDirectImageUri) {
+                try {
+                    val bitmap = context.contentResolver.openInputStream(data)?.use { stream ->
+                        BitmapFactory.decodeStream(stream)
+                    }
+                    if (bitmap != null) {
+                        return DrawableResult(
+                            drawable = BitmapDrawable(context.resources, bitmap),
+                            isSampled = false,
+                            dataSource = DataSource.DISK
+                        )
+                    }
+                } catch (_: Exception) {
+                    // Fall through to loadThumbnail / MediaMetadataRetriever
+                }
+            }
+
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 try {
                     val bitmap = context.contentResolver.loadThumbnail(

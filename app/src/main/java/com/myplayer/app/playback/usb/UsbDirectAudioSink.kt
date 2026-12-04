@@ -57,6 +57,7 @@ class UsbDirectAudioSink(
     private var scratch: ByteBuffer? = null
     private var nativeResampler: com.myplayer.app.playback.dsp.UsbBitPerfectFormatProcessor? = null
     private var nativeResamplerActive: Boolean = false
+    private var nativeResamplerOutEncoding: Int = C.ENCODING_INVALID
 
     private var currentVolume: Float = 1f
     private var savedSkipSilence: Boolean = false
@@ -132,14 +133,17 @@ class UsbDirectAudioSink(
                 resampler.flush()
                 nativeResamplerActive = procOut != androidx.media3.common.audio.AudioProcessor.AudioFormat.NOT_SET &&
                     procOut.sampleRate == activeNative.sampleRate
+                nativeResamplerOutEncoding = if (nativeResamplerActive) procOut.encoding else C.ENCODING_INVALID
             } else {
                 nativeResampler?.reset()
                 nativeResamplerActive = false
+                nativeResamplerOutEncoding = C.ENCODING_INVALID
             }
             return
         }
         nativeResampler?.reset()
         nativeResamplerActive = false
+        nativeResamplerOutEncoding = C.ENCODING_INVALID
 
         // Wait briefly for kernel snd-usb-audio rebind if a previous Direct USB stream just released.
         controller.waitForUsbHandbackIfNeeded()
@@ -198,7 +202,14 @@ class UsbDirectAudioSink(
                     buffer
                 }
                 val pcmFormat = if (nativeResamplerActive && nativeResampler != null) {
-                    format.buildUpon().setSampleRate(transport.sampleRate).build()
+                    format.buildUpon()
+                        .setSampleRate(transport.sampleRate)
+                        .apply {
+                            if (nativeResamplerOutEncoding != C.ENCODING_INVALID) {
+                                setPcmEncoding(nativeResamplerOutEncoding)
+                            }
+                        }
+                        .build()
                 } else {
                     format
                 }
@@ -378,6 +389,7 @@ class UsbDirectAudioSink(
         hapticsAnalyzer?.reset()
         nativeResampler?.reset()
         nativeResamplerActive = false
+        nativeResamplerOutEncoding = C.ENCODING_INVALID
         closeNativeTransport(waitHandback = false)
         configuredFormat = null
         super.reset()
