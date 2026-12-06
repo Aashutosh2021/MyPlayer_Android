@@ -76,7 +76,17 @@ class MainViewModel @Inject constructor(
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val isFavorite: StateFlow<Boolean> = combine(currentSong, currentOnlineSong) { local, online ->
-        local?.id ?: online?.videoId
+        val isLocalDeviceFile = local != null && (
+            local.path.startsWith("/") ||
+                local.path.startsWith("content://") ||
+                local.path.startsWith("file://")
+            )
+        when {
+            isLocalDeviceFile && local != null -> local.id
+            online != null && online.videoId.isNotBlank() -> online.videoId
+            local != null && !local.videoId.isNullOrBlank() -> local.videoId
+            else -> local?.id
+        }
     }.flatMapLatest { songId ->
         if (songId != null) {
             musicRepository.isFavorite(songId)

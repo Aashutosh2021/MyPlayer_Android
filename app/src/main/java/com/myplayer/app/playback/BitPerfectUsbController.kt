@@ -401,6 +401,9 @@ class BitPerfectUsbController @Inject constructor(
                 activeNativeTransportRef?.release()
             }
             applyPreferredUsbRouteToAllPlayers()
+            if (prevBitPerfect != enabled || prevUsb != usbExclusive || prevInternal != internalDirect) {
+                onOutputConfigChanged?.invoke()
+            }
         } else {
             val rebindNeeded = if (activeDac != null && Build.VERSION.SDK_INT >= 34 && activeNativeTransportRef == null) {
                 applyBitPerfectForRate(lastStreamSampleRateHz, lastPcmEncoding, lastChannelCount)

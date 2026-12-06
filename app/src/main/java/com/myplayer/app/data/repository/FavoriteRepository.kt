@@ -56,7 +56,15 @@ class FavoriteRepository @Inject constructor(
                         e.copy(path = safePath)
                     }
                 }
-                songDao.insertSongs(listOf(entityToPersist))
+                // Ensure a complete SongEntity row exists in Room so FavoriteDao's join always resolves metadata
+                val existing = songDao.getSongById(entityToPersist.id)
+                if (existing == null || existing.title.isBlank() || existing.title == "Unknown Title") {
+                    songDao.insertSong(
+                        entityToPersist.copy(playCount = existing?.playCount ?: entityToPersist.playCount)
+                    )
+                } else {
+                    songDao.insertSongs(listOf(entityToPersist))
+                }
                 favoriteDao.addFavorite(FavoriteEntity(songId))
             }
         } catch (e: Exception) {

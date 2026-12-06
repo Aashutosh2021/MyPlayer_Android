@@ -31,12 +31,18 @@ class RenewingDataSource(
     }
 
     @Volatile private var activeUri: Uri? = null
+    @Volatile private var currentDataSpec: DataSpec? = null
+    @Volatile private var bytesReadInCurrentOpen: Long = 0L
+    @Volatile private var midStreamRenewAttempts: Int = 0
 
     override fun addTransferListener(transferListener: TransferListener) {
         upstream.addTransferListener(transferListener)
     }
 
     override fun open(dataSpec: DataSpec): Long {
+        currentDataSpec = dataSpec
+        bytesReadInCurrentOpen = 0L
+        midStreamRenewAttempts = 0
         var waits = 0
         var staleSocketRetries = 0
         while (true) {
@@ -99,8 +105,45 @@ class RenewingDataSource(
         }
     }
 
-    override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
-        upstream.read(buffer, offset, length)
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        try {
+            val read = upstream.read(buffer, offset, length)
+            if (read > 0) {
+                bytesReadInCurrentOpen += read
+            }
+            return read
+        } catch (e: HttpDataSource.HttpDataSourceException) {
+            if (e is HttpDataSource.CleartextNotPermittedException || e.cause is InterruptedIOException) {
+                throw e
+            }
+            val spec = currentDataSpec ?: throw e
+            if (midStreamRenewAttempts >= 2) throw e
+            midStreamRenewAttempts++
+            val resumePosition = spec.position + bytesReadInCurrentOpen
+            val url = (activeUri ?: spec.uri).toString()
+            Log.w(TAG, "Mid-stream read drop at byte $resumePosition (attempt $midStreamRenewAttempts). Reopening seamlessly...")
+            runCatching { upstream.close() }
+            val freshUrl = runCatching { renewStreamUrl(url) }.getOrNull()
+            val targetUri = if (!freshUrl.isNullOrBlank()) Uri.parse(freshUrl) else (activeUri ?: spec.uri)
+            activeUri = targetUri
+            val remainingLength = if (spec.length != androidx.media3.common.C.LENGTH_UNSET.toLong()) {
+                (spec.length - bytesReadInCurrentOpen).coerceAtLeast(0L)
+            } else {
+                androidx.media3.common.C.LENGTH_UNSET.toLong()
+            }
+            val resumedSpec = spec.buildUpon()
+                .setUri(targetUri)
+                .setPosition(resumePosition)
+                .setLength(remainingLength)
+                .build()
+            upstream.open(resumedSpec)
+            val retryRead = upstream.read(buffer, offset, length)
+            if (retryRead > 0) {
+                bytesReadInCurrentOpen += retryRead
+            }
+            return retryRead
+        }
+    }
 
     override fun getUri(): Uri? = activeUri ?: upstream.uri
 

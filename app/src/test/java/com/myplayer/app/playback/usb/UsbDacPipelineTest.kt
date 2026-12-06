@@ -5,7 +5,14 @@ import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.audio.AudioSink
 import com.myplayer.app.data.preferences.PhoneHiResSampleRate
+import com.myplayer.app.myplayerfx.AudioFxService
+import com.myplayer.app.myplayerfx.audio.CustomSpatialBand
+import com.myplayer.app.myplayerfx.audio.Multiband8d16dAudioProcessor
+import com.myplayer.app.myplayerfx.audio.SpatialImager8dParams
+import com.myplayer.app.myplayerfx.audio.SpatialOrbitMode
+import com.myplayer.app.playback.ActiveNativeTransport
 import com.myplayer.app.playback.BitPerfectUsbController
 import com.myplayer.app.playback.UsbDacStatus
 import com.myplayer.app.playback.UsbOutputTier
@@ -15,8 +22,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.lang.reflect.Proxy
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
@@ -543,6 +552,146 @@ class UsbDacPipelineTest {
                 usbActiveSampleRateHz = 0
             )
         )
+    }
+
+    // -------------------------------------------------------------------------
+    // 5) UsbDirectAudioSink native DSP chain
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun usbDirectAudioSink_nativeDspChain_bitExactBypassWhenInactiveAndPans24Bit96kWhenActive() {
+        val controller = createConfiguredController(
+            targetRateHz = 96_000,
+            targetMedia3Encoding = C.ENCODING_PCM_24BIT,
+            targetBitDepth = 24
+        )
+        try {
+            val fxService = AudioFxService().apply {
+                imager8d = SpatialImager8dParams(
+                    orbitMode = SpatialOrbitMode.MODE_5BAND_SPLIT,
+                    customBands = listOf(
+                        CustomSpatialBand(
+                            minHz = 400f,
+                            maxHz = 2000f,
+                            rotateEnabled = false,
+                            width = 1.0f,
+                            depth = 1.0f,
+                            speedHz = 0f,
+                            angleDeg = 90f
+                        )
+                    )
+                )
+            }
+            val processor = Multiband8d16dAudioProcessor(fxService)
+            var dspActive = false
+            val dummyDelegate = Proxy.newProxyInstance(
+                AudioSink::class.java.classLoader,
+                arrayOf(AudioSink::class.java)
+            ) { _, _, _ -> null } as AudioSink
+
+            val sink = UsbDirectAudioSink(
+                delegate = dummyDelegate,
+                controller = controller,
+                hapticsAnalyzer = null,
+                dspProcessors = arrayOf(processor),
+                isDspActive = { dspActive }
+            )
+
+            val sampleRate = 96_000
+            val channels = 2
+            val format24 = Format.Builder()
+                .setSampleRate(sampleRate)
+                .setChannelCount(channels)
+                .setPcmEncoding(C.ENCODING_PCM_24BIT)
+                .build()
+
+            val transport = ActiveNativeTransport(
+                tier = UsbOutputTier.NONE,
+                handle = 0L,
+                sampleRate = sampleRate,
+                channels = channels,
+                wireBits = 24,
+                sourceChannels = channels,
+                capacityFrames = 4096,
+                usbConnection = null,
+                dacVolume = null,
+                onReleased = {}
+            )
+
+            val sinkClass = UsbDirectAudioSink::class.java
+            val configuredFormatField = sinkClass.getDeclaredField("configuredFormat").apply { isAccessible = true }
+            val sourceBitsField = sinkClass.getDeclaredField("sourceBits").apply { isAccessible = true }
+            val nativeTransportField = sinkClass.getDeclaredField("nativeTransport").apply { isAccessible = true }
+            val pendingOutField = sinkClass.getDeclaredField("pendingOut").apply { isAccessible = true }
+            val releasedField = ActiveNativeTransport::class.java.getDeclaredField("released").apply { isAccessible = true }
+
+            configuredFormatField.set(sink, format24)
+            sourceBitsField.setInt(sink, 24)
+            nativeTransportField.set(sink, transport)
+
+            val frames = 9_600
+            val inputSamples = IntArray(frames) { i ->
+                (sin(2.0 * PI * 1000.0 * i / sampleRate) * 0.5 * 8_388_608.0)
+                    .roundToInt()
+                    .coerceIn(-8_388_608, 8_388_607)
+            }
+
+            fun build24BitStereoBuffer(): ByteBuffer {
+                val buf = ByteBuffer.allocateDirect(frames * channels * 3).order(ByteOrder.LITTLE_ENDIAN)
+                for (s in inputSamples) {
+                    writeSigned24Le(buf, s)
+                    writeSigned24Le(buf, s)
+                }
+                buf.flip()
+                return buf
+            }
+
+            // 1) isDspActive = false -> bit-exact 24-bit passthrough
+            val inBypass = build24BitStereoBuffer()
+            sink.handleBuffer(inBypass, 0L, 1)
+
+            val bypassOut = (pendingOutField.get(sink) as? ByteBuffer)?.duplicate()?.order(ByteOrder.LITTLE_ENDIAN)
+            assertNotNull("Expected pendingOut buffer on bit-exact bypass path", bypassOut)
+            bypassOut!!
+            assertEquals(frames * channels * 3, bypassOut.remaining())
+            for (i in 0 until frames) {
+                val outL = readSigned24Le(bypassOut)
+                val outR = readSigned24Le(bypassOut)
+                assertEquals("Bit-exact bypass L mismatch at frame $i", inputSamples[i], outL)
+                assertEquals("Bit-exact bypass R mismatch at frame $i", inputSamples[i], outR)
+            }
+            assertSame("Native transport must remain open after bypass buffer", transport, nativeTransportField.get(sink))
+            assertFalse("Native transport must not be released after bypass buffer", releasedField.getBoolean(transport))
+
+            // 2) isDspActive = true -> 400..2000 Hz static +90 deg Right pans 24-bit output Right without closing transport
+            dspActive = true
+            val inDsp = build24BitStereoBuffer()
+            sink.handleBuffer(inDsp, 0L, 1)
+
+            val dspOut = (pendingOutField.get(sink) as? ByteBuffer)?.duplicate()?.order(ByteOrder.LITTLE_ENDIAN)
+            assertNotNull("Expected pendingOut buffer on active native DSP path", dspOut)
+            dspOut!!
+            assertEquals(frames * channels * 3, dspOut.remaining())
+
+            var leftEnergy = 0L
+            var rightEnergy = 0L
+            for (i in 0 until frames) {
+                val l = readSigned24Le(dspOut)
+                val r = readSigned24Le(dspOut)
+                if (i >= frames / 4) {
+                    leftEnergy += abs(l.toLong())
+                    rightEnergy += abs(r.toLong())
+                }
+            }
+            assertTrue(
+                "Expected 24-bit DSP output panned hard Right (R=$rightEnergy L=$leftEnergy)",
+                rightEnergy > leftEnergy * 3
+            )
+            assertSame("Native transport must remain open after DSP buffer", transport, nativeTransportField.get(sink))
+            assertFalse("Native transport must not be released after DSP buffer", releasedField.getBoolean(transport))
+        } finally {
+            resetSharedControllerStatus()
+        }
     }
 
     // -------------------------------------------------------------------------

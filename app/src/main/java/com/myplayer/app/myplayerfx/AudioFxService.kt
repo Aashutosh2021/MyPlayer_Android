@@ -53,9 +53,22 @@ class AudioFxService @Inject constructor() {
     var loudnessReductionDb: Float = 0f
 
     /**
-     * When true (Bit-Perfect Mode or USB Exclusive Output), all MyPlayerFX DSP stages
-     * (Spatial, Reverb, Loudness) and digital ReplayGain/VolumeCurve attenuation are bypassed
-     * so bit-exact PCM reaches the USB DAC.
+     * Returns true when any user-enabled Audio FX Lab stage (8D/16D/Band Split, Stereo Imager,
+     * Soundstage, Spatial, Dolby Atmos, Mono, 3D Stage, Reverb, Loudness, or Mixer) is active.
+     */
+    fun hasActiveFx(mixerActive: Boolean = false): Boolean =
+        imager8d.isAnyActive ||
+            spatial.enabled ||
+            spatial.surround ||
+            spatial.mono ||
+            stage.enabled ||
+            reverb.enabled ||
+            loudness.enabled ||
+            mixerActive
+
+    /**
+     * When true (Pure Bit-Perfect Mode with no active Audio FX), all MyPlayerFX DSP stages
+     * and digital ReplayGain/VolumeCurve attenuation are bypassed so bit-exact PCM reaches the USB DAC.
      */
     @Volatile
     var bitPerfectBypass: Boolean = false

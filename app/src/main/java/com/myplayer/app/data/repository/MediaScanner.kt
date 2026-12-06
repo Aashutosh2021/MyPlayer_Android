@@ -126,11 +126,11 @@ class MediaScanner @Inject constructor(
                 if (!resolvedPath.isNullOrBlank() && hasAudioPermission()) {
                     scanMediaStoreAudio(pathFilter = resolvedPath, outList = folderDiscovered)
                 }
-                if (folderDiscovered.isEmpty()) {
-                    val rootDoc = DocumentFile.fromTreeUri(context, treeUri)
-                    if (rootDoc != null && rootDoc.exists()) {
-                        scanDocumentFolderDirect(rootDoc, folder.name, folderDiscovered)
-                    }
+                // Always traverse the SAF DocumentFile tree recursively too (deduplicateSongs merges duplicates)
+                // so songs inside nested sub-folders not yet indexed by MediaStore are never skipped.
+                val rootDoc = DocumentFile.fromTreeUri(context, treeUri)
+                if (rootDoc != null && rootDoc.exists()) {
+                    scanDocumentFolderDirect(rootDoc, folder.name, folderDiscovered)
                 }
             } else {
                 val cleanPath = if (uriStr.startsWith("file://")) {
@@ -141,11 +141,10 @@ class MediaScanner @Inject constructor(
                 if (hasAudioPermission()) {
                     scanMediaStoreAudio(pathFilter = cleanPath, outList = folderDiscovered)
                 }
-                if (folderDiscovered.isEmpty()) {
-                    val dir = File(cleanPath)
-                    if (dir.exists() && dir.isDirectory) {
-                        scanFileDirectoryDirect(dir, folderDiscovered)
-                    }
+                // Always traverse filesystem directory recursively too so sub-folders are never missed.
+                val dir = File(cleanPath)
+                if (dir.exists() && dir.isDirectory) {
+                    scanFileDirectoryDirect(dir, folderDiscovered)
                 }
             }
             outList.addAll(folderDiscovered)
@@ -160,10 +159,7 @@ class MediaScanner @Inject constructor(
         out: MutableList<SongEntity>,
         depth: Int = 0
     ) {
-        if (depth > 6) return
-        val expectedParentId = runCatching { DocumentsContract.getDocumentId(dir.uri) }.getOrNull()
-            ?: runCatching { DocumentsContract.getTreeDocumentId(dir.uri) }.getOrNull()
-
+        if (depth > 8) return
         for (doc in dir.listFiles()) {
             val name = doc.name ?: continue
             if (name.startsWith(".")) continue
@@ -177,12 +173,6 @@ class MediaScanner @Inject constructor(
                 continue
             }
             if (!doc.isFile) continue
-            if (DocumentsContract.isDocumentUri(context, doc.uri)) {
-                val docId = DocumentsContract.getDocumentId(doc.uri)
-                if (!expectedParentId.isNullOrBlank() && docId.contains('/')) {
-                    if (docId.substringBeforeLast('/') != expectedParentId.trimEnd('/')) continue
-                }
-            }
             val ext = name.substringAfterLast('.', "").lowercase()
             val mime = doc.type ?: ""
             if (ext in supportedExtensions || mime.startsWith("audio/")) {
@@ -241,14 +231,17 @@ class MediaScanner @Inject constructor(
         )
     }
 
-    private fun scanFileDirectoryDirect(dir: File, out: MutableList<SongEntity>) {
+    private fun scanFileDirectoryDirect(dir: File, out: MutableList<SongEntity>, depth: Int = 0) {
+        if (depth > 8) return
         val files = dir.listFiles() ?: return
-        val targetDir = dir.absolutePath.trimEnd('/', '\\')
         for (f in files) {
-            if (f.isFile && !f.isDirectory &&
-                f.parentFile?.absolutePath?.trimEnd('/', '\\').equals(targetDir, ignoreCase = true) &&
-                f.extension.lowercase() in supportedExtensions
-            ) {
+            val name = f.name
+            if (name.startsWith(".")) continue
+            if (f.isDirectory) {
+                scanFileDirectoryDirect(f, out, depth + 1)
+                continue
+            }
+            if (f.isFile && f.extension.lowercase() in supportedExtensions) {
                 parseFilesystemAudioFile(f)?.let { out.add(it) }
             }
         }

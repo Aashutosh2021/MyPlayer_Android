@@ -7,6 +7,7 @@ import com.myplayer.app.myplayerfx.AudioFxService
 import com.myplayer.app.myplayerfx.EightDSettings
 import com.myplayer.app.myplayerfx.FxPreset
 import com.myplayer.app.myplayerfx.LoudnessSettings
+import com.myplayer.app.myplayerfx.MultibandOrbitSettings
 import com.myplayer.app.myplayerfx.PlaybackSettings
 import com.myplayer.app.myplayerfx.ReverbSettings
 import com.myplayer.app.myplayerfx.SpatialSettings
@@ -71,7 +72,7 @@ object MyPlayerAudioFxDspBridge {
     @Volatile var reverbWidth: Float = 1.00f
     @Volatile var reverbPreDelayMs: Float = 12f
     @Volatile var reverbLowCutHz: Float = 180f
-    @Volatile private var reverbPresetId: String? = "room"
+    @Volatile var reverbPresetId: String? = "room"
 
     // ---- 2. Loudness ----
     @Volatile var loudnessEnabled: Boolean = false
@@ -79,6 +80,7 @@ object MyPlayerAudioFxDspBridge {
     @Volatile var loudnessCompression: Float = 0.30f
     @Volatile var loudnessPresetName: String = "Punchy"
     @Volatile var evenOutSongs: Boolean = true
+    @Volatile var replayGainMode: ReplayGainMode = ReplayGainMode.Track
     @Volatile var replayGainPreampDb: Float = 3.0f
 
     // ---- 3. Spatial / surround / mono ----
@@ -191,6 +193,9 @@ object MyPlayerAudioFxDspBridge {
     private var audioFx: AudioFxService? = null
     private var masterDsp: MasterAudioDspProcessor? = null
     private var appContextRef: Context? = null
+    @Volatile private var fineTuneLoaded: Boolean = false
+
+    var onFxActivityChanged: (() -> Unit)? = null
 
     var mixerStore: MixerStore? = null
     val audioFxService: AudioFxService?
@@ -212,6 +217,9 @@ object MyPlayerAudioFxDspBridge {
         }
         if (context != null) {
             appContextRef = context.applicationContext
+            if (!fineTuneLoaded) {
+                loadFineTune(context)
+            }
         }
         pushFx()
         pushEqToMasterDsp()
@@ -239,6 +247,7 @@ object MyPlayerAudioFxDspBridge {
             preampDb = eqPreampDb,
             autoPreamp = eqAutoPreamp
         )
+        onFxActivityChanged?.invoke()
     }
 
     fun syncFromUiState(state: MyPlayerUiStateHolder, loudnessPreset: MyPlayerLoudnessPreset = MyPlayerLoudnessPreset.PUNCHY) {
@@ -254,6 +263,11 @@ object MyPlayerAudioFxDspBridge {
 
         loudnessEnabled = state.loudnessEnabled
         evenOutSongs = state.evenOutSongs
+        replayGainMode = if (state.replayGainMode.equals("Album", ignoreCase = true)) {
+            ReplayGainMode.Album
+        } else {
+            ReplayGainMode.Track
+        }
         replayGainPreampDb = state.replayGainPreampDb
 
         spatialEnabled = state.spatialAudioEnabled
@@ -395,6 +409,29 @@ object MyPlayerAudioFxDspBridge {
                 limit = volumeLimit,
             ),
             stage = _stage.value.copy(outputKinds = emptyMap()),
+            multiband = MultibandOrbitSettings(
+                orbitModeName = orbitMode.name,
+                orbitSpeedHz = orbitSpeedHz,
+                orbitDepth = orbitDepth,
+                lowOrbitDepth = lowOrbitDepth,
+                lowOrbitSpeedHz = lowOrbitSpeedHz,
+                lowOrbitAngleDeg = lowOrbitAngleDeg,
+                midOrbitDepth = midOrbitDepth,
+                midOrbitSpeedHz = midOrbitSpeedHz,
+                midOrbitAngleDeg = midOrbitAngleDeg,
+                highOrbitDepth = highOrbitDepth,
+                highOrbitSpeedHz = highOrbitSpeedHz,
+                highOrbitAngleDeg = highOrbitAngleDeg,
+                customBandsRaw = CustomSpatialBand.serializeList(customBands),
+                stereoImagerEnabled = stereoImagerEnabled,
+                lowWidth = lowWidth,
+                midWidth = midWidth,
+                highWidth = highWidth,
+                lowCrossoverHz = lowCrossoverHz,
+                highCrossoverHz = highCrossoverHz,
+                soundstageWidth = soundstageWidth,
+                headphoneSurroundPlus = headphoneSurroundPlus,
+            ),
         )
         _fxPresets.value = _fxPresets.value + preset
         _pickedFxPresetId.value = preset.id
@@ -411,14 +448,41 @@ object MyPlayerAudioFxDspBridge {
         eightDRotationSpeedHz = eightD.rotationSpeedHz
         eightDDepth = eightD.depth
         eightDReverbLevel = eightD.reverbLevel
-        // Keep unified 8D/16D orbit processor in sync with saved FX presets
-        orbitMode = if (eightD.enabled) {
-            if (orbitMode == SpatialOrbitMode.MODE_16D || orbitMode == SpatialOrbitMode.MODE_5BAND_SPLIT) orbitMode else SpatialOrbitMode.MODE_8D
+        val mb = preset.multiband
+        if (mb != null) {
+            orbitMode = runCatching { SpatialOrbitMode.valueOf(mb.orbitModeName) }
+                .getOrDefault(if (eightD.enabled) SpatialOrbitMode.MODE_8D else SpatialOrbitMode.OFF)
+            orbitSpeedHz = mb.orbitSpeedHz.coerceIn(0.01f, 2.0f)
+            orbitDepth = mb.orbitDepth.coerceIn(0f, 1f)
+            lowOrbitDepth = mb.lowOrbitDepth.coerceIn(0f, 1f)
+            lowOrbitSpeedHz = mb.lowOrbitSpeedHz.coerceIn(-2.0f, 2.0f)
+            lowOrbitAngleDeg = mb.lowOrbitAngleDeg.coerceIn(-180f, 180f)
+            midOrbitDepth = mb.midOrbitDepth.coerceIn(0f, 1f)
+            midOrbitSpeedHz = mb.midOrbitSpeedHz.coerceIn(-2.0f, 2.0f)
+            midOrbitAngleDeg = mb.midOrbitAngleDeg.coerceIn(-180f, 180f)
+            highOrbitDepth = mb.highOrbitDepth.coerceIn(0f, 1f)
+            highOrbitSpeedHz = mb.highOrbitSpeedHz.coerceIn(-2.0f, 2.0f)
+            highOrbitAngleDeg = mb.highOrbitAngleDeg.coerceIn(-180f, 180f)
+            customBands = CustomSpatialBand.deserializeList(mb.customBandsRaw.ifBlank { null })
+            stereoImagerEnabled = mb.stereoImagerEnabled
+            lowWidth = mb.lowWidth.coerceIn(0f, 2f)
+            midWidth = mb.midWidth.coerceIn(0f, 2f)
+            highWidth = mb.highWidth.coerceIn(0f, 2f)
+            lowCrossoverHz = mb.lowCrossoverHz.coerceIn(40f, 1000f)
+            highCrossoverHz = mb.highCrossoverHz.coerceIn(800f, 16_000f)
+            soundstageWidth = mb.soundstageWidth
+            headphoneSurroundPlus = mb.headphoneSurroundPlus
+            eightDEnabled = orbitMode != SpatialOrbitMode.OFF
         } else {
-            SpatialOrbitMode.OFF
+            // Legacy preset fallback: keep unified 8D/16D orbit processor in sync
+            orbitMode = if (eightD.enabled) {
+                if (orbitMode == SpatialOrbitMode.MODE_16D || orbitMode == SpatialOrbitMode.MODE_5BAND_SPLIT) orbitMode else SpatialOrbitMode.MODE_8D
+            } else {
+                SpatialOrbitMode.OFF
+            }
+            orbitSpeedHz = eightD.rotationSpeedHz.coerceIn(0.01f, 2.0f)
+            orbitDepth = eightD.depth.coerceIn(0f, 1f)
         }
-        orbitSpeedHz = eightD.rotationSpeedHz.coerceIn(0.04f, 0.40f)
-        orbitDepth = eightD.depth.coerceIn(0f, 1f)
 
         reverbDry = preset.reverb.dry
         reverbWidth = preset.reverb.width
@@ -526,6 +590,7 @@ object MyPlayerAudioFxDspBridge {
             putFloat("fx_reverb_width", reverbWidth)
             putFloat("fx_reverb_predelay", reverbPreDelayMs)
             putFloat("fx_reverb_lowcut", reverbLowCutHz)
+            putString("fx_reverb_preset", reverbPresetId ?: "room")
             putFloat("fx_loud_boost", loudnessBoostDb)
             putFloat("fx_loud_comp", loudnessCompression)
             putString("fx_loud_preset", loudnessPresetName)
@@ -570,6 +635,7 @@ object MyPlayerAudioFxDspBridge {
     }
 
     fun loadFineTune(context: Context) {
+        fineTuneLoaded = true
         val appCtx = context.applicationContext
         appContextRef = appCtx
         val p = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -577,6 +643,11 @@ object MyPlayerAudioFxDspBridge {
         reverbWidth = p.getFloat("fx_reverb_width", reverbWidth)
         reverbPreDelayMs = p.getFloat("fx_reverb_predelay", reverbPreDelayMs)
         reverbLowCutHz = p.getFloat("fx_reverb_lowcut", reverbLowCutHz)
+        val savedRevPreset = p.getString("fx_reverb_preset", null)
+            ?: p.getString("al_reverb_preset", null)
+        if (!savedRevPreset.isNullOrBlank()) {
+            reverbPresetId = savedRevPreset.lowercase()
+        }
         loudnessBoostDb = p.getFloat("fx_loud_boost", loudnessBoostDb)
         loudnessCompression = p.getFloat("fx_loud_comp", loudnessCompression)
         loudnessPresetName = p.getString("fx_loud_preset", loudnessPresetName) ?: loudnessPresetName
@@ -595,34 +666,34 @@ object MyPlayerAudioFxDspBridge {
         p.getString("fx_orbit_mode", null)?.let { modeName ->
             runCatching { SpatialOrbitMode.valueOf(modeName) }.getOrNull()?.let { orbitMode = it }
         }
-        orbitSpeedHz = p.getFloat("fx_orbit_speed", orbitSpeedHz).coerceIn(0.04f, 0.40f)
+        orbitSpeedHz = p.getFloat("fx_orbit_speed", orbitSpeedHz).coerceIn(0.01f, 2.0f)
         orbitDepth = p.getFloat("fx_orbit_depth", orbitDepth).coerceIn(0f, 1f)
         lowOrbitDepth = p.getFloat("fx_16d_low_depth", lowOrbitDepth).coerceIn(0f, 1f)
-        lowOrbitSpeedHz = p.getFloat("fx_16d_low_speed", lowOrbitSpeedHz).coerceIn(-0.40f, 0.40f)
+        lowOrbitSpeedHz = p.getFloat("fx_16d_low_speed", lowOrbitSpeedHz).coerceIn(-2.0f, 2.0f)
         lowOrbitAngleDeg = p.getFloat("fx_16d_low_angle", lowOrbitAngleDeg).coerceIn(-180f, 180f)
         midOrbitDepth = p.getFloat("fx_16d_mid_depth", midOrbitDepth).coerceIn(0f, 1f)
-        midOrbitSpeedHz = p.getFloat("fx_16d_mid_speed", midOrbitSpeedHz).coerceIn(-0.40f, 0.40f)
+        midOrbitSpeedHz = p.getFloat("fx_16d_mid_speed", midOrbitSpeedHz).coerceIn(-2.0f, 2.0f)
         midOrbitAngleDeg = p.getFloat("fx_16d_mid_angle", midOrbitAngleDeg).coerceIn(-180f, 180f)
         highOrbitDepth = p.getFloat("fx_16d_high_depth", highOrbitDepth).coerceIn(0f, 1f)
-        highOrbitSpeedHz = p.getFloat("fx_16d_high_speed", highOrbitSpeedHz).coerceIn(-0.40f, 0.40f)
+        highOrbitSpeedHz = p.getFloat("fx_16d_high_speed", highOrbitSpeedHz).coerceIn(-2.0f, 2.0f)
         highOrbitAngleDeg = p.getFloat("fx_16d_high_angle", highOrbitAngleDeg).coerceIn(-180f, 180f)
         stereoImagerEnabled = p.getBoolean("fx_imager_on", stereoImagerEnabled)
         lowWidth = p.getFloat("fx_imager_low_w", lowWidth).coerceIn(0f, 2f)
         midWidth = p.getFloat("fx_imager_mid_w", midWidth).coerceIn(0f, 2f)
         highWidth = p.getFloat("fx_imager_high_w", highWidth).coerceIn(0f, 2f)
-        lowCrossoverHz = p.getFloat("fx_imager_low_xover", lowCrossoverHz).coerceIn(60f, 500f)
-        highCrossoverHz = p.getFloat("fx_imager_high_xover", highCrossoverHz).coerceIn(1500f, 10_000f)
+        lowCrossoverHz = p.getFloat("fx_imager_low_xover", lowCrossoverHz).coerceIn(40f, 1000f)
+        highCrossoverHz = p.getFloat("fx_imager_high_xover", highCrossoverHz).coerceIn(800f, 16_000f)
         headphoneSurroundPlus = p.getBoolean("fx_hp_surround_plus", headphoneSurroundPlus)
         soundstageWidth = p.getFloat("fx_soundstage_width", soundstageWidth)
         customBands = CustomSpatialBand.deserializeList(p.getString("fx_custom_bands_v2", null))
         val legacyEightDOn = p.getBoolean("fx_eight_d_on", false)
-        eightDRotationSpeedHz = p.getFloat("fx_eight_d_speed", eightDRotationSpeedHz).coerceIn(0.05f, 0.5f)
+        eightDRotationSpeedHz = p.getFloat("fx_eight_d_speed", eightDRotationSpeedHz).coerceIn(0.01f, 2.0f)
         eightDDepth = p.getFloat("fx_eight_d_depth", eightDDepth).coerceIn(0f, 1f)
         eightDReverbLevel = p.getFloat("fx_eight_d_reverb", eightDReverbLevel).coerceIn(0f, 1f)
         // Migrate legacy standalone 8D toggle into unified orbitMode if orbitMode was unset
         if (legacyEightDOn && orbitMode == SpatialOrbitMode.OFF && p.getString("fx_orbit_mode", null) == null) {
             orbitMode = SpatialOrbitMode.MODE_8D
-            orbitSpeedHz = eightDRotationSpeedHz.coerceIn(0.04f, 0.40f)
+            orbitSpeedHz = eightDRotationSpeedHz.coerceIn(0.01f, 2.0f)
             orbitDepth = eightDDepth.coerceIn(0f, 1f)
         }
         eightDEnabled = orbitMode != SpatialOrbitMode.OFF
@@ -656,7 +727,7 @@ object MyPlayerAudioFxDspBridge {
         // Keep unified 8D/16D state consistent across Multiband8d16dAudioProcessor, FxPresets, and 8D PresetReverb
         val orbitActive = orbitMode != SpatialOrbitMode.OFF
         eightDEnabled = orbitActive
-        eightDRotationSpeedHz = orbitSpeedHz.coerceIn(0.05f, 0.5f)
+        eightDRotationSpeedHz = orbitSpeedHz.coerceIn(0.01f, 2.0f)
         eightDDepth = orbitDepth.coerceIn(0f, 1f)
         notifyEightDReverbIfChanged()
         val fx = audioFx ?: return
@@ -703,12 +774,12 @@ object MyPlayerAudioFxDspBridge {
         )
         fx.eightD = EightDParams(
             enabled = eightDEnabled,
-            rotationSpeedHz = eightDRotationSpeedHz.coerceIn(0.05f, 0.5f),
+            rotationSpeedHz = eightDRotationSpeedHz.coerceIn(0.01f, 2.0f),
             depth = eightDDepth.coerceIn(0f, 1f),
             reverbLevel = eightDReverbLevel.coerceIn(0f, 1f),
         )
         fx.normalize = evenOutSongs
-        fx.replayGain = ReplayGainParams(ReplayGainMode.Track, replayGainPreampDb)
+        fx.replayGain = ReplayGainParams(replayGainMode, replayGainPreampDb)
         val curve = VolumeCurve(
             enabled = exponentialVolumeEnabled,
             exponent = volumeExponent.coerceIn(1f, 5f),
@@ -716,5 +787,6 @@ object MyPlayerAudioFxDspBridge {
         )
         if (curve != fx.volumeCurve) fx.volumeCurve = curve
         pushStageToFx(appContextRef, _stage.value)
+        onFxActivityChanged?.invoke()
     }
 }

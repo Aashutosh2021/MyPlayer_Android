@@ -200,7 +200,10 @@ import androidx.compose.ui.text.font.FontFamily
 
 
 
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.font.FontWeight
 
@@ -374,6 +377,7 @@ import kotlin.random.Random
 
 enum class MyPlayerAccentOption(val label: String, val color: Color) {
     NEON_GREEN("Neon Lime", Color(0xFF38E54D)),
+    CRIMSON_RED("Crimson Red", Color(0xFFE53935)),
     ELECTRIC_PURPLE("Electric Violet", Color(0xFF8B5CF6)),
     OCEAN_CYAN("Ocean Cyan", Color(0xFF38BDF8)),
     SUNSET_CORAL("Sunset Rose", Color(0xFFFF5E7E)),
@@ -383,7 +387,18 @@ enum class MyPlayerAccentOption(val label: String, val color: Color) {
 
 object MyPlayerAppearanceThemeBridge {
     var amoledBlack by mutableStateOf(false)
-    var accentOption by mutableStateOf(MyPlayerAccentOption.NEON_GREEN)
+    var accentOption by mutableStateOf(MyPlayerAccentOption.PURE_EDITORIAL)
+
+    fun initFromPrefs(context: Context) {
+        try {
+            val prefs = context.applicationContext.getSharedPreferences("myplayer_ui_prefs", Context.MODE_PRIVATE)
+            amoledBlack = prefs.getBoolean("amoled_black", false)
+            accentOption = runCatching {
+                val saved = prefs.getString("accent_option", MyPlayerAccentOption.PURE_EDITORIAL.name)
+                MyPlayerAccentOption.valueOf(saved ?: MyPlayerAccentOption.PURE_EDITORIAL.name)
+            }.getOrDefault(MyPlayerAccentOption.PURE_EDITORIAL)
+        } catch (_: Exception) {}
+    }
 }
 
 val MyPlayerBlack: Color get() = if (ThemeState.isCrimsonTheme) {
@@ -682,8 +697,8 @@ class MyPlayerUiStateHolder(context: Context) {
     var amoledBlack by mutableStateOf(prefs.getBoolean("amoled_black", false))
     var accentOption by mutableStateOf(
         runCatching {
-            MyPlayerAccentOption.valueOf(prefs.getString("accent_option", MyPlayerAccentOption.NEON_GREEN.name)!!)
-        }.getOrDefault(MyPlayerAccentOption.NEON_GREEN)
+            MyPlayerAccentOption.valueOf(prefs.getString("accent_option", MyPlayerAccentOption.PURE_EDITORIAL.name)!!)
+        }.getOrDefault(MyPlayerAccentOption.PURE_EDITORIAL)
     )
 
     // Funny Mood & Vibe-Check Pop-Up Settings
@@ -3842,7 +3857,7 @@ fun MyPlayerOnboardingFlow(
 
 
 
-                                        color = if (isPicked && !isDark) Color(0xFF0F9D58) else MyPlayerTextPrimary,
+                                        color = if (isPicked && !isDark) MyPlayerAccentGreen else MyPlayerTextPrimary,
 
 
 
@@ -6605,7 +6620,7 @@ private fun MyPlayerTourCoachmarkHeader(
 
 
 
-                color = if (isDark) MyPlayerAccentGreen else Color(0xFF0F9D58)
+                color = MyPlayerAccentGreen
 
 
 
@@ -17836,9 +17851,13 @@ fun MyPlayerAudioFxScreen(
     }
 
     var selectedReverbPreset by remember(myplayerState.reverbPreset) {
+        val activePresetName = myplayerState.reverbPreset.takeIf { it.isNotBlank() }
+            ?: MyPlayerAudioFxDspBridge.reverbPresetId
+            ?: "Room"
         mutableStateOf(
             MyPlayerReverbPreset.entries.firstOrNull {
-                it.label.equals(myplayerState.reverbPreset, ignoreCase = true)
+                it.label.equals(activePresetName, ignoreCase = true) ||
+                    it.name.equals(activePresetName, ignoreCase = true)
             } ?: MyPlayerReverbPreset.ROOM
         )
     }
@@ -17859,6 +17878,9 @@ fun MyPlayerAudioFxScreen(
     val stageState by MyPlayerAudioFxDspBridge.stage.collectAsState()
     val fxPresets by MyPlayerAudioFxDspBridge.fxPresets.collectAsState()
     val pickedFxPresetId by MyPlayerAudioFxDspBridge.pickedFxPresetId.collectAsState()
+    val usbDacStatus by com.myplayer.app.playback.BitPerfectUsbController.liveStatus.collectAsState()
+
+    remember(fxContext) { MyPlayerAudioFxDspBridge.loadFineTune(fxContext); true }
 
     var loudnessBoostDb by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.loudnessBoostDb) }
     var loudnessCompression by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.loudnessCompression) }
@@ -17904,7 +17926,7 @@ fun MyPlayerAudioFxScreen(
         myplayerState.reverbEnabled, myplayerState.reverbMix, myplayerState.reverbRoomSize,
         myplayerState.reverbDamping, myplayerState.reverbWet, reverbDry, reverbWidth,
         reverbPreDelayMs, reverbLowCutHz, myplayerState.loudnessEnabled, loudnessBoostDb,
-        loudnessCompression, myplayerState.evenOutSongs, myplayerState.replayGainPreampDb,
+        loudnessCompression, myplayerState.evenOutSongs, myplayerState.replayGainMode, myplayerState.replayGainPreampDb,
         myplayerState.spatialAudioEnabled, myplayerState.spatialMode, myplayerState.headShadowHz,
         myplayerState.crossfeedDb, speakerAngleDeg, myplayerState.spatialAmount,
         myplayerState.monoAudio, myplayerState.dolbyAtmosSurround, myplayerState.playbackSpeed,
@@ -18103,6 +18125,43 @@ fun MyPlayerAudioFxScreen(
                     onBack = onBack,
                     art = { hidden -> FxCardStack(effects = activeFxList, hidden = hidden) },
                 ) {
+                    if (usbDacStatus.connected) {
+                        val dacName = usbDacStatus.deviceName?.takeIf { it.isNotBlank() } ?: "External USB DAC"
+                        val rateLabel = if (usbDacStatus.activeSampleRateHz > 0) {
+                            "${usbDacStatus.activeSampleRateHz / 1000.0} kHz"
+                        } else {
+                            "Direct"
+                        }
+                        val dspActive = activeFxList.isNotEmpty() || myplayerState.eqEnabled
+                        Surface(
+                            shape = themeShape(16.dp),
+                            color = MyPlayerSurfaceHigh,
+                            border = BorderStroke(1.dp, MyPlayerAccentGreen.copy(alpha = 0.6f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "USB DAC Connected · $dacName",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MyPlayerAccentGreen
+                                )
+                                Text(
+                                    text = if (dspActive) {
+                                        "Live Audio FX Lab DSP is actively processing onto your USB DAC ($rateLabel)."
+                                    } else {
+                                        "Pure Bit-Perfect active · Turn on any Audio FX or Equalizer below to process live on your DAC."
+                                    },
+                                    fontSize = 11.sp,
+                                    color = MyPlayerTextSecondary
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(14.dp))
+                    }
                     FxPresetsSection(
                         presets = fxPresets,
                         pickedId = pickedFxPresetId,
@@ -18125,6 +18184,25 @@ fun MyPlayerAudioFxScreen(
                             orbitMode = MyPlayerAudioFxDspBridge.orbitMode
                             orbitSpeedHz = MyPlayerAudioFxDspBridge.orbitSpeedHz
                             orbitDepth = MyPlayerAudioFxDspBridge.orbitDepth
+                            lowOrbitDepth = MyPlayerAudioFxDspBridge.lowOrbitDepth
+                            lowOrbitSpeedHz = MyPlayerAudioFxDspBridge.lowOrbitSpeedHz
+                            lowOrbitAngleDeg = MyPlayerAudioFxDspBridge.lowOrbitAngleDeg
+                            midOrbitDepth = MyPlayerAudioFxDspBridge.midOrbitDepth
+                            midOrbitSpeedHz = MyPlayerAudioFxDspBridge.midOrbitSpeedHz
+                            midOrbitAngleDeg = MyPlayerAudioFxDspBridge.midOrbitAngleDeg
+                            highOrbitDepth = MyPlayerAudioFxDspBridge.highOrbitDepth
+                            highOrbitSpeedHz = MyPlayerAudioFxDspBridge.highOrbitSpeedHz
+                            highOrbitAngleDeg = MyPlayerAudioFxDspBridge.highOrbitAngleDeg
+                            stereoImagerEnabled = MyPlayerAudioFxDspBridge.stereoImagerEnabled
+                            lowWidth = MyPlayerAudioFxDspBridge.lowWidth
+                            midWidth = MyPlayerAudioFxDspBridge.midWidth
+                            highWidth = MyPlayerAudioFxDspBridge.highWidth
+                            lowCrossoverHz = MyPlayerAudioFxDspBridge.lowCrossoverHz
+                            highCrossoverHz = MyPlayerAudioFxDspBridge.highCrossoverHz
+                            headphoneSurroundPlus = MyPlayerAudioFxDspBridge.headphoneSurroundPlus
+                            soundstageWidth = MyPlayerAudioFxDspBridge.soundstageWidth
+                            customBands = MyPlayerAudioFxDspBridge.customBands
+                            bandsRevision++
                             volumeExponent = MyPlayerAudioFxDspBridge.volumeExponent
                             volumeLimit = MyPlayerAudioFxDspBridge.volumeLimit
                             selectedReverbPreset = MyPlayerReverbPreset.entries.firstOrNull {
@@ -18523,6 +18601,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
+                                            MyPlayerAudioFxDspBridge.reverbPresetId = preset.label.lowercase()
                                             MyPlayerAudioFxDspBridge.reverbDry = preset.dry
                                             MyPlayerAudioFxDspBridge.reverbWidth = preset.width
                                             MyPlayerAudioFxDspBridge.reverbPreDelayMs = preset.preDelayMs
@@ -18892,10 +18971,26 @@ fun MyPlayerAudioFxScreen(
                 Spacer(Modifier.height(10.dp))
 
                 // Live animated orbit radar (drives from unified orbitMode/orbitSpeedHz/orbitDepth)
+                val indicatorSpeed = when (orbitMode) {
+                    com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.MODE_8D -> orbitSpeedHz
+                    com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.MODE_16D ->
+                        kotlin.math.abs(midOrbitSpeedHz).coerceAtLeast(kotlin.math.abs(highOrbitSpeedHz))
+                    com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.MODE_5BAND_SPLIT ->
+                        customBands.firstOrNull { it.rotateEnabled }?.let { kotlin.math.abs(it.speedHz) } ?: 0f
+                    com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.OFF -> 0f
+                }
+                val indicatorDepth = when (orbitMode) {
+                    com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.MODE_8D -> orbitDepth
+                    com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.MODE_16D ->
+                        maxOf(midOrbitDepth, highOrbitDepth)
+                    com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.MODE_5BAND_SPLIT ->
+                        customBands.maxOfOrNull { if (it.rotateEnabled) it.depth else 0f } ?: 0f
+                    com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.OFF -> 0f
+                }
                 com.myplayer.app.ui.myplayer.audiolab.OrbitIndicator(
                     enabled = orbitMode != com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.OFF,
-                    rotationSpeedHz = orbitSpeedHz,
-                    depth = orbitDepth
+                    rotationSpeedHz = indicatorSpeed,
+                    depth = indicatorDepth
                 )
 
                 Spacer(Modifier.height(10.dp))
@@ -18920,9 +19015,6 @@ fun MyPlayerAudioFxScreen(
                                 .clickable {
                                     orbitMode = mode
                                     eightDEnabled = mode != com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.OFF
-                                    if (mode == com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.MODE_5BAND_SPLIT && soundstageWidth < 1.50f) {
-                                        soundstageWidth = 1.55f
-                                    }
                                 }
                         ) {
                             Text(
@@ -18941,6 +19033,69 @@ fun MyPlayerAudioFxScreen(
                 }
 
                 AnimatedVisibility(visible = orbitMode != com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.OFF) {
+                    @Composable
+                    fun fxManualNumericField(
+                        label: String,
+                        value: Float,
+                        allowNegative: Boolean,
+                        formatValue: (Float) -> String,
+                        parseAndCommit: (Float) -> Float,
+                        modifier: Modifier = Modifier,
+                        minValidForLiveCommit: Float? = null,
+                    ) {
+                        var focused by remember { mutableStateOf(false) }
+                        var text by remember { mutableStateOf(formatValue(value)) }
+                        LaunchedEffect(value, focused) {
+                            if (!focused) {
+                                text = formatValue(value)
+                            }
+                        }
+                        fun commit(normalize: Boolean) {
+                            val parsed = text.toFloatOrNull()
+                            val nextVal = if (parsed != null) parseAndCommit(parsed) else value
+                            if (normalize) {
+                                text = formatValue(nextVal)
+                            }
+                        }
+                        OutlinedTextField(
+                            value = text,
+                            onValueChange = { raw ->
+                                val cleaned = if (allowNegative) {
+                                    raw.filterIndexed { i, c -> c.isDigit() || c == '.' || (c == '-' && i == 0) }.take(6)
+                                } else {
+                                    raw.filter { it.isDigit() || it == '.' }.take(7)
+                                }
+                                text = cleaned
+                                val parsed = cleaned.toFloatOrNull()
+                                if (parsed != null && (minValidForLiveCommit == null || parsed >= minValidForLiveCommit)) {
+                                    parseAndCommit(parsed)
+                                }
+                            },
+                            label = { Text(label, fontSize = 11.sp) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Number,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(onDone = { commit(normalize = true) }),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = MyPlayerTextPrimary,
+                                unfocusedTextColor = MyPlayerTextPrimary,
+                                focusedBorderColor = MyPlayerAccentGreen,
+                                unfocusedBorderColor = MyPlayerCardBorder,
+                                focusedLabelColor = MyPlayerAccentGreen,
+                                unfocusedLabelColor = MyPlayerTextSecondary
+                            ),
+                            modifier = modifier.onFocusChanged { st ->
+                                val wasFocused = focused
+                                focused = st.isFocused
+                                if (wasFocused && !st.isFocused) {
+                                    commit(normalize = true)
+                                }
+                            }
+                        )
+                    }
+
                     Column {
                         Spacer(Modifier.height(12.dp))
                         // Quick Orbit Intensity Presets (Chill / Balanced / Extreme)
@@ -18956,11 +19111,45 @@ fun MyPlayerAudioFxScreen(
                                     shape = themeShape(16.dp),
                                     color = if (active) MyPlayerAccentGreen else MyPlayerSurfaceHigh,
                                     modifier = Modifier.clickable {
+                                        val prevSpd = orbitSpeedHz.coerceAtLeast(0.04f)
                                         orbitSpeedHz = spd
                                         orbitDepth = d
                                         eightDRotationSpeedHz = spd
                                         eightDDepth = d
                                         eightDReverbLevel = rev
+                                        when (orbitMode) {
+                                            com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.MODE_16D -> {
+                                                when (label) {
+                                                    "Chill" -> {
+                                                        lowOrbitDepth = 0.14f; lowOrbitSpeedHz = 0.04f
+                                                        midOrbitDepth = 0.45f; midOrbitSpeedHz = 0.08f
+                                                        highOrbitDepth = 0.48f; highOrbitSpeedHz = -0.10f
+                                                    }
+                                                    "Balanced" -> {
+                                                        lowOrbitDepth = 0.22f; lowOrbitSpeedHz = 0.06f
+                                                        midOrbitDepth = 0.85f; midOrbitSpeedHz = 0.15f
+                                                        highOrbitDepth = 0.85f; highOrbitSpeedHz = -0.18f
+                                                    }
+                                                    else -> {
+                                                        lowOrbitDepth = 0.35f; lowOrbitSpeedHz = 0.14f
+                                                        midOrbitDepth = 1.0f; midOrbitSpeedHz = 0.35f
+                                                        highOrbitDepth = 1.0f; highOrbitSpeedHz = -0.40f
+                                                    }
+                                                }
+                                            }
+                                            com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.MODE_5BAND_SPLIT -> {
+                                                customBands = customBands.map { b ->
+                                                    val sign = if (b.speedHz < 0f) -1f else 1f
+                                                    val rel = (kotlin.math.abs(b.speedHz) / prevSpd).coerceIn(0.4f, 2.0f)
+                                                    b.copy(
+                                                        depth = d,
+                                                        speedHz = (sign * spd * rel).coerceIn(-2.0f, 2.0f)
+                                                    )
+                                                }
+                                                bandsRevision++
+                                            }
+                                            else -> Unit
+                                        }
                                     }
                                 ) {
                                     Text(
@@ -18974,26 +19163,42 @@ fun MyPlayerAudioFxScreen(
                             }
                         }
                         Spacer(Modifier.height(12.dp))
-                        MyPlayerLabeledSlider(
-                            label = "Rotation Speed",
-                            valueText = "${"%.2f".format(orbitSpeedHz)} Hz",
-                            value = orbitSpeedHz,
-                            valueRange = 0.04f..0.40f,
-                            onValueChange = {
-                                orbitSpeedHz = it
-                                eightDRotationSpeedHz = it
-                            }
-                        )
-                        MyPlayerLabeledSlider(
-                            label = "3D Orbit Depth",
-                            valueText = "${(orbitDepth * 100).roundToInt()}%",
-                            value = orbitDepth,
-                            valueRange = 0f..1f,
-                            onValueChange = {
-                                orbitDepth = it
-                                eightDDepth = it
-                            }
-                        )
+                        if (orbitMode == com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.MODE_8D) {
+                            MyPlayerLabeledSlider(
+                                label = "Rotation Speed",
+                                valueText = "${"%.2f".format(orbitSpeedHz)} Hz",
+                                value = orbitSpeedHz.coerceIn(0.04f, 1.00f),
+                                valueRange = 0.04f..1.00f,
+                                onValueChange = {
+                                    orbitSpeedHz = it
+                                    eightDRotationSpeedHz = it
+                                }
+                            )
+                            fxManualNumericField(
+                                label = "Speed Hz (0.01–2.00)",
+                                value = orbitSpeedHz,
+                                allowNegative = false,
+                                formatValue = { "%.2f".format(it) },
+                                parseAndCommit = { parsed ->
+                                    val c = parsed.coerceIn(0.01f, 2.0f)
+                                    orbitSpeedHz = c
+                                    eightDRotationSpeedHz = c
+                                    c
+                                },
+                                minValidForLiveCommit = 0.01f,
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
+                            )
+                            MyPlayerLabeledSlider(
+                                label = "3D Orbit Depth",
+                                valueText = "${(orbitDepth * 100).roundToInt()}%",
+                                value = orbitDepth,
+                                valueRange = 0f..1f,
+                                onValueChange = {
+                                    orbitDepth = it
+                                    eightDDepth = it
+                                }
+                            )
+                        }
                         val reverbRoomLabel = when {
                             eightDReverbLevel < 0.4f -> "Small"
                             eightDReverbLevel < 0.75f -> "Medium"
@@ -19058,9 +19263,21 @@ fun MyPlayerAudioFxScreen(
                                         MyPlayerLabeledSlider(
                                             label = "Rotation Speed",
                                             valueText = "${"%.2f".format(bandSpeed)} Hz ($dirLabel)",
-                                            value = bandSpeed,
+                                            value = bandSpeed.coerceIn(-0.40f, 0.40f),
                                             valueRange = -0.40f..0.40f,
                                             onValueChange = onSpeedChange
+                                        )
+                                        fxManualNumericField(
+                                            label = "Speed Hz (-2.0 to 2.0)",
+                                            value = bandSpeed,
+                                            allowNegative = true,
+                                            formatValue = { "%.2f".format(it) },
+                                            parseAndCommit = { parsed ->
+                                                val c = parsed.coerceIn(-2.0f, 2.0f)
+                                                onSpeedChange(c)
+                                                c
+                                            },
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                                         )
                                         MyPlayerLabeledSlider(
                                             label = "Angle Position",
@@ -19100,6 +19317,53 @@ fun MyPlayerAudioFxScreen(
                                 bandAngle = highOrbitAngleDeg,
                                 onAngleChange = { highOrbitAngleDeg = it }
                             )
+
+                            Spacer(Modifier.height(8.dp))
+                            MyPlayerLabeledSlider(
+                                label = "Low Crossover",
+                                valueText = "${lowCrossoverHz.roundToInt()} Hz",
+                                value = lowCrossoverHz.coerceIn(40f, 1000f),
+                                valueRange = 40f..1000f,
+                                onValueChange = { lowCrossoverHz = it }
+                            )
+                            MyPlayerLabeledSlider(
+                                label = "High Crossover",
+                                valueText = "${highCrossoverHz.roundToInt()} Hz",
+                                value = highCrossoverHz.coerceIn(800f, 16000f),
+                                valueRange = 800f..16000f,
+                                onValueChange = { highCrossoverHz = it }
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                fxManualNumericField(
+                                    label = "Low Xover Hz (40–1000)",
+                                    value = lowCrossoverHz,
+                                    allowNegative = false,
+                                    formatValue = { it.roundToInt().toString() },
+                                    parseAndCommit = { parsed ->
+                                        val c = parsed.coerceIn(40f, 1000f)
+                                        lowCrossoverHz = c
+                                        c
+                                    },
+                                    minValidForLiveCommit = 40f,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                fxManualNumericField(
+                                    label = "High Xover Hz (800–16000)",
+                                    value = highCrossoverHz,
+                                    allowNegative = false,
+                                    formatValue = { it.roundToInt().toString() },
+                                    parseAndCommit = { parsed ->
+                                        val c = parsed.coerceIn(800f, 16000f)
+                                        highCrossoverHz = c
+                                        c
+                                    },
+                                    minValidForLiveCommit = 800f,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
 
                         if (orbitMode == com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.MODE_5BAND_SPLIT) {
@@ -19201,6 +19465,8 @@ fun MyPlayerAudioFxScreen(
 
                             customBands.forEachIndexed { idx, band ->
                                 key(idx, customBands.size, bandsRevision) {
+                                    var minFocused by remember { mutableStateOf(false) }
+                                    var maxFocused by remember { mutableStateOf(false) }
                                     var minText by remember(idx, customBands.size, bandsRevision) {
                                         mutableStateOf(band.minHz.roundToInt().toString())
                                     }
@@ -19211,6 +19477,20 @@ fun MyPlayerAudioFxScreen(
                                     fun updateBand(updated: com.myplayer.app.myplayerfx.audio.CustomSpatialBand) {
                                         if (idx in customBands.indices) {
                                             customBands = customBands.toMutableList().also { it[idx] = updated }
+                                        }
+                                    }
+
+                                    fun commitMinMax(newMinRaw: String, newMaxRaw: String, normalizeTexts: Boolean = false) {
+                                        val pMin = newMinRaw.toFloatOrNull()
+                                        val pMax = newMaxRaw.toFloatOrNull()
+                                        val effA = (pMin?.takeIf { it >= 1f } ?: band.minHz).coerceIn(10f, 96000f)
+                                        val effB = (pMax?.takeIf { it >= 1f } ?: band.maxHz).coerceIn(10f, 96000f)
+                                        val lo = minOf(effA, effB).coerceIn(10f, 95980f)
+                                        val hi = maxOf(effA, effB).coerceIn(lo + 15f, 96000f)
+                                        updateBand(band.copy(minHz = lo, maxHz = hi))
+                                        if (normalizeTexts) {
+                                            minText = lo.roundToInt().toString()
+                                            maxText = hi.roundToInt().toString()
                                         }
                                     }
 
@@ -19286,18 +19566,21 @@ fun MyPlayerAudioFxScreen(
                                                 OutlinedTextField(
                                                     value = minText,
                                                     onValueChange = { raw ->
-                                                        val digits = raw.filter { it.isDigit() }.take(6)
-                                                        minText = digits
-                                                        val parsed = digits.toFloatOrNull()
-                                                        if (parsed != null && parsed >= 1f) {
-                                                            val safeMax = if (band.maxHz <= parsed) parsed + 10f else band.maxHz
-                                                            if (safeMax != band.maxHz) maxText = safeMax.roundToInt().toString()
-                                                            updateBand(band.copy(minHz = parsed, maxHz = safeMax))
+                                                        val cleaned = raw.filter { it.isDigit() || it == '.' }.take(7)
+                                                        minText = cleaned
+                                                        if (cleaned.toFloatOrNull()?.let { it >= 10f } == true) {
+                                                            commitMinMax(cleaned, maxText, normalizeTexts = false)
                                                         }
                                                     },
                                                     label = { Text("Min Hz", fontSize = 11.sp) },
                                                     singleLine = true,
-                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                    keyboardOptions = KeyboardOptions(
+                                                        keyboardType = KeyboardType.Number,
+                                                        imeAction = ImeAction.Done
+                                                    ),
+                                                    keyboardActions = KeyboardActions(onDone = {
+                                                        commitMinMax(minText, maxText, normalizeTexts = true)
+                                                    }),
                                                     colors = OutlinedTextFieldDefaults.colors(
                                                         focusedTextColor = MyPlayerTextPrimary,
                                                         unfocusedTextColor = MyPlayerTextPrimary,
@@ -19306,7 +19589,15 @@ fun MyPlayerAudioFxScreen(
                                                         focusedLabelColor = MyPlayerAccentGreen,
                                                         unfocusedLabelColor = MyPlayerTextSecondary
                                                     ),
-                                                    modifier = Modifier.weight(1f)
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .onFocusChanged { st ->
+                                                            val wasFocused = minFocused
+                                                            minFocused = st.isFocused
+                                                            if (wasFocused && !st.isFocused) {
+                                                                commitMinMax(minText, maxText, normalizeTexts = true)
+                                                            }
+                                                        }
                                                 )
                                                 Text(
                                                     text = "to",
@@ -19317,16 +19608,21 @@ fun MyPlayerAudioFxScreen(
                                                 OutlinedTextField(
                                                     value = maxText,
                                                     onValueChange = { raw ->
-                                                        val digits = raw.filter { it.isDigit() }.take(6)
-                                                        maxText = digits
-                                                        val parsed = digits.toFloatOrNull()
-                                                        if (parsed != null && parsed > band.minHz) {
-                                                            updateBand(band.copy(maxHz = parsed))
+                                                        val cleaned = raw.filter { it.isDigit() || it == '.' }.take(7)
+                                                        maxText = cleaned
+                                                        if (cleaned.toFloatOrNull()?.let { it >= 10f } == true) {
+                                                            commitMinMax(minText, cleaned, normalizeTexts = false)
                                                         }
                                                     },
                                                     label = { Text("Max Hz", fontSize = 11.sp) },
                                                     singleLine = true,
-                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                    keyboardOptions = KeyboardOptions(
+                                                        keyboardType = KeyboardType.Number,
+                                                        imeAction = ImeAction.Done
+                                                    ),
+                                                    keyboardActions = KeyboardActions(onDone = {
+                                                        commitMinMax(minText, maxText, normalizeTexts = true)
+                                                    }),
                                                     colors = OutlinedTextFieldDefaults.colors(
                                                         focusedTextColor = MyPlayerTextPrimary,
                                                         unfocusedTextColor = MyPlayerTextPrimary,
@@ -19335,7 +19631,15 @@ fun MyPlayerAudioFxScreen(
                                                         focusedLabelColor = MyPlayerAccentGreen,
                                                         unfocusedLabelColor = MyPlayerTextSecondary
                                                     ),
-                                                    modifier = Modifier.weight(1f)
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .onFocusChanged { st ->
+                                                            val wasFocused = maxFocused
+                                                            maxFocused = st.isFocused
+                                                            if (wasFocused && !st.isFocused) {
+                                                                commitMinMax(minText, maxText, normalizeTexts = true)
+                                                            }
+                                                        }
                                                 )
                                             }
 
@@ -19363,12 +19667,39 @@ fun MyPlayerAudioFxScreen(
                                                 MyPlayerLabeledSlider(
                                                     label = "Rotation Speed",
                                                     valueText = "${"%.2f".format(band.speedHz)} Hz ($dir)",
-                                                    value = band.speedHz,
+                                                    value = band.speedHz.coerceIn(-0.45f, 0.45f),
                                                     valueRange = -0.45f..0.45f,
                                                     onValueChange = { updateBand(band.copy(speedHz = it)) }
                                                 )
+                                                fxManualNumericField(
+                                                    label = "Speed Hz (-2.0 to 2.0)",
+                                                    value = band.speedHz,
+                                                    allowNegative = true,
+                                                    formatValue = { "%.2f".format(it) },
+                                                    parseAndCommit = { parsed ->
+                                                        val c = parsed.coerceIn(-2.0f, 2.0f)
+                                                        updateBand(band.copy(speedHz = c))
+                                                        c
+                                                    },
+                                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                                                )
                                                 MyPlayerLabeledSlider(
                                                     label = "Start Angle",
+                                                    valueText = "${band.angleDeg.roundToInt()}°",
+                                                    value = band.angleDeg,
+                                                    valueRange = -180f..180f,
+                                                    onValueChange = { updateBand(band.copy(angleDeg = it)) }
+                                                )
+                                            } else {
+                                                MyPlayerLabeledSlider(
+                                                    label = "Placement Depth",
+                                                    valueText = "${(band.depth * 100).roundToInt()}%",
+                                                    value = band.depth,
+                                                    valueRange = 0f..1f,
+                                                    onValueChange = { updateBand(band.copy(depth = it)) }
+                                                )
+                                                MyPlayerLabeledSlider(
+                                                    label = "Static Angle (-90° L · 0° C · +90° R)",
                                                     valueText = "${band.angleDeg.roundToInt()}°",
                                                     value = band.angleDeg,
                                                     valueRange = -180f..180f,
@@ -19422,15 +19753,15 @@ fun MyPlayerAudioFxScreen(
                         MyPlayerLabeledSlider(
                             label = "Low Crossover",
                             valueText = "${lowCrossoverHz.roundToInt()} Hz",
-                            value = lowCrossoverHz,
-                            valueRange = 60f..500f,
+                            value = lowCrossoverHz.coerceIn(40f, 1000f),
+                            valueRange = 40f..1000f,
                             onValueChange = { lowCrossoverHz = it }
                         )
                         MyPlayerLabeledSlider(
                             label = "High Crossover",
                             valueText = "${highCrossoverHz.roundToInt()} Hz",
-                            value = highCrossoverHz,
-                            valueRange = 1500f..10000f,
+                            value = highCrossoverHz.coerceIn(800f, 16000f),
+                            valueRange = 800f..16000f,
                             onValueChange = { highCrossoverHz = it }
                         )
                     }

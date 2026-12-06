@@ -61,29 +61,29 @@ object WhatsNewRepository {
 
     fun getCurrentFeatures(): List<WhatsNewFeature> = listOf(
         WhatsNewFeature(
-            icon = Icons.Filled.Usb,
-            title = "Bit-Perfect USB DAC & Exclusive Mode Fix",
-            description = "Dynamically matches DAC sample rates & bit depths (44.1–192 kHz), handles USB hot-plugging, pins USB Exclusive routing, and bypasses software DSP & LoudnessEnhancer."
+            icon = Icons.Filled.Palette,
+            title = "New UI Option — Crimson UI & Color Studio",
+            description = "Switch live between Original UI and the Neo-Brutalist Crimson Poster UI in Settings → Appearance, complete with Color Studio presets, custom slot colors, and matching launcher icon."
         ),
         WhatsNewFeature(
-            icon = Icons.Filled.QueueMusic,
-            title = "Separated Normal, YouTube & Spotify Playlists",
-            description = "Manually created playlists stay cleanly separated from synced YouTube Music and Spotify playlists, and non-music YouTube video playlists are filtered out on import."
+            icon = Icons.Filled.CloudDone,
+            title = "Bug Fix — Streaming & Download Stability",
+            description = "Fixed 'Failed to load audio stream' with 3-tier Innertube client fallback, clean stream URL handling, and hardened offline download & cache recovery."
+        ),
+        WhatsNewFeature(
+            icon = Icons.Filled.FolderOpen,
+            title = "Bug Fix — Local Folder Scan & Playback",
+            description = "Fixed fresh-install device MediaStore scanning across Music, Downloads, and subfolders, plus Android 10+ content:// URI validation so every local song loads and plays reliably."
         ),
         WhatsNewFeature(
             icon = Icons.Filled.Headphones,
-            title = "Audio Focus & Screen-Off Playback Fix",
-            description = "Improved audio focus transitions and automatic stream DataSource renewal so playback continues smoothly with the screen off or in Doze mode."
+            title = "Bug Fix — Spatial 360°, Atmos & Audio Focus",
+            description = "Upgraded Dolby Atmos 7.1.4 & Spatial 360° orbit processing with clean DSP/AutoEq state resets and improved screen-off & Doze audio playback stability."
         ),
         WhatsNewFeature(
-            icon = Icons.Filled.History,
-            title = "Search History & Settings Song History",
-            description = "Search now displays your recent Search History with Clear All, while your 15-day played songs live inside Settings → Listening history & Replay → Song History."
-        ),
-        WhatsNewFeature(
-            icon = Icons.Filled.NotificationsActive,
-            title = "Reliable Notifications & HTTP 429 Fix",
-            description = "Ordered Firestore notification queries, separate popup/read state, and throttled polling eliminate missed announcements and rate-limit errors."
+            icon = Icons.Filled.BugReport,
+            title = "Bug Fix — Lyrics, Favorites & Search Reliability",
+            description = "Fixed offline synced .LRC lookup, favorite/playlist sync consistency, duplicate recent searches, and in-app update reliability."
         )
     )
 }

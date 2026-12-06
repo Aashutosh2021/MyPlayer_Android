@@ -1096,7 +1096,7 @@ class InnertubeApi(
     /**
      * Calls YouTube Music's `browse` endpoint (`https://music.youtube.com/youtubei/v1/browse`).
      */
-    private fun postBrowseRequest(browseId: String, params: String? = null): String? {
+    private suspend fun postBrowseRequest(browseId: String, params: String? = null): String? {
         return try {
             val bodyJson = JSONObject(CLIENT_CONTEXT).apply {
                 put("browseId", browseId)
@@ -1113,8 +1113,21 @@ class InnertubeApi(
                 .addHeader("Referer", "https://music.youtube.com/")
                 .build()
 
-            okHttpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) null else response.body?.string()
+            // Cancellable OkHttp call so withTimeoutOrNull immediately aborts stalled sockets instead of hanging
+            val call = okHttpClient.newCall(request)
+            kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+                cont.invokeOnCancellation { runCatching { call.cancel() } }
+                call.enqueue(object : okhttp3.Callback {
+                    override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                        if (cont.isActive) cont.resumeWith(Result.success(null))
+                    }
+                    override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                        val bodyStr = runCatching {
+                            response.use { r -> if (!r.isSuccessful) null else r.body?.string() }
+                        }.getOrNull()
+                        if (cont.isActive) cont.resumeWith(Result.success(bodyStr))
+                    }
+                })
             }
         } catch (e: Exception) {
             Log.w(TAG, "postBrowseRequest failed for browseId=$browseId", e)
@@ -1285,7 +1298,43 @@ class InnertubeApi(
         merged.firstNotNullOfOrNull { s -> s.items.firstNotNullOfOrNull { it.thumbnailUrl.takeIf { u -> u.isNotBlank() } } }
             ?.let { moodCoverCache[coverKey] = it }
 
-        if (merged.isNotEmpty()) {
+        if (merged.isEmpty()) {
+            // Guaranteed instant search-backed fallback shelf so clicking any genre never stays stuck loading
+            val clean = genreTitle.trim().ifBlank { "Music" }
+            val fallbackItems = listOf(
+                ExploreShelfItem(
+                    title = "$clean Top Hits",
+                    subtitle = "Instant Mix • $clean",
+                    thumbnailUrl = moodCoverCache[coverKey].orEmpty(),
+                    seedQuery = "$clean top hits songs"
+                ),
+                ExploreShelfItem(
+                    title = "Best of $clean",
+                    subtitle = "Curated Playlist • $clean",
+                    thumbnailUrl = moodCoverCache[coverKey].orEmpty(),
+                    seedQuery = "best $clean songs playlist"
+                ),
+                ExploreShelfItem(
+                    title = "Indian $clean Essentials",
+                    subtitle = "Hindi & Desi • $clean",
+                    thumbnailUrl = moodCoverCache[coverKey].orEmpty(),
+                    seedQuery = "hindi $clean songs mix"
+                ),
+                ExploreShelfItem(
+                    title = "$clean Chill & Trending",
+                    subtitle = "Fresh Picks • $clean",
+                    thumbnailUrl = moodCoverCache[coverKey].orEmpty(),
+                    seedQuery = "$clean trending songs 2025"
+                )
+            )
+            merged.add(
+                ExploreGenreShelf(
+                    title = "$clean Quick Mixes",
+                    subtitle = "Ready to play",
+                    items = fallbackItems
+                )
+            )
+        } else {
             genreShelvesCache[cacheKey] = merged
         }
         merged

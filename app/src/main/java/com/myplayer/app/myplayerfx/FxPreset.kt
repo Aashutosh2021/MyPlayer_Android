@@ -36,7 +36,7 @@ data class EightDSettings(
     val reverbLevel: Float = 0.4f,
 ) {
     fun normalized() = copy(
-        rotationSpeedHz = rotationSpeedHz.coerceIn(0.05f, 0.5f),
+        rotationSpeedHz = rotationSpeedHz.coerceIn(0.01f, 2.0f),
         depth = depth.coerceIn(0f, 1f),
         reverbLevel = reverbLevel.coerceIn(0f, 1f),
     )
@@ -106,6 +106,31 @@ data class VolumeSettings(
     fun toCurve() = VolumeCurve(enabled, exponent, limit)
 }
 
+@Serializable
+data class MultibandOrbitSettings(
+    val orbitModeName: String = "OFF",
+    val orbitSpeedHz: Float = 0.12f,
+    val orbitDepth: Float = 0.85f,
+    val lowOrbitDepth: Float = 0.22f,
+    val lowOrbitSpeedHz: Float = 0.06f,
+    val lowOrbitAngleDeg: Float = 0f,
+    val midOrbitDepth: Float = 0.85f,
+    val midOrbitSpeedHz: Float = 0.12f,
+    val midOrbitAngleDeg: Float = 0f,
+    val highOrbitDepth: Float = 0.85f,
+    val highOrbitSpeedHz: Float = -0.16f,
+    val highOrbitAngleDeg: Float = 120f,
+    val customBandsRaw: String = "",
+    val stereoImagerEnabled: Boolean = false,
+    val lowWidth: Float = 0.0f,
+    val midWidth: Float = 1.0f,
+    val highWidth: Float = 1.0f,
+    val lowCrossoverHz: Float = 160f,
+    val highCrossoverHz: Float = 3565f,
+    val soundstageWidth: Float = 1.0f,
+    val headphoneSurroundPlus: Boolean = false,
+)
+
 /** a saved set of audio fx: every effect on the page as it sounded, picked again with one tap */
 @Serializable
 data class FxPreset(
@@ -119,4 +144,5 @@ data class FxPreset(
     val volume: VolumeSettings = VolumeSettings(),
     // saved without the outputs you marked as speakers, those belong to the phone and stay when a preset is picked
     val stage: StageSettings = StageSettings(),
+    val multiband: MultibandOrbitSettings? = null,
 )

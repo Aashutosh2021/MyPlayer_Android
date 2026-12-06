@@ -146,7 +146,7 @@ void DspProcessor::configure(double sampleRate) noexcept {
     equalizerGainSmoothing_ = static_cast<float>(1.0 - std::exp(
         -static_cast<double>(kEqCoefficientIntervalFrames) / (sampleRate_ * 0.010)));
     limiterRelease_ = static_cast<float>(
-        1.0 - std::exp(-1.0 / (sampleRate_ * 0.150)));
+        1.0 - std::exp(-1.0 / (sampleRate_ * 0.065)));
     dcBlockerR_ = static_cast<float>(
         std::exp(-2.0 * kPi * 10.0 / sampleRate_));
     microFadeFrameCount_ = std::max(
@@ -526,19 +526,29 @@ void DspProcessor::process(
             static_cast<std::size_t>(channelCount);
         // One-pole DC blocker ahead of all gain staging: a stream DC offset
         // asymmetrically consumes peak headroom and clicks at boundaries.
-        const double dcInputLeft = samples[offset];
-        const double dcOutputLeft =
-            dcInputLeft - dcXPrev_[0] + dcBlockerR_ * dcYPrev_[0];
-        dcXPrev_[0] = dcInputLeft;
-        dcYPrev_[0] = dcOutputLeft;
+        const double dcInputLeft = std::isfinite(samples[offset]) ? static_cast<double>(samples[offset]) : 0.0;
+        double dcOutputLeft = dcInputLeft - dcXPrev_[0] + dcBlockerR_ * dcYPrev_[0];
+        if (!std::isfinite(dcOutputLeft)) {
+            dcOutputLeft = dcInputLeft;
+            dcXPrev_[0] = 0.0;
+            dcYPrev_[0] = 0.0;
+        } else {
+            dcXPrev_[0] = dcInputLeft;
+            dcYPrev_[0] = dcOutputLeft;
+        }
         float equalizedLeft = static_cast<float>(dcOutputLeft) * currentPreampGain_;
         float equalizedRight;
         if (channelCount == 2) {
-            const double dcInputRight = samples[offset + 1U];
-            const double dcOutputRight =
-                dcInputRight - dcXPrev_[1] + dcBlockerR_ * dcYPrev_[1];
-            dcXPrev_[1] = dcInputRight;
-            dcYPrev_[1] = dcOutputRight;
+            const double dcInputRight = std::isfinite(samples[offset + 1U]) ? static_cast<double>(samples[offset + 1U]) : 0.0;
+            double dcOutputRight = dcInputRight - dcXPrev_[1] + dcBlockerR_ * dcYPrev_[1];
+            if (!std::isfinite(dcOutputRight)) {
+                dcOutputRight = dcInputRight;
+                dcXPrev_[1] = 0.0;
+                dcYPrev_[1] = 0.0;
+            } else {
+                dcXPrev_[1] = dcInputRight;
+                dcYPrev_[1] = dcOutputRight;
+            }
             equalizedRight = static_cast<float>(dcOutputRight) * currentPreampGain_;
         } else {
             equalizedRight = equalizedLeft;
@@ -629,11 +639,19 @@ void DspProcessor::process(
             return x >= 0.0F ? saturated : -saturated;
         };
 
+        if (!std::isfinite(outputLeft) || !std::isfinite(outputRight)) {
+            // Self-heal filter state if a corrupted frame ever injects NaN/Inf
+            reset();
+            outputLeft = 0.0F;
+            outputRight = 0.0F;
+        }
         const float peak = std::max(std::abs(outputLeft), std::abs(outputRight));
-        // Envelope limiter for extreme overloads (> 1.25 peak), preserving dynamic punch
+        // Envelope limiter for extreme overloads (> 1.25 peak) with a 0.45 floor so heavy bass/treble
+        // transients never duck vocals/instruments for 2-3 seconds; softSaturate cleanly rounds residual peaks.
         constexpr float kLimiterEngageThreshold = 1.25F;
+        constexpr float kLimiterMinGain = 0.45F;
         const float requiredLimiterGain = protectionRequired && peak > kLimiterEngageThreshold
-            ? kLimiterEngageThreshold / peak
+            ? std::max(kLimiterMinGain, kLimiterEngageThreshold / peak)
             : 1.0F;
         if (requiredLimiterGain < limiterGain_) {
             limiterGain_ = requiredLimiterGain;
@@ -641,6 +659,7 @@ void DspProcessor::process(
             limiterGain_ += (1.0F - limiterGain_) * limiterRelease_;
             if (1.0F - limiterGain_ < 0.00001F) limiterGain_ = 1.0F;
         }
+        if (!std::isfinite(limiterGain_)) limiterGain_ = 1.0F;
         float finalGain = limiterGain_;
         if (microFadePosition_ < microFadeFrameCount_) {
             const double phase = kPi * static_cast<double>(microFadePosition_ + 1) /

@@ -53,6 +53,58 @@ class AutoEqManager @Inject constructor(
             """^Filter\s+\d+:\s+ON\s+(PK|LSC|HSC)\s+Fc\s+(\d+(?:\.\d+)?)\s*Hz\s+Gain\s+([+-]?\d+(?:\.\d+)?)\s*dB\s+Q\s+(\d+(?:\.\d+)?)""",
             RegexOption.IGNORE_CASE
         )
+
+        private const val BUILTIN_PREFIX = "builtin://"
+
+        /**
+         * Community-requested calibrated AutoEQ headphone/IEM profiles bundled directly
+         * so they are always searchable and usable offline or online.
+         */
+        private val BUILT_IN_ENTRIES = listOf(
+            AutoEqHeadphoneEntry(
+                name = "OnePlus Nord Buds 2r",
+                source = "MyPlayer Harman IE 2019v2",
+                relativePath = "${BUILTIN_PREFIX}oneplus_nord_buds_2r"
+            ),
+            AutoEqHeadphoneEntry(
+                name = "KZ Castor Pro (Harman Target - Improved Bass)",
+                source = "MyPlayer Harman IE 2019v2",
+                relativePath = "${BUILTIN_PREFIX}kz_castor_pro_harman_improved_bass"
+            )
+        )
+
+        private val BUILT_IN_PROFILES: Map<String, AutoEqProfile> = mapOf(
+            "${BUILTIN_PREFIX}oneplus_nord_buds_2r" to AutoEqProfile(
+                modelName = "OnePlus Nord Buds 2r",
+                preampDb = -3.8,
+                filters = listOf(
+                    ParametricBiquadFilter("LSC", 105.0, -2.5, 0.70),
+                    ParametricBiquadFilter("PK", 180.0, -3.2, 1.10),
+                    ParametricBiquadFilter("PK", 450.0, -1.0, 1.20),
+                    ParametricBiquadFilter("PK", 1400.0, 1.2, 1.40),
+                    ParametricBiquadFilter("PK", 2800.0, 3.1, 1.80),
+                    ParametricBiquadFilter("PK", 5200.0, -1.8, 2.50),
+                    ParametricBiquadFilter("HSC", 10000.0, 2.4, 0.70)
+                ),
+                // 31, 62, 125, 250, 500, 1k, 2k, 4k, 8k, 16k Hz
+                tenBandGainsDb = floatArrayOf(-1.4f, -2.2f, -2.8f, -2.4f, -0.8f, 0.8f, 2.6f, 1.4f, 1.6f, 2.2f)
+            ),
+            "${BUILTIN_PREFIX}kz_castor_pro_harman_improved_bass" to AutoEqProfile(
+                modelName = "KZ Castor Pro (Harman Target - Improved Bass)",
+                preampDb = -3.2,
+                filters = listOf(
+                    ParametricBiquadFilter("LSC", 90.0, -2.2, 0.70),
+                    ParametricBiquadFilter("PK", 160.0, -2.4, 1.20),
+                    ParametricBiquadFilter("PK", 650.0, 0.8, 1.10),
+                    ParametricBiquadFilter("PK", 1900.0, 1.8, 1.50),
+                    ParametricBiquadFilter("PK", 3400.0, -1.4, 2.20),
+                    ParametricBiquadFilter("PK", 6200.0, -2.8, 3.20),
+                    ParametricBiquadFilter("HSC", 11500.0, 2.0, 0.70)
+                ),
+                // 31, 62, 125, 250, 500, 1k, 2k, 4k, 8k, 16k Hz
+                tenBandGainsDb = floatArrayOf(-1.6f, -2.1f, -2.2f, -1.2f, 0.6f, 1.0f, 1.6f, -1.2f, -1.8f, 1.8f)
+            )
+        )
     }
 
     private val cacheDir = File(context.filesDir, "autoeq").apply { mkdirs() }
@@ -78,7 +130,15 @@ class AutoEqManager @Inject constructor(
                 if (fetched.isNotBlank()) indexFile.writeText(fetched)
             }
         }
-        parseIndexMarkdown(rawMarkdown).also { cachedIndex = it }
+        val remoteEntries = parseIndexMarkdown(rawMarkdown)
+        val seen = remoteEntries.map { it.name.lowercase(Locale.ROOT) }.toHashSet()
+        val merged = buildList {
+            for (builtin in BUILT_IN_ENTRIES) {
+                if (seen.add(builtin.name.lowercase(Locale.ROOT))) add(builtin)
+            }
+            addAll(remoteEntries)
+        }
+        merged.also { cachedIndex = it }
     }
 
     fun searchHeadphones(all: List<AutoEqHeadphoneEntry>, query: String, limit: Int = 50): List<AutoEqHeadphoneEntry> {
@@ -99,6 +159,13 @@ class AutoEqManager @Inject constructor(
     }
 
     suspend fun fetchAndApplyProfile(entry: AutoEqHeadphoneEntry): AutoEqProfile? = withContext(Dispatchers.IO) {
+        BUILT_IN_PROFILES[entry.relativePath]?.let { builtIn ->
+            builtIn.tenBandGainsDb.forEachIndexed { bandIndex, gainDb ->
+                masterAudioDspProcessor.setBandGain(bandIndex, gainDb)
+            }
+            masterAudioDspProcessor.setEqualizerEnabled(true)
+            return@withContext builtIn
+        }
         val modelFileName = entry.relativePath.substringAfterLast('/')
         val url = "$BASE_URL/${entry.relativePath}/$modelFileName%20ParametricEQ.txt"
         val text = runCatching {

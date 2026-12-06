@@ -103,6 +103,7 @@ class MainActivity : ComponentActivity() {
         ThemeState.uiTheme = initialUiTheme
         ThemeState.isDarkMode = initialDark
         ThemeState.crimsonPalette = CrimsonCustomPalette.deserialize(initialPaletteRaw)
+        com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.initFromPrefs(this)
 
         enableEdgeToEdge()
 

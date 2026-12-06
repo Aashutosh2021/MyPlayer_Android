@@ -341,14 +341,23 @@ val Primary: Color
     get() = if (ThemeState.isCrimsonTheme) {
         CrimsonHeroRed
     } else {
-        if (ThemeState.isDarkMode) PureWhite else MyPlayerDayTextPrimary
+        val chosen = com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.accentOption
+        if (ThemeState.isDarkMode) {
+            chosen.color
+        } else {
+            if (chosen == com.myplayer.app.ui.myplayer.MyPlayerAccentOption.PURE_EDITORIAL) {
+                MyPlayerDayTextPrimary
+            } else {
+                chosen.color
+            }
+        }
     }
 
 val OnPrimary: Color
     get() = if (ThemeState.isCrimsonTheme) {
         contrastInkFor(CrimsonHeroRed)
     } else {
-        if (ThemeState.isDarkMode) CharcoalPrimary else PureWhite
+        contrastInkFor(Primary)
     }
 
 val PrimaryContainer: Color

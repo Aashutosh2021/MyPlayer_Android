@@ -3,7 +3,7 @@
 <div align="center">
 
 ![Platform](https://img.shields.io/badge/Platform-Android%20(API%2028--36)-3DDC84?style=for-the-badge&logo=android&logoColor=white)
-![Version](https://img.shields.io/badge/Version-v7.0%20Stable-D2F83A?style=for-the-badge&labelColor=1A2216&logoColor=black)
+![Version](https://img.shields.io/badge/Version-v7.2%20Stable-D2F83A?style=for-the-badge&labelColor=1A2216&logoColor=black)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.0+-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
 ![UI](https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)
 ![Architecture](https://img.shields.io/badge/Architecture-Clean%20%2B%20MVVM%20%2B%20UDF-FF6F00?style=for-the-badge)
@@ -15,10 +15,10 @@
 
 <p align="center">
   <a href="https://github.com/Aashutosh2021/MyPlayer_Android/releases/latest">
-    <img src="https://img.shields.io/badge/Download-Latest%20APK%20(v7.0)-D2F83A?style=for-the-badge&labelColor=12160E&logo=android&logoColor=white" alt="Download Latest Release" />
+    <img src="https://img.shields.io/badge/Download-Latest%20APK%20(v7.2)-D2F83A?style=for-the-badge&labelColor=12160E&logo=android&logoColor=white" alt="Download Latest Release" />
   </a>
   <a href="https://github.com/Aashutosh2021/Myplayer_Windows">
-    <img src="https://img.shields.io/badge/Windows%20Desktop-MyPlayer%20v7.0-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="MyPlayer for Windows" />
+    <img src="https://img.shields.io/badge/Windows%20Desktop-MyPlayer%20v7.2-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="MyPlayer for Windows" />
   </a>
 </p>
 
@@ -30,7 +30,7 @@
 
 ---
 
-## 🌟 What's New in v7.0
+## 🌟 What's New in v7.2
 
 - **🔌 Bit-Perfect USB DAC & USB Exclusive Routing Fix**: Queries actual DAC `AudioMixerAttributes` to dynamically match stream sample rates and PCM bit depths (`44.1 / 48 / 96 / 192 kHz`), handles USB DAC hot-plug/unplug, pins `ExoPlayer.setPreferredAudioDevice` when USB Exclusive is enabled, and cleanly bypasses all software DSP processors (EQ/Clarity DSP, Spatial, Reverb, Loudness, VolumeSink) and Android `LoudnessEnhancer`.
 - **🗂️ Separated Normal, YouTube & Spotify Playlists + Music-Only Filter**: Added Room v7 (`MIGRATION_6_7`) `source` & `externalId` columns to separate manually created playlists from YouTube Music and Spotify playlists (preventing custom playlists from disappearing during sync), and filtered out non-music YouTube video playlists on import.

@@ -106,17 +106,23 @@ class LoudnessAudioProcessor(private val service: AudioFxService) : AudioProcess
             for (b in 0 until block) {
                 val inL = inputBuffer.getShort() * scale
                 val inR = if (channels == 2) inputBuffer.getShort() * scale else inL
-                val peakIn = max(abs(inL), abs(inR))
+                val peakIn = max(abs(inL), abs(inR)).coerceIn(0f, 4f)
                 envelope = if (peakIn > envelope) envelope + (peakIn - envelope) * attack
                 else envelope + (peakIn - envelope) * release
+                if (!envelope.isFinite()) envelope = 0.25f
                 gain += gainStep
+                if (!gain.isFinite()) gain = 1f
                 amount = if (target > amount) minOf(target, amount + toggleStep) else maxOf(target, amount - toggleStep)
 
                 var l = inL * gain
                 var r = inR * gain
                 val peakOut = max(abs(l), abs(r)) * limiterGain
-                limiterGain = if (peakOut > Ceiling) limiterGain * Ceiling / peakOut
-                else limiterGain + (1f - limiterGain) * limiterRelease
+                limiterGain = if (peakOut > Ceiling) {
+                    (limiterGain * Ceiling / peakOut).coerceAtLeast(0.35f)
+                } else {
+                    limiterGain + (1f - limiterGain) * limiterRelease
+                }
+                if (!limiterGain.isFinite()) limiterGain = 1f
                 if (limiterGain < deepest) deepest = limiterGain
                 l *= limiterGain
                 r *= limiterGain

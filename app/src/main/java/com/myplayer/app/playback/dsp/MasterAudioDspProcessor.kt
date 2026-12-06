@@ -244,6 +244,20 @@ class MasterAudioDspProcessor @Inject constructor() : BaseAudioProcessor() {
      * Called live from MyPlayerAudioFxDspBridge when the user toggles or drags sliders in
      * the 10-Band Rainbow Equalizer, Preamp, or AutoEQ headphone profiles.
      */
+    val hasActiveDsp: Boolean
+        get() {
+            val st = currentState
+            val storeEq = st.eqEnabled && st.eqBandGains.any { abs(it) >= 0.01f }
+            val labGains = audioLabGains15
+            val labEq = audioLabEqEnabled && (
+                (labGains != null && labGains.any { abs(it) >= 0.01f }) ||
+                    (!audioLabAutoPreamp && abs(audioLabPreampDb) >= 0.05f)
+                )
+            val clarity = st.studioMasterClarity || st.eqPreset == Eq15Preset.STUDIO_MASTER
+            val loudness = st.loudnessMode != LoudnessMode.OFF
+            return storeEq || labEq || clarity || loudness
+        }
+
     fun updateFromAudioLab10Band(
         enabled: Boolean,
         gains10: FloatArray,
@@ -495,9 +509,14 @@ class MasterAudioDspProcessor @Inject constructor() : BaseAudioProcessor() {
                     val zc2 = z2[c]
                     for (k in idxs.indices) {
                         val b = idxs[k]
-                        val out = b0[b] * x + zc1[b]
+                        var out = b0[b] * x + zc1[b]
                         var n1 = b1[b] * x - a1[b] * out + zc2[b]
                         var n2 = b2[b] * x - a2[b] * out
+                        if (!out.isFinite() || !n1.isFinite() || !n2.isFinite()) {
+                            out = x
+                            n1 = 0.0
+                            n2 = 0.0
+                        }
                         if (abs(n1) < 1.0e-18) n1 = 0.0
                         if (abs(n2) < 1.0e-18) n2 = 0.0
                         zc1[b] = n1

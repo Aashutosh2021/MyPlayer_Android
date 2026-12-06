@@ -555,10 +555,19 @@ class MyPlayerDeckFactory @Inject constructor(
                     replayGain = replayGain,
                     crossmixProcessor = crossmixProcessor
                 )
+                val directUsbDspChain = arrayOf<androidx.media3.common.audio.AudioProcessor>(
+                    effectiveMasterDsp,
+                    effectiveLastWaveDsp,
+                    *myplayerFx,
+                )
                 return com.myplayer.app.playback.usb.UsbDirectAudioSink(
                     delegate = volumeSink,
                     controller = bitPerfectUsbController,
                     hapticsAnalyzer = hapticsAnalyzer,
+                    dspProcessors = directUsbDspChain,
+                    isDspActive = {
+                        audioFx.hasActiveFx(mixerStore.active) || effectiveMasterDsp.hasActiveDsp
+                    },
                 ).also { usbDirectSink = it }
             }
         }.apply {

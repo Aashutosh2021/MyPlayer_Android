@@ -141,8 +141,27 @@ fun MyPlayerTheme(
     }
 
     val crimsonPalette = ThemeState.crimsonPalette
+    val userAccent = com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.accentOption.color
+    val isAmoled = com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.amoledBlack
     val colorScheme = when (uiTheme) {
-        AppUiTheme.ORIGINAL -> if (effectiveDarkTheme) MyPlayerNightColorScheme else MyPlayerDayColorScheme
+        AppUiTheme.ORIGINAL -> if (effectiveDarkTheme) {
+            MyPlayerNightColorScheme.copy(
+                primary = userAccent,
+                onPrimary = contrastInkFor(userAccent),
+                tertiary = userAccent,
+                onTertiary = contrastInkFor(userAccent),
+                background = if (isAmoled) Color(0xFF000000) else Color(0xFF070709),
+                surfaceContainerLowest = if (isAmoled) Color(0xFF000000) else Color(0xFF070709)
+            )
+        } else {
+            val dayPrimary = if (com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.accentOption ==
+                com.myplayer.app.ui.myplayer.MyPlayerAccentOption.PURE_EDITORIAL
+            ) Color(0xFF17171C) else userAccent
+            MyPlayerDayColorScheme.copy(
+                primary = dayPrimary,
+                onPrimary = contrastInkFor(dayPrimary)
+            )
+        }
         AppUiTheme.CRIMSON_POSTER -> crimsonPosterColorScheme(crimsonPalette)
     }
 
