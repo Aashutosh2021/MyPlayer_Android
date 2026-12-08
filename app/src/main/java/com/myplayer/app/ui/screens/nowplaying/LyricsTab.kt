@@ -498,10 +498,21 @@ private fun LyricsScriptPicker(modifier: Modifier = Modifier, viewModel: LyricsV
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        LyricsScript.values().forEach { option ->
+        val isOtherNonLatin = detected == com.myplayer.app.data.lyrics.DetectedScript.OTHER_NON_LATIN
+        val options = if (isOtherNonLatin) {
+            listOf(LyricsScript.ORIGINAL, LyricsScript.HINGLISH)
+        } else {
+            LyricsScript.values().toList()
+        }
+        options.forEach { option ->
             val selected = option == mode
+            val chipLabel = if (isOtherNonLatin && option == LyricsScript.HINGLISH) {
+                "English (ABC)"
+            } else {
+                option.label
+            }
             Text(
-                text = option.label,
+                text = chipLabel,
                 fontSize = 12.sp,
                 fontWeight = if (selected || isCrimson) FontWeight.ExtraBold else FontWeight.Medium,
                 color = when {

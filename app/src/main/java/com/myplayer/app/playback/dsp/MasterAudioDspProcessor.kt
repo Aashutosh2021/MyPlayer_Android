@@ -353,13 +353,26 @@ class MasterAudioDspProcessor @Inject constructor() : BaseAudioProcessor() {
         val kotlinActive = effectiveEqEnabled || effectiveClarity
 
         val maxBoost = if (kotlinActive) (kotlinGains.maxOrNull() ?: 0f).coerceAtLeast(0f) else 0f
-        val autoHeadroomDb = if (kotlinActive && audioLabAutoPreamp) {
-            -maxBoost
-        } else {
-            0f
+        // Overlapping low-frequency biquads (25Hz, 40Hz, 63Hz, 100Hz, 160Hz) sum by +2..4 dB
+        // beyond any single slider peak. Compensate headroom on BOTH Kotlin and Native C++ engines
+        // so boosting bass > +5 dB stays punchy and clean without digital clipping or vocal ducking!
+        val bassBandOverlapDb = if (kotlinActive) {
+            val boostedBassCount = (0..4).count { kotlinGains[it] > 3.5f }
+            val bassPeak = (0..4).maxOfOrNull { kotlinGains[it] } ?: 0f
+            when {
+                bassPeak > 5.0f && boostedBassCount >= 2 -> ((bassPeak - 4.0f) * 0.45f).coerceIn(0f, 3.5f)
+                bassPeak > 5.0f -> ((bassPeak - 5.0f) * 0.35f).coerceIn(0f, 2.5f)
+                else -> 0f
+            }
+        } else 0f
+        val autoHeadroomDb = when {
+            kotlinActive && audioLabAutoPreamp -> -(maxBoost + bassBandOverlapDb)
+            // Even when manual preamp is selected, protect against extreme > +5 dB bass clipping
+            kotlinActive && bassBandOverlapDb > 0f -> -bassBandOverlapDb
+            else -> 0f
         }
-        val kotlinPreampDb = (totalLoudnessAndPreampDb + autoHeadroomDb).coerceIn(-18f, 6f)
-        synchronized(eqLock) { kotlinEq.configure(sr, kotlinGains, kotlinActive, kotlinPreampDb) }
+        val effectivePreampDb = (totalLoudnessAndPreampDb + autoHeadroomDb).coerceIn(-18f, 6f)
+        synchronized(eqLock) { kotlinEq.configure(sr, kotlinGains, kotlinActive, effectivePreampDb) }
 
         if (!isSecondaryDeckInstance && nativeReady) {
             try {
@@ -370,7 +383,7 @@ class MasterAudioDspProcessor @Inject constructor() : BaseAudioProcessor() {
                     eqGains = gains,
                     studioClarity = effectiveClarity,
                     clarityPresetOrd = st.clarityOutputPreset.ordinal,
-                    loudnessGainDb = totalLoudnessAndPreampDb
+                    loudnessGainDb = effectivePreampDb
                 )
             } catch (t: Throwable) {
                 nativeReady = false

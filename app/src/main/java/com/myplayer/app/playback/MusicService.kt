@@ -498,7 +498,68 @@ class MusicService : MediaSessionService() {
             setReferenceCounted(false)
         }
 
+        val headsetTapHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        var headsetTapCount = 0
+        var headsetTapRunnable: Runnable? = null
+
         val callback = object : MediaSession.Callback {
+            override fun onMediaButtonEvent(
+                session: MediaSession,
+                controllerInfo: MediaSession.ControllerInfo,
+                intent: Intent
+            ): Boolean {
+                val keyEvent: android.view.KeyEvent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, android.view.KeyEvent::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT)
+                }
+                if (keyEvent != null &&
+                    keyEvent.action == android.view.KeyEvent.ACTION_DOWN &&
+                    keyEvent.repeatCount == 0
+                ) {
+                    when (keyEvent.keyCode) {
+                        android.view.KeyEvent.KEYCODE_HEADSETHOOK,
+                        android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                            headsetTapCount++
+                            headsetTapRunnable?.let { headsetTapHandler.removeCallbacks(it) }
+                            val activePlayer = session.player
+                            val dispatch = Runnable {
+                                val taps = headsetTapCount
+                                headsetTapCount = 0
+                                when {
+                                    taps == 1 -> {
+                                        if (activePlayer.isPlaying) activePlayer.pause() else activePlayer.play()
+                                    }
+                                    taps == 2 -> {
+                                        activePlayer.seekToNext()
+                                    }
+                                    taps >= 3 -> {
+                                        activePlayer.seekToPrevious()
+                                    }
+                                }
+                            }
+                            headsetTapRunnable = dispatch
+                            // Wait 360ms to distinguish single tap (play/pause) vs double tap (next) vs triple tap (prev)
+                            headsetTapHandler.postDelayed(dispatch, 360L)
+                            return true
+                        }
+                        android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                            headsetTapRunnable?.let { headsetTapHandler.removeCallbacks(it) }
+                            headsetTapCount = 0
+                            session.player.seekToNext()
+                            return true
+                        }
+                        android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                            headsetTapRunnable?.let { headsetTapHandler.removeCallbacks(it) }
+                            headsetTapCount = 0
+                            session.player.seekToPrevious()
+                            return true
+                        }
+                    }
+                }
+                return super.onMediaButtonEvent(session, controllerInfo, intent)
+            }
             override fun onConnect(
                 session: MediaSession,
                 controller: MediaSession.ControllerInfo

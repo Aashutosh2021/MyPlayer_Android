@@ -791,6 +791,29 @@ class MyPlayerUiStateHolder(context: Context) {
 
     var eqPreset by mutableStateOf(MyPlayerEqPreset.FLAT)
 
+    var customEqPresets by mutableStateOf<List<Pair<String, List<Float>>>>(emptyList())
+
+    var activeCustomEqPresetName by mutableStateOf<String?>(null)
+
+    fun saveCustomEqPreset(name: String, bands: List<Float>) {
+        val clean = name.trim().replace("|", "").replace(";", "").take(28)
+        if (clean.isBlank() || bands.size != 10) return
+        val updated = customEqPresets.filterNot { it.first.equals(clean, ignoreCase = true) } + (clean to bands.toList())
+        customEqPresets = updated
+        activeCustomEqPresetName = clean
+        eqPreset = MyPlayerEqPreset.CUSTOM
+        eqBands = bands.toList()
+        saveAudioLabToPrefs()
+    }
+
+    fun deleteCustomEqPreset(name: String) {
+        customEqPresets = customEqPresets.filterNot { it.first.equals(name, ignoreCase = true) }
+        if (activeCustomEqPresetName.equals(name, ignoreCase = true)) {
+            activeCustomEqPresetName = null
+        }
+        saveAudioLabToPrefs()
+    }
+
 
 
     var eqBands by mutableStateOf(MyPlayerEqPreset.FLAT.gains.toList())
@@ -1068,10 +1091,18 @@ class MyPlayerUiStateHolder(context: Context) {
 
 
         prefs.getString("al_eq_bands", null)?.split(",")?.mapNotNull { it.toFloatOrNull() }
-
-
-
             ?.takeIf { it.size == 10 }?.let { eqBands = it }
+        prefs.getString("al_custom_eq_presets", null)?.let { raw ->
+            val parsed = raw.split(";").mapNotNull { entry ->
+                val parts = entry.split("|")
+                if (parts.size != 2) return@mapNotNull null
+                val pName = parts[0].trim()
+                val pBands = parts[1].split(",").mapNotNull { it.toFloatOrNull() }
+                if (pName.isNotBlank() && pBands.size == 10) pName to pBands else null
+            }
+            customEqPresets = parsed
+        }
+        activeCustomEqPresetName = prefs.getString("al_active_custom_eq_preset", null)
 
 
 
@@ -1248,6 +1279,11 @@ class MyPlayerUiStateHolder(context: Context) {
 
 
             .putString("al_eq_bands", eqBands.joinToString(","))
+            .putString(
+                "al_custom_eq_presets",
+                customEqPresets.joinToString(";") { (n, b) -> "$n|${b.joinToString(",")}" }
+            )
+            .putString("al_active_custom_eq_preset", activeCustomEqPresetName)
 
 
 

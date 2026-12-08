@@ -25,6 +25,7 @@ import com.myplayer.app.dualbud.audio.DualChannelMixer
 import com.myplayer.app.dualbud.model.DualBudModeState
 import com.myplayer.app.dualbud.model.DualChannelId
 import com.myplayer.app.dualbud.model.DualChannelState
+import com.myplayer.app.playback.AudioOutputRouterManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -73,6 +74,10 @@ class DualChannelPlaybackManager @Inject constructor(
 
     // Audio focus listener for unified dual playback session
     private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        if (!AudioOutputRouterManager.getInstance(context).shouldHandleStandardAudioFocus) {
+            Log.d(TAG, "Separate Sound active: ignoring audio focus change ($focusChange).")
+            return@OnAudioFocusChangeListener
+        }
         when (focusChange) {
             AudioManager.AUDIOFOCUS_LOSS -> {
                 Log.d(TAG, "Audio focus lost permanently. Pausing both channels.")
@@ -358,6 +363,10 @@ class DualChannelPlaybackManager @Inject constructor(
     }
 
     private fun requestAudioFocus(): Boolean {
+        if (!AudioOutputRouterManager.getInstance(context).shouldHandleStandardAudioFocus) {
+            hasAudioFocus = true
+            return true
+        }
         if (hasAudioFocus) return true
         val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)

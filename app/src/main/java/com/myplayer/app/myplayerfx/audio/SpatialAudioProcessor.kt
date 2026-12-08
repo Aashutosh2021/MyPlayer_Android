@@ -53,7 +53,7 @@ enum class DolbyAtmosMode(val id: String, val label: String, val subtitle: Strin
     companion object {
         fun fromId(id: String?): DolbyAtmosMode =
             entries.firstOrNull { it.id.equals(id, ignoreCase = true) || it.name.equals(id, ignoreCase = true) }
-                ?: APPLE_VOCAL_360
+                ?: STUDIO_7_1_4
     }
 }
 
@@ -138,7 +138,7 @@ data class SpatialParams(
     val amount: Float = 1f,
     /** 5.1 / 7.1 (atmos) streams & Apple-style stereo-to-7.1.4 binaural object upmixer */
     val surround: Boolean = false,
-    val atmosMode: DolbyAtmosMode = DolbyAtmosMode.APPLE_VOCAL_360,
+    val atmosMode: DolbyAtmosMode = DolbyAtmosMode.STUDIO_7_1_4,
     /** 0..1: How strongly backing vocals & ambient objects separate from the 0° lead vocal */
     val atmosObjectSeparation: Float = 0.82f,
     /** 0..1: 360° dome depth, rear 7.8 kHz pinna cues, and overhead height immersion */
@@ -495,7 +495,7 @@ class SpatialAudioProcessor(private val service: AudioFxService) : AudioProcesso
      *    - Diffuse stereo field -> 90° All-Pass decorrelated 7.1.4 surround & height bed.
      */
     private class AppleAtmosStereoUpmixer(val sampleRate: Int) {
-        private var mode: DolbyAtmosMode = DolbyAtmosMode.APPLE_VOCAL_360
+        private var mode: DolbyAtmosMode = DolbyAtmosMode.STUDIO_7_1_4
         private var separation: Float = 0.82f
         private var immersion: Float = 0.85f
 
@@ -663,8 +663,10 @@ class SpatialAudioProcessor(private val service: AudioFxService) : AudioProcesso
                 // Gentle concert hall drift (~25s cycle)
                 DolbyAtmosMode.CONCERT_HALL -> (2.0 * PI * 0.040) / sr
             }
-            if (mode == DolbyAtmosMode.STUDIO_7_1_4) {
-                orbitPhase = 2.06 // ~118° rear-right / rear-left balanced 3D stage
+            orbitPhase = if (mode == DolbyAtmosMode.STUDIO_7_1_4) {
+                2.06 // ~118° rear-right / rear-left balanced 3D stage
+            } else {
+                0.0
             }
         }
 

@@ -92,7 +92,7 @@ object MyPlayerAudioFxDspBridge {
     @Volatile var spatialAmount: Float = 1.0f
     @Volatile var monoEnabled: Boolean = false
     @Volatile var dolbySurroundEnabled: Boolean = false
-    @Volatile var dolbyAtmosMode: DolbyAtmosMode = DolbyAtmosMode.APPLE_VOCAL_360
+    @Volatile var dolbyAtmosMode: DolbyAtmosMode = DolbyAtmosMode.STUDIO_7_1_4
     @Volatile var atmosObjectSeparation: Float = 0.82f
     @Volatile var atmosDomeImmersion: Float = 0.85f
 

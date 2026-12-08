@@ -3,6 +3,7 @@ package com.myplayer.app.dualbud.audio
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import com.myplayer.app.playback.AudioOutputRouterManager
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -31,6 +32,7 @@ class AndroidAudioTrackOutput(
 
     override val channelCount: Int = 2
     @Volatile private var audioTrack: AudioTrack? = null
+    @Volatile private var lastAppliedVolume: Float = -1f
     private val writeLock = Any()
     private val stateLock = Any()
 
@@ -54,19 +56,25 @@ class AndroidAudioTrackOutput(
             .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
             .build()
 
+        val builtTrack = AudioTrack.Builder()
+            .setAudioAttributes(attributes)
+            .setAudioFormat(format)
+            .setBufferSizeInBytes(targetBufferSize)
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+
+        applyIndependentVolume(builtTrack)
+
         synchronized(writeLock) {
-            audioTrack = AudioTrack.Builder()
-                .setAudioAttributes(attributes)
-                .setAudioFormat(format)
-                .setBufferSizeInBytes(targetBufferSize)
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .build()
+            audioTrack = builtTrack
         }
+        AudioOutputRouterManager.attachAuxiliaryAudioTrack(builtTrack)
     }
 
     override fun write(audioData: ShortArray, offsetInShorts: Int, sizeInShorts: Int): Int {
         synchronized(writeLock) {
             val track = audioTrack ?: return 0
+            applyIndependentVolume(track)
             return try {
                 track.write(audioData, offsetInShorts, sizeInShorts, AudioTrack.WRITE_BLOCKING)
             } catch (_: IllegalStateException) {
@@ -78,10 +86,21 @@ class AndroidAudioTrackOutput(
     override fun play() {
         synchronized(stateLock) {
             try {
-                audioTrack?.play()
+                audioTrack?.let { track ->
+                    applyIndependentVolume(track)
+                    track.play()
+                }
             } catch (e: Exception) {
                 // Non-fatal if track not ready
             }
+        }
+    }
+
+    private fun applyIndependentVolume(track: AudioTrack) {
+        val targetVolume = AudioOutputRouterManager.currentIndependentVolumeMultiplier.coerceIn(0f, 1f)
+        if (targetVolume != lastAppliedVolume) {
+            runCatching { track.setVolume(targetVolume) }
+            lastAppliedVolume = targetVolume
         }
     }
 
@@ -109,6 +128,7 @@ class AndroidAudioTrackOutput(
         val track = synchronized(stateLock) {
             val current = audioTrack ?: return
             audioTrack = null
+            AudioOutputRouterManager.detachAuxiliaryAudioTrack(current)
             try {
                 current.pause()
                 current.flush()
@@ -118,6 +138,7 @@ class AndroidAudioTrackOutput(
             }
             current
         }
+        lastAppliedVolume = -1f
         synchronized(writeLock) {
             try {
                 track.release()

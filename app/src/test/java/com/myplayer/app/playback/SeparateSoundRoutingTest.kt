@@ -11,6 +11,7 @@ import com.myplayer.app.playback.usb.UsbDirectAudioSink
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
 
@@ -66,6 +67,290 @@ class SeparateSoundRoutingTest {
 
         assertEquals(1, delegate.lastPreferredDeviceCalls)
         assertNull(delegate.lastPreferredDevice)
+    }
+
+    @Test
+    fun systemRouteOption_explicitSelectionMatchesWithoutDependingOnOsActiveFlag() {
+        val router = allocateRouterWithoutAndroidContext()
+        val routes = listOf(
+            SystemRouteOption(
+                routeId = "bt:AA:BB:CC:DD:EE:FF",
+                name = "JBL Flip 6",
+                category = OutputDeviceCategory.BLUETOOTH_A2DP,
+                address = "AA:BB:CC:DD:EE:FF",
+                isSystemActiveRoute = true
+            ),
+            SystemRouteOption(
+                routeId = "BUILTIN_SPEAKER",
+                name = "Phone Built-in Speaker",
+                category = OutputDeviceCategory.PHONE_SPEAKER,
+                isSystemActiveRoute = false
+            )
+        )
+
+        val matchedIdx = router.findMatchingOtherAppsRouteIndex(
+            routes = routes,
+            desiredRouteId = "BUILTIN_SPEAKER",
+            desiredCategory = OutputDeviceCategory.PHONE_SPEAKER,
+            desiredName = "Phone Built-in Speaker"
+        )
+        assertEquals(1, matchedIdx)
+
+        val fallbackByNameIdx = router.findMatchingOtherAppsRouteIndex(
+            routes = routes,
+            desiredRouteId = "sink_99",
+            desiredCategory = OutputDeviceCategory.BLUETOOTH_A2DP,
+            desiredName = "JBL Flip 6"
+        )
+        assertEquals(0, fallbackByNameIdx)
+    }
+
+    @Test
+    fun areSamePhysicalOutput_doesNotFalseMatchDifferentBluetoothDevices() {
+        val router = allocateRouterWithoutAndroidContext()
+        val speaker = ConnectedAudioOutputDevice(
+            id = 10,
+            productName = "JBL Flip 6 (Bluetooth A2DP)",
+            type = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            typeLabel = "Bluetooth A2DP",
+            category = OutputDeviceCategory.BLUETOOTH_A2DP,
+            address = "11:22:33:44:55:66"
+        )
+        val earbudsRoute = SystemRouteOption(
+            routeId = "bt:AA:BB:CC:DD:EE:FF",
+            name = "Bluetooth A2DP",
+            category = OutputDeviceCategory.BLUETOOTH_A2DP,
+            address = "AA:BB:CC:DD:EE:FF"
+        )
+        assertFalse(router.areSamePhysicalOutput(speaker, earbudsRoute))
+    }
+
+    @Test
+    fun deriveScenarioForSelections_preservesDefaultWhenMyPlayerUnpinned() {
+        val router = allocateRouterWithoutAndroidContext()
+        assertEquals(
+            MultiOutputScenario.DEFAULT_SYSTEM,
+            router.deriveScenarioForSelections(
+                myPlayerCategory = null,
+                otherAppsCategory = OutputDeviceCategory.PHONE_SPEAKER
+            )
+        )
+        assertEquals(
+            MultiOutputScenario.SCENARIO_1_MYPLAYER_BT_REELS_PHONE,
+            router.deriveScenarioForSelections(
+                myPlayerCategory = OutputDeviceCategory.BLUETOOTH_A2DP,
+                otherAppsCategory = OutputDeviceCategory.PHONE_SPEAKER
+            )
+        )
+        assertEquals(
+            MultiOutputScenario.SCENARIO_2_MYPLAYER_SPEAKER_REELS_EARBUDS,
+            router.deriveScenarioForSelections(
+                myPlayerCategory = OutputDeviceCategory.PHONE_SPEAKER,
+                otherAppsCategory = OutputDeviceCategory.BLUETOOTH_A2DP
+            )
+        )
+    }
+
+    @Test
+    fun systemTransferLimiter_enforcesCooldownAndTripsAntiZigZagBreaker() {
+        val limiter = AudioOutputRouterManager.SystemTransferLimiter(
+            cooldownMs = 1800L,
+            windowMs = 12_000L,
+            maxAttemptsInWindow = 3
+        )
+        val routeId = "BUILTIN_SPEAKER"
+
+        assertTrue(limiter.shouldAllowTransfer(routeId, nowMs = 1000L, userInitiated = false))
+        assertFalse(limiter.shouldAllowTransfer(routeId, nowMs = 1500L, userInitiated = false))
+        assertTrue(limiter.shouldAllowTransfer(routeId, nowMs = 3000L, userInitiated = false))
+        assertTrue(limiter.shouldAllowTransfer(routeId, nowMs = 5000L, userInitiated = false))
+        assertFalse(limiter.shouldAllowTransfer(routeId, nowMs = 7000L, userInitiated = false))
+        assertEquals(routeId, limiter.blockedRouteId)
+
+        assertTrue(limiter.shouldAllowTransfer(routeId, nowMs = 7100L, userInitiated = true))
+        assertNull(limiter.blockedRouteId)
+    }
+
+    @Test
+    fun findMatchingOtherAppsRouteIndex_categoryFallbackNeverCollidesWithPinnedSpeaker() {
+        val router = allocateRouterWithoutAndroidContext()
+        val routes = listOf(
+            SystemRouteOption(
+                routeId = "bt:11:22:33:44:55:66",
+                name = "BT Speaker",
+                category = OutputDeviceCategory.BLUETOOTH_A2DP,
+                address = "11:22:33:44:55:66"
+            ),
+            SystemRouteOption(
+                routeId = "BUILTIN_SPEAKER",
+                name = "Phone Speaker",
+                category = OutputDeviceCategory.PHONE_SPEAKER
+            )
+        )
+        val pinnedBtSpeaker = ConnectedAudioOutputDevice(
+            id = 10,
+            productName = "BT Speaker",
+            type = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            typeLabel = "Bluetooth A2DP",
+            category = OutputDeviceCategory.BLUETOOTH_A2DP,
+            address = "11:22:33:44:55:66"
+        )
+
+        val matchedIdx = router.findMatchingOtherAppsRouteIndex(
+            routes = routes,
+            desiredRouteId = null,
+            desiredCategory = OutputDeviceCategory.BLUETOOTH_A2DP,
+            desiredName = "",
+            excludeDeviceForCategoryFallback = pinnedBtSpeaker
+        )
+        assertEquals(1, matchedIdx)
+    }
+
+    @Test
+    fun areSystemRoutesEquivalent_treatsDefaultRouteAndBuiltinSpeakerAsSamePhysicalPhoneOutput() {
+        val router = allocateRouterWithoutAndroidContext()
+        val routeA = SystemRouteOption(
+            routeId = "DEFAULT_ROUTE",
+            name = "Phone Speaker",
+            category = OutputDeviceCategory.PHONE_SPEAKER
+        )
+        val routeB = SystemRouteOption(
+            routeId = "com.android.server.media/.SystemMediaRoute2Provider:ROUTE_ID_BUILTIN_SPEAKER",
+            name = "Phone Built-in Speaker",
+            category = OutputDeviceCategory.PHONE_SPEAKER
+        )
+        assertTrue(router.areSystemRoutesEquivalent(routeA, routeB))
+
+        val btRouteA = SystemRouteOption(
+            routeId = "bt_a2dp:AA:BB:CC:11:22:33",
+            name = "BT Speaker",
+            category = OutputDeviceCategory.BLUETOOTH_A2DP,
+            address = "AA:BB:CC:11:22:33"
+        )
+        val btRouteB = SystemRouteOption(
+            routeId = "com.android.bluetooth/.a2dp:AA:BB:CC:11:22:33",
+            name = "BT Speaker",
+            category = OutputDeviceCategory.BLUETOOTH_A2DP,
+            address = "AA:BB:CC:11:22:33"
+        )
+        assertTrue(router.areSystemRoutesEquivalent(btRouteA, btRouteB))
+
+        val btEarbuds = SystemRouteOption(
+            routeId = "bt_a2dp:DD:EE:FF:44:55:66",
+            name = "BT Earbuds",
+            category = OutputDeviceCategory.BLUETOOTH_A2DP,
+            address = "DD:EE:FF:44:55:66"
+        )
+        assertFalse(router.areSystemRoutesEquivalent(btRouteA, btEarbuds))
+    }
+
+    @Test
+    fun resolveSwappedPair_swapsBidirectionalBtPhoneAndDualBudsCleanly() {
+        val router = allocateRouterWithoutAndroidContext()
+        val btSpeakerDev = ConnectedAudioOutputDevice(
+            id = 10,
+            productName = "BT Speaker",
+            type = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            typeLabel = "Bluetooth A2DP",
+            category = OutputDeviceCategory.BLUETOOTH_A2DP,
+            address = "11:22:33:44:55:66"
+        )
+        val phoneDev = ConnectedAudioOutputDevice(
+            id = 1,
+            productName = "Phone Speaker",
+            type = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+            typeLabel = "Phone Speaker",
+            category = OutputDeviceCategory.PHONE_SPEAKER
+        )
+        val btSpeakerRoute = SystemRouteOption(
+            routeId = "bt:11:22:33:44:55:66",
+            name = "BT Speaker",
+            category = OutputDeviceCategory.BLUETOOTH_A2DP,
+            address = "11:22:33:44:55:66"
+        )
+        val phoneRoute = SystemRouteOption(
+            routeId = "BUILTIN_SPEAKER",
+            name = "Phone Speaker",
+            category = OutputDeviceCategory.PHONE_SPEAKER
+        )
+
+        val btPhoneDevices = listOf(btSpeakerDev, phoneDev)
+        val btPhoneRoutes = listOf(btSpeakerRoute, phoneRoute)
+
+        val swappedToPhone = router.resolveSwappedPair(
+            devices = btPhoneDevices,
+            routes = btPhoneRoutes,
+            currentMyPlayerDev = btSpeakerDev,
+            currentOtherRoute = phoneRoute
+        )
+        assertEquals(phoneDev, swappedToPhone?.first)
+        assertEquals(btSpeakerRoute, swappedToPhone?.second)
+
+        val swappedBackToBt = router.resolveSwappedPair(
+            devices = btPhoneDevices,
+            routes = btPhoneRoutes,
+            currentMyPlayerDev = phoneDev,
+            currentOtherRoute = btSpeakerRoute
+        )
+        assertEquals(btSpeakerDev, swappedBackToBt?.first)
+        assertEquals(phoneRoute, swappedBackToBt?.second)
+
+        val btEarbudsDev = ConnectedAudioOutputDevice(
+            id = 20,
+            productName = "BT Earbuds",
+            type = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            typeLabel = "Bluetooth A2DP",
+            category = OutputDeviceCategory.BLUETOOTH_A2DP,
+            address = "AA:BB:CC:DD:EE:FF"
+        )
+        val btEarbudsRoute = SystemRouteOption(
+            routeId = "bt:AA:BB:CC:DD:EE:FF",
+            name = "BT Earbuds",
+            category = OutputDeviceCategory.BLUETOOTH_A2DP,
+            address = "AA:BB:CC:DD:EE:FF"
+        )
+        val dualDevices = listOf(btSpeakerDev, btEarbudsDev)
+        val dualRoutes = listOf(btSpeakerRoute, btEarbudsRoute)
+
+        val swappedToEarbuds = router.resolveSwappedPair(
+            devices = dualDevices,
+            routes = dualRoutes,
+            currentMyPlayerDev = btSpeakerDev,
+            currentOtherRoute = btEarbudsRoute
+        )
+        assertEquals(btEarbudsDev, swappedToEarbuds?.first)
+        assertEquals(btSpeakerRoute, swappedToEarbuds?.second)
+
+        val swappedBackToSpeaker = router.resolveSwappedPair(
+            devices = dualDevices,
+            routes = dualRoutes,
+            currentMyPlayerDev = btEarbudsDev,
+            currentOtherRoute = btSpeakerRoute
+        )
+        assertEquals(btSpeakerDev, swappedBackToSpeaker?.first)
+        assertEquals(btEarbudsRoute, swappedBackToSpeaker?.second)
+    }
+
+    @Test
+    fun systemTransferLimiter_defaultConfigBlocksSubSecondZigZagAndAllowsExplicitUserTap() {
+        val limiter = AudioOutputRouterManager.SystemTransferLimiter()
+        val routeId = "BUILTIN_SPEAKER"
+
+        assertTrue(limiter.shouldAllowTransfer(routeId, nowMs = 1000L, userInitiated = false))
+        assertFalse(limiter.shouldAllowTransfer(routeId, nowMs = 1500L, userInitiated = false))
+        assertFalse(limiter.shouldAllowTransfer(routeId, nowMs = 8000L, userInitiated = false))
+        assertEquals(routeId, limiter.blockedRouteId)
+
+        assertTrue(limiter.shouldAllowTransfer(routeId, nowMs = 8200L, userInitiated = true))
+        assertNull(limiter.blockedRouteId)
+    }
+
+    private fun allocateRouterWithoutAndroidContext(): AudioOutputRouterManager {
+        val unsafeClass = Class.forName("sun.misc.Unsafe")
+        val theUnsafeField = unsafeClass.getDeclaredField("theUnsafe").apply { isAccessible = true }
+        val unsafe = theUnsafeField.get(null)
+        val allocateInstance = unsafeClass.getMethod("allocateInstance", Class::class.java)
+        return allocateInstance.invoke(unsafe, AudioOutputRouterManager::class.java) as AudioOutputRouterManager
     }
 
     private fun allocateControllerWithoutAndroidContext(): BitPerfectUsbController {

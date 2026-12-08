@@ -4,6 +4,7 @@ import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
+import com.myplayer.app.playback.AudioOutputRouterManager
 import com.myplayer.app.playback.BitPerfectUsbController
 import java.nio.ByteBuffer
 import kotlin.math.PI
@@ -77,7 +78,7 @@ class UsbBitPerfectFormatProcessor(
                 inputAudioFormat.sampleRate.coerceAtMost(maxRateHz)
             }
             outRate to outEnc
-        } else if (phoneRateHz > 0) {
+        } else if (phoneRateHz > 0 && !AudioOutputRouterManager.isSplitBluetoothPinActive) {
             phoneRateHz.coerceIn(8_000, maxRateHz) to defaultLittleEndianOutputEncoding(inputAudioFormat.encoding)
         } else {
             resetInternal()

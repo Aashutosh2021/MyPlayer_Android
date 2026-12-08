@@ -22,8 +22,8 @@ enum class LyricsScript(val label: String) {
 }
 
 /** What the lyrics are written in. English lyrics are never converted. */
-enum class DetectedScript { DEVANAGARI, URDU, HINGLISH, ENGLISH, UNKNOWN;
-    val convertible: Boolean get() = this == DEVANAGARI || this == URDU || this == HINGLISH
+enum class DetectedScript { DEVANAGARI, URDU, HINGLISH, OTHER_NON_LATIN, ENGLISH, UNKNOWN;
+    val convertible: Boolean get() = this == DEVANAGARI || this == URDU || this == HINGLISH || this == OTHER_NON_LATIN
 }
 
 /**
@@ -40,19 +40,24 @@ class LyricsScriptConverter @Inject constructor(private val client: OkHttpClient
     private val latinToDeva by lazy { Transliterator.getInstance("Latin-Devanagari") }
     private val latinAscii by lazy { Transliterator.getInstance("Latin-ASCII") }
     private val arabicToLatin by lazy { Transliterator.getInstance("Arabic-Latin; Latin-ASCII") }
+    private val anyToLatin by lazy {
+        Transliterator.getInstance("Any-Latin; NFD; [:Nonspacing Mark:] Remove; NFC; Latin-ASCII")
+    }
 
     fun detect(lines: List<String>): DetectedScript {
-        var deva = 0; var arab = 0; var latin = 0
+        var deva = 0; var arab = 0; var otherNonLatin = 0; var latin = 0
         val words = ArrayList<String>()
         for (line in lines) for (ch in line) when {
             ch in '\u0900'..'\u097F' -> deva++
             ch in '\u0600'..'\u06FF' || ch in '\u0750'..'\u077F' || ch in '\uFB50'..'\uFDFF' || ch in '\uFE70'..'\uFEFF' -> arab++
             ch in 'a'..'z' || ch in 'A'..'Z' -> latin++
+            Character.isLetter(ch) && ch.code > 0x024F -> otherNonLatin++
         }
-        val total = deva + arab + latin
-        if (total < 20) return DetectedScript.UNKNOWN
-        if (deva > total * 0.3 && deva >= arab) return DetectedScript.DEVANAGARI
-        if (arab > total * 0.3) return DetectedScript.URDU
+        val total = deva + arab + otherNonLatin + latin
+        if (total < 12) return DetectedScript.UNKNOWN
+        if (deva > total * 0.3 && deva >= arab && deva >= otherNonLatin) return DetectedScript.DEVANAGARI
+        if (arab > total * 0.3 && arab >= otherNonLatin) return DetectedScript.URDU
+        if (otherNonLatin >= 8 && otherNonLatin > total * 0.2) return DetectedScript.OTHER_NON_LATIN
         for (line in lines) for (w in WORD.findAll(line.lowercase())) words += w.value
         if (words.size < 8) return DetectedScript.UNKNOWN
         val hits = words.count { it in HINGLISH_WORDS }
@@ -92,6 +97,10 @@ class LyricsScriptConverter @Inject constructor(private val client: OkHttpClient
                         else -> line
                     }
                 }
+                DetectedScript.OTHER_NON_LATIN -> when (target) {
+                    LyricsScript.HINGLISH -> anyScriptToRomanized(line)
+                    else -> line
+                }
                 else -> line
             }
         }.getOrDefault(line)
@@ -116,6 +125,16 @@ class LyricsScriptConverter @Inject constructor(private val client: OkHttpClient
             .replace("ā", "a").replace("ī", "i").replace("ū", "u").replace("ē", "e").replace("ō", "o")
         w = latinAscii.transliterate(w)
         return FIXES[w] ?: w
+    }
+
+    // ---- Tamil / Telugu / Kannada / Malayalam / Bengali / Punjabi / CJK / Cyrillic -> English Letters ----
+    private fun anyScriptToRomanized(line: String): String {
+        val raw = anyToLatin.transliterate(line)
+        return raw
+            .replace("'", "")
+            .replace("`", "")
+            .replace(Regex("\\s{2,}"), " ")
+            .trim()
     }
 
     // ---- Urdu -> Hinglish (approximate: short vowels are not written) ----

@@ -2777,7 +2777,10 @@ fun OpenTuneMultiOutputStudioDialog(
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Box(
                                         modifier = Modifier
                                             .size(10.dp)
@@ -2789,8 +2792,34 @@ fun OpenTuneMultiOutputStudioDialog(
                                         text = state.activeRouteSummary,
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
                                     )
+                                    if (state.pinnedDeviceId != null ||
+                                        !state.otherAppsTargetRouteId.isNullOrBlank() ||
+                                        state.activeScenario != com.myplayer.app.playback.MultiOutputScenario.DEFAULT_SYSTEM
+                                    ) {
+                                        Spacer(Modifier.width(8.dp))
+                                        Surface(
+                                            shape = themeShape(999.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                            modifier = Modifier
+                                                .clip(themeShape(999.dp))
+                                                .clickable {
+                                                    manager.applyScenario(
+                                                        com.myplayer.app.playback.MultiOutputScenario.DEFAULT_SYSTEM
+                                                    )
+                                                }
+                                        ) {
+                                            Text(
+                                                text = "Reset",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
                                 }
                                 Spacer(Modifier.height(10.dp))
                                 Row(
@@ -2941,7 +2970,7 @@ fun OpenTuneMultiOutputStudioDialog(
 
                     // Group 1: Samsung-Style MyPlayer Output Selector
                     item {
-                        OpenTuneGroupLabel("1. MyPlayer Audio Output (Select Bluetooth Speaker)")
+                        OpenTuneGroupLabel("1. MyPlayer Audio Output (Speaker, Phone or Earbuds)")
                     }
                     if (state.connectedDevices.isEmpty()) {
                         item {
@@ -2958,12 +2987,15 @@ fun OpenTuneMultiOutputStudioDialog(
                             key = { "myplayer_${it.id}_${it.productName}" }
                         ) { device ->
                             val isPinned = device.isPinnedByMyPlayer
+                            val alsoSelectedForOther = state.systemOutputRoutes.any { route ->
+                                route.isSelectedForOtherApps && manager.areSamePhysicalOutput(device, route)
+                            }
                             MultiOutputRouteOptionRow(
                                 title = device.productName,
                                 subtitle = buildString {
                                     append(device.typeLabel)
-                                    append(" • Sink ID #${device.id}")
                                     if (device.address.isNotBlank()) append(" • ${device.address}")
+                                    if (alsoSelectedForOther) append(" • Also set for Reels/YT")
                                 },
                                 isLikelySpeaker = device.isLikelySpeaker,
                                 isSelected = isPinned,
@@ -2973,11 +3005,45 @@ fun OpenTuneMultiOutputStudioDialog(
                                 onHighlightColor = MaterialTheme.colorScheme.onPrimary,
                                 onClick = {
                                     requestBluetoothPermissionsIfNeeded()
-                                    manager.selectMyPlayerOutputDevice(
-                                        if (isPinned && state.pinnedDeviceId == device.id) null else device
-                                    )
+                                    manager.selectMyPlayerOutputDevice(device)
                                 }
                             )
+                        }
+                    }
+
+                    if (state.connectedDevices.size >= 2 || state.systemOutputRoutes.size >= 2) {
+                        item {
+                            Surface(
+                                shape = themeShape(12.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                                    .clip(themeShape(12.dp))
+                                    .clickable { manager.swapMyPlayerAndOtherAppsOutputs() }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Refresh,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = "Swap Outputs (MyPlayer ⇄ Reels/YT)",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -3000,6 +3066,10 @@ fun OpenTuneMultiOutputStudioDialog(
                             key = { "other_${it.routeId}_${it.name}" }
                         ) { route: com.myplayer.app.playback.SystemRouteOption ->
                             val isSelected = route.isSelectedForOtherApps
+                            val needsOsSwitchConfirm = isSelected && !route.isSystemActiveRoute
+                            val alsoUsedByMyPlayer = state.connectedDevices.any { dev ->
+                                dev.isPinnedByMyPlayer && manager.areSamePhysicalOutput(dev, route)
+                            }
                             MultiOutputRouteOptionRow(
                                 title = route.name,
                                 subtitle = buildString {
@@ -3015,10 +3085,12 @@ fun OpenTuneMultiOutputStudioDialog(
                                         }
                                     )
                                     if (route.address.isNotBlank()) append(" • ${route.address}")
+                                    if (alsoUsedByMyPlayer) append(" • Also set for MyPlayer")
+                                    if (needsOsSwitchConfirm) append(" • Tap 'Switch Reels/YT Output' above to confirm on OS")
                                 },
                                 isLikelySpeaker = route.isLikelySpeaker,
                                 isSelected = isSelected,
-                                activeBadgeText = "Reels / YT Active",
+                                activeBadgeText = if (needsOsSwitchConfirm) "Selected" else "Reels / YT Active",
                                 inactiveBadgeText = "Use for Reels",
                                 highlightColor = MaterialTheme.colorScheme.tertiary,
                                 onHighlightColor = MaterialTheme.colorScheme.onTertiary,
@@ -3040,14 +3112,6 @@ fun OpenTuneMultiOutputStudioDialog(
                                 icon = Icons.Filled.PlayArrow,
                                 checked = state.ignoreAudioFocus,
                                 onChange = { manager.setIgnoreAudioFocus(it) }
-                            )
-                            OpenTuneRowDivider()
-                            OpenTuneToggleRow(
-                                title = "Auto-Sync External Stream (Fix Startup Zig-Zag)",
-                                summary = "Automatically performs a 180ms stream handshake when YouTube/Reels is playing so audio starts smooth & continuous",
-                                icon = Icons.Filled.Equalizer,
-                                checked = state.autoSyncExternalStream,
-                                onChange = { manager.setAutoSyncExternalStream(it) }
                             )
                             OpenTuneRowDivider()
                             Column(

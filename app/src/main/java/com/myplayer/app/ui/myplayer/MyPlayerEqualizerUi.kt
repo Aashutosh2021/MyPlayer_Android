@@ -870,98 +870,133 @@ fun MyPlayerEqualizerScreen(
 
 
 
+                    var showSaveEqDialog by remember { mutableStateOf(false) }
+                    var customPresetDraftName by remember { mutableStateOf("") }
+
                     Text(
-
-
-
                         text = "+ Save",
-
-
-
                         fontSize = 13.sp,
-
-
-
                         fontWeight = FontWeight.SemiBold,
-
-
-
-                        color = MyPlayerTextPrimary
-
-
-
+                        color = MyPlayerTextPrimary,
+                        modifier = Modifier
+                            .clip(themeShape(12.dp))
+                            .clickable {
+                                customPresetDraftName = myplayerState.activeCustomEqPresetName ?: ""
+                                showSaveEqDialog = true
+                            }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
                     )
 
-
+                    if (showSaveEqDialog) {
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { showSaveEqDialog = false },
+                            title = { Text("Save Custom EQ Preset", fontWeight = FontWeight.Bold) },
+                            text = {
+                                Column {
+                                    Text(
+                                        text = "Save your current 10-band equalizer curve so you can reuse it anytime.",
+                                        fontSize = 13.sp,
+                                        color = MyPlayerTextSecondary
+                                    )
+                                    Spacer(Modifier.height(10.dp))
+                                    androidx.compose.material3.OutlinedTextField(
+                                        value = customPresetDraftName,
+                                        onValueChange = { if (it.length <= 28) customPresetDraftName = it },
+                                        singleLine = true,
+                                        placeholder = { Text("e.g. Deep Bass Night") },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            },
+                            confirmButton = {
+                                androidx.compose.material3.TextButton(
+                                    enabled = customPresetDraftName.trim().isNotEmpty(),
+                                    onClick = {
+                                        val savedName = customPresetDraftName.trim()
+                                        myplayerState.saveCustomEqPreset(savedName, myplayerState.eqBands)
+                                        myplayerState.eqEnabled = true
+                                        onApplyGainsToEngine(true, myplayerState.eqBands, myplayerState.preampDb)
+                                        showSaveEqDialog = false
+                                    }
+                                ) {
+                                    Text("Save", fontWeight = FontWeight.Bold)
+                                }
+                            },
+                            dismissButton = {
+                                androidx.compose.material3.TextButton(onClick = { showSaveEqDialog = false }) {
+                                    Text("Cancel")
+                                }
+                            }
+                        )
+                    }
 
                 }
-
-
-
             }
-
-
-
-
-
-
 
             Spacer(Modifier.height(10.dp))
 
-
-
-
-
-
+            // Saved Custom EQ Presets Row (when user has saved one or more custom presets)
+            if (myplayerState.customEqPresets.isNotEmpty()) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(bottom = 8.dp)
+                ) {
+                    items(myplayerState.customEqPresets, key = { "custom_eq_${it.first}" }) { (presetName, presetBands) ->
+                        val isCustomActive = myplayerState.eqPreset == MyPlayerEqPreset.CUSTOM &&
+                            myplayerState.activeCustomEqPresetName.equals(presetName, ignoreCase = true)
+                        Surface(
+                            shape = themeShape(20.dp),
+                            color = if (isCustomActive) MyPlayerTextPrimary else MyPlayerSurface,
+                            modifier = Modifier.clickable {
+                                myplayerState.eqPreset = MyPlayerEqPreset.CUSTOM
+                                myplayerState.activeCustomEqPresetName = presetName
+                                myplayerState.eqBands = presetBands.toList()
+                                myplayerState.eqEnabled = true
+                                myplayerState.saveAudioLabToPrefs()
+                                onApplyGainsToEngine(true, myplayerState.eqBands, myplayerState.preampDb)
+                            }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 7.dp, bottom = 7.dp)
+                            ) {
+                                Text(
+                                    text = "★ $presetName",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isCustomActive) MyPlayerBlack else MyPlayerTextPrimary
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "×",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isCustomActive) MyPlayerBlack.copy(alpha = 0.75f) else MyPlayerTextSecondary,
+                                    modifier = Modifier
+                                        .clickable { myplayerState.deleteCustomEqPreset(presetName) }
+                                        .padding(horizontal = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             // Horizontal Presets Row (Flat, Acoustic, Bass Booster, Classical, Dance, Pop, Rock...)
-
-
-
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-
-
-
                 items(MyPlayerEqPreset.entries) { preset ->
-
-
-
-                    val active = myplayerState.eqPreset == preset
-
-
-
+                    val active = myplayerState.eqPreset == preset &&
+                        (preset != MyPlayerEqPreset.CUSTOM || myplayerState.activeCustomEqPresetName == null)
                     Surface(
-
-
-
                         shape = themeShape(20.dp),
-
-
-
                         color = if (active) MyPlayerTextPrimary else MyPlayerSurface,
-
-
-
                         modifier = Modifier.clickable {
-
-
-
                             myplayerState.eqPreset = preset
-
-
-
+                            myplayerState.activeCustomEqPresetName = null
                             myplayerState.eqBands = preset.gains.toList()
-
-
-
                             myplayerState.eqEnabled = true
-
-
-
+                            myplayerState.saveAudioLabToPrefs()
                             onApplyGainsToEngine(true, myplayerState.eqBands, myplayerState.preampDb)
-
-
-
                         }
 
 
