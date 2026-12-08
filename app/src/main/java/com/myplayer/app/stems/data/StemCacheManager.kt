@@ -21,7 +21,8 @@ class StemCacheManager @Inject constructor(
     companion object {
         private const val STEMS_DIR = "stems"
         private const val META_FILE = "meta.json"
-        private const val MAX_CACHE_BYTES = 500L * 1024L * 1024L // 500 MB LRU cap
+        private const val PIPELINE_VERSION = 2
+        private const val MAX_CACHE_BYTES = 800L * 1024L * 1024L // 800 MB LRU cap for lossless 32-bit IEEE Float WAV stems
     }
 
     private val rootDir: File
@@ -39,6 +40,10 @@ class StemCacheManager @Inject constructor(
 
         return runCatching {
             val json = JSONObject(metaFile.readText())
+            if (json.optInt("pipelineVersion", 1) < PIPELINE_VERSION) {
+                dir.deleteRecursively()
+                return null
+            }
             val files = StemType.ORDERED.associateWith { File(dir, it.fileName) }
             val track = SeparatedStemTrack(
                 trackId = json.optString("trackId", trackId),
@@ -61,6 +66,7 @@ class StemCacheManager @Inject constructor(
     fun saveMetadata(track: SeparatedStemTrack) {
         val dir = trackDir(track.trackId)
         val meta = JSONObject().apply {
+            put("pipelineVersion", PIPELINE_VERSION)
             put("trackId", track.trackId)
             put("title", track.title)
             put("artist", track.artist)

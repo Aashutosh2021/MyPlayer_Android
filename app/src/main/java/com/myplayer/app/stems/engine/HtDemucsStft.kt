@@ -372,7 +372,47 @@ internal class HtDemucsStft {
      * Applies ortho normalization (`1 / sqrt(N_FFT) = 1 / 64`) for both forward and inverse transforms.
      */
     private fun fftRadix2BitReversed(re: FloatArray, im: FloatArray, inverse: Boolean) {
-        var len = 2
+        // Fused Radix-4 base pass covering stages len = 2 and len = 4 with zero multiplications
+        var b = 0
+        if (inverse) {
+            while (b < N_FFT) {
+                val r0 = re[b]; val i0 = im[b]
+                val r1 = re[b + 1]; val i1 = im[b + 1]
+                val r2 = re[b + 2]; val i2 = im[b + 2]
+                val r3 = re[b + 3]; val i3 = im[b + 3]
+
+                val a0r = r0 + r1; val a0i = i0 + i1
+                val a1r = r0 - r1; val a1i = i0 - i1
+                val a2r = r2 + r3; val a2i = i2 + i3
+                val a3r = r2 - r3; val a3i = i2 - i3
+
+                re[b] = a0r + a2r; im[b] = a0i + a2i
+                re[b + 2] = a0r - a2r; im[b + 2] = a0i - a2i
+                re[b + 1] = a1r - a3i; im[b + 1] = a1i + a3r
+                re[b + 3] = a1r + a3i; im[b + 3] = a1i - a3r
+                b += 4
+            }
+        } else {
+            while (b < N_FFT) {
+                val r0 = re[b]; val i0 = im[b]
+                val r1 = re[b + 1]; val i1 = im[b + 1]
+                val r2 = re[b + 2]; val i2 = im[b + 2]
+                val r3 = re[b + 3]; val i3 = im[b + 3]
+
+                val a0r = r0 + r1; val a0i = i0 + i1
+                val a1r = r0 - r1; val a1i = i0 - i1
+                val a2r = r2 + r3; val a2i = i2 + i3
+                val a3r = r2 - r3; val a3i = i2 - i3
+
+                re[b] = a0r + a2r; im[b] = a0i + a2i
+                re[b + 2] = a0r - a2r; im[b + 2] = a0i - a2i
+                re[b + 1] = a1r + a3i; im[b + 1] = a1i - a3r
+                re[b + 3] = a1r - a3i; im[b + 3] = a1i + a3r
+                b += 4
+            }
+        }
+
+        var len = 8
         while (len <= N_FFT) {
             val half = len ushr 1
             val step = N_FFT / len

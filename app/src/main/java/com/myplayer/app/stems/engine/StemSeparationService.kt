@@ -218,6 +218,7 @@ class StemSeparationService : Service() {
                 decodedPcmFile = pcmFile
 
                 // 4. Streaming disk-backed OLA 4-stem ONNX inference directly into 4 WAV files
+                runCatching { System.gc() }
                 coordinator.updateState(StemSeparationState.Separating(title, 0, 0, 0f))
                 updateNotification("Loading AI Stem Engine...", title, 12)
                 val outDir = cacheManager.trackDir(trackId)

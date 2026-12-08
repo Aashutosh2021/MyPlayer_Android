@@ -53,7 +53,7 @@ enum class StemModelTier(
         minRecommendedRamMb = 0,
         sampleRateHz = 44100,
         segmentSeconds = 7.8f,
-        overlapRatio = 0.25f
+        overlapRatio = 0.10f
     ),
     BALANCED_6GB(
         id = "balanced_6gb",
@@ -67,7 +67,7 @@ enum class StemModelTier(
         minRecommendedRamMb = 5500,
         sampleRateHz = 44100,
         segmentSeconds = 7.8f,
-        overlapRatio = 0.25f
+        overlapRatio = 0.10f
     ),
     PRO_6GB_PLUS(
         id = "pro_6gb_plus",
@@ -81,7 +81,7 @@ enum class StemModelTier(
         minRecommendedRamMb = 7500,
         sampleRateHz = 44100,
         segmentSeconds = 7.8f,
-        overlapRatio = 0.25f
+        overlapRatio = 0.10f
     )
 }
 
@@ -122,7 +122,7 @@ data class StemMixState(
             )
             StemMixPreset.ACAPELLA -> StemMixState(
                 gains = mapOf(
-                    StemType.VOCALS to 1.15f,
+                    StemType.VOCALS to 1.20f,
                     StemType.DRUMS to 0f,
                     StemType.BASS to 0f,
                     StemType.OTHER to 0f

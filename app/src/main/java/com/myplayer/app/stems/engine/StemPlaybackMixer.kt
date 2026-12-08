@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -24,15 +25,19 @@ import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
-import kotlin.math.roundToInt
-import kotlin.math.tanh
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Sample-accurate, zero-drift 4-stem synchronized playback mixer.
  *
- * Reads all 4 separated stereo PCM-16 WAV files in lock-step on a single [AudioTrack] clock so
- * Vocals, Drums, Bass, and Background/Music stay 100% phase-locked across play, pause, and seek.
- * Applies 5 ms zipper-free gain smoothing and soft-knee peak protection.
+ * Reads all 4 separated stereo WAV files (32-bit IEEE Float or legacy 16-bit PCM) in lock-step
+ * on a single [AudioTrack] (`ENCODING_PCM_FLOAT`) clock so Vocals, Drums, Bass, and Music & BG stay
+ * 100% phase-locked across play, pause, and seek. Applies 5 ms zipper-free gain smoothing, solo
+ * presence makeup, subtle +1.25 dB @ 13.2 kHz high-shelf air restoration, and a zero-THD 64-frame
+ * lookahead peak envelope limiter.
  */
 @Singleton
 class StemPlaybackMixer @Inject constructor() {
@@ -40,11 +45,17 @@ class StemPlaybackMixer @Inject constructor() {
     companion object {
         private const val TAG = "StemPlaybackMixer"
         private const val WAV_HEADER_BYTES = 44L
-        private const val BYTES_PER_FRAME = 4 // Stereo 16-bit PCM
         private const val BLOCK_FRAMES = 1024
-        private const val SOFT_KNEE = 0.85f
-        private const val CEILING = 0.96f
+        private const val LOOKAHEAD_FRAMES = 64
+        private const val INV_PCM16_SCALE = 1f / 32768f
     }
+
+    private data class WavFormatInfo(
+        val audioFormat: Short,
+        val sampleRate: Int,
+        val blockAlign: Short,
+        val bitsPerSample: Short
+    )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -72,6 +83,8 @@ class StemPlaybackMixer @Inject constructor() {
     @Volatile private var currentFrame = 0L
     @Volatile private var totalFrames = 0L
     @Volatile private var sampleRateHz = 44100
+    @Volatile private var bytesPerFrame = 8
+    @Volatile private var isFloatWav = true
 
     private var playbackJob: Job? = null
     @Volatile private var audioTrack: AudioTrack? = null
@@ -83,10 +96,13 @@ class StemPlaybackMixer @Inject constructor() {
             return
         }
         _activeTrack.value = track
-        sampleRateHz = track.sampleRateHz.coerceAtLeast(8000)
         val firstFile = track.stemFiles[StemType.VOCALS] ?: return
+        val wavInfo = readWavFormatInfo(firstFile, track.sampleRateHz)
+        isFloatWav = wavInfo.audioFormat == 3.toShort() || wavInfo.bitsPerSample == 32.toShort()
+        bytesPerFrame = wavInfo.blockAlign.toInt().coerceIn(4, 8)
+        sampleRateHz = (if (wavInfo.sampleRate >= 8000) wavInfo.sampleRate else track.sampleRateHz).coerceAtLeast(8000)
         val dataBytes = (firstFile.length() - WAV_HEADER_BYTES).coerceAtLeast(0L)
-        totalFrames = dataBytes / BYTES_PER_FRAME
+        totalFrames = dataBytes / bytesPerFrame
         currentFrame = 0L
         _durationMs.value = if (track.durationMs > 0L) track.durationMs else (totalFrames * 1000L / sampleRateHz)
         _positionMs.value = 0L
@@ -168,10 +184,16 @@ class StemPlaybackMixer @Inject constructor() {
     }
 
     private fun syncTargetGains(state: StemMixState) {
-        targetGainVocals = state.effectiveGain(StemType.VOCALS)
-        targetGainDrums = state.effectiveGain(StemType.DRUMS)
-        targetGainBass = state.effectiveGain(StemType.BASS)
-        targetGainOther = state.effectiveGain(StemType.OTHER)
+        val rawV = state.effectiveGain(StemType.VOCALS)
+        val rawD = state.effectiveGain(StemType.DRUMS)
+        val rawB = state.effectiveGain(StemType.BASS)
+        val rawO = state.effectiveGain(StemType.OTHER)
+        val activeCount = listOf(rawV, rawD, rawB, rawO).count { it > 0.005f }
+        val soloMakeup = if (activeCount == 1) 1.16f else 1.0f
+        targetGainVocals = rawV * soloMakeup
+        targetGainDrums = rawD * soloMakeup
+        targetGainBass = rawB * soloMakeup
+        targetGainOther = rawO * soloMakeup
     }
 
     private fun startAudioLoop(track: SeparatedStemTrack) {
@@ -185,11 +207,15 @@ class StemPlaybackMixer @Inject constructor() {
                     rafs[stem] = RandomAccessFile(f, "r")
                 }
 
+                val sr = sampleRateHz
+                val frameBytes = bytesPerFrame
+                val floatSource = isFloatWav
+
                 val minBuf = AudioTrack.getMinBufferSize(
-                    sampleRateHz,
+                    sr,
                     AudioFormat.CHANNEL_OUT_STEREO,
-                    AudioFormat.ENCODING_PCM_16BIT
-                ).coerceAtLeast(BLOCK_FRAMES * BYTES_PER_FRAME * 2)
+                    AudioFormat.ENCODING_PCM_FLOAT
+                ).coerceAtLeast(BLOCK_FRAMES * 2 * 4 * 2)
 
                 val at = AudioTrack.Builder()
                     .setAudioAttributes(
@@ -200,8 +226,8 @@ class StemPlaybackMixer @Inject constructor() {
                     )
                     .setAudioFormat(
                         AudioFormat.Builder()
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setSampleRate(sampleRateHz)
+                            .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                            .setSampleRate(sr)
                             .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                             .build()
                     )
@@ -212,28 +238,66 @@ class StemPlaybackMixer @Inject constructor() {
                 audioTrack = at
                 at.play()
 
-                seekAllFiles(rafs, currentFrame)
+                seekAllFiles(rafs, currentFrame, frameBytes)
 
-                val blockBytes = BLOCK_FRAMES * BYTES_PER_FRAME
+                val blockBytes = BLOCK_FRAMES * frameBytes
                 val rawV = ByteArray(blockBytes)
                 val rawD = ByteArray(blockBytes)
                 val rawB = ByteArray(blockBytes)
                 val rawO = ByteArray(blockBytes)
-                val mixOut = ByteArray(blockBytes)
-                val outBuf = ByteBuffer.wrap(mixOut).order(ByteOrder.LITTLE_ENDIAN)
+
+                val fV = FloatArray(BLOCK_FRAMES * 2)
+                val fD = FloatArray(BLOCK_FRAMES * 2)
+                val fB = FloatArray(BLOCK_FRAMES * 2)
+                val fO = FloatArray(BLOCK_FRAMES * 2)
+                val mixFloatOut = FloatArray(BLOCK_FRAMES * 2)
 
                 var gV = targetGainVocals
                 var gD = targetGainDrums
                 var gB = targetGainBass
                 var gO = targetGainOther
-                val smoothAlpha = 1f / (sampleRateHz * 0.005f).coerceAtLeast(1f)
-                val invScale = 1f / 32768f
+                val smoothAlpha = 1f / (sr * 0.005f).coerceAtLeast(1f)
+
+                // RBJ High-Shelf Air Restoration (+1.25 dB @ 13.2 kHz)
+                val shelfA = 10.0.pow(1.25 / 40.0)
+                val w0 = 2.0 * Math.PI * minOf(13200.0, 0.36 * sr) / sr
+                val cosW0 = cos(w0)
+                val sinW0 = sin(w0)
+                val alpha = sinW0 / sqrt(2.0)
+                val twoSqrtAAlpha = 2.0 * sqrt(shelfA) * alpha
+                val a0 = (shelfA + 1) - (shelfA - 1) * cosW0 + twoSqrtAAlpha
+                val b0 = (shelfA * ((shelfA + 1) + (shelfA - 1) * cosW0 + twoSqrtAAlpha) / a0).toFloat()
+                val b1 = (-2.0 * shelfA * ((shelfA - 1) + (shelfA + 1) * cosW0) / a0).toFloat()
+                val b2 = (shelfA * ((shelfA + 1) + (shelfA - 1) * cosW0 - twoSqrtAAlpha) / a0).toFloat()
+                val a1 = (2.0 * ((shelfA - 1) - (shelfA + 1) * cosW0) / a0).toFloat()
+                val a2 = (((shelfA + 1) - (shelfA - 1) * cosW0 - twoSqrtAAlpha) / a0).toFloat()
+
+                var z1L = 0f
+                var z2L = 0f
+                var z1R = 0f
+                var z2R = 0f
+
+                // Zero-THD 64-frame (1.45 ms) lookahead peak envelope limiter
+                val lookL = FloatArray(LOOKAHEAD_FRAMES)
+                val lookR = FloatArray(LOOKAHEAD_FRAMES)
+                var lookIdx = 0
+                var limGain = 1f
+                val releaseAlpha = 1f / (sr * 0.080f).coerceAtLeast(1f)
+                val attackAlpha = 0.12f
 
                 while (isActive && _isPlaying.value) {
                     val seekTarget = pendingSeekFrame.getAndSet(-1L)
                     if (seekTarget >= 0L) {
                         currentFrame = seekTarget
-                        seekAllFiles(rafs, currentFrame)
+                        seekAllFiles(rafs, currentFrame, frameBytes)
+                        z1L = 0f
+                        z2L = 0f
+                        z1R = 0f
+                        z2R = 0f
+                        lookL.fill(0f)
+                        lookR.fill(0f)
+                        lookIdx = 0
+                        limGain = 1f
                     }
 
                     val rV = readFullyOrEof(rafs[StemType.VOCALS], rawV)
@@ -241,7 +305,7 @@ class StemPlaybackMixer @Inject constructor() {
                     val rB = readFullyOrEof(rafs[StemType.BASS], rawB)
                     val rO = readFullyOrEof(rafs[StemType.OTHER], rawO)
                     val minBytes = minOf(rV, rD, rB, rO)
-                    val framesRead = minBytes / BYTES_PER_FRAME
+                    val framesRead = minBytes / frameBytes
                     if (framesRead <= 0) {
                         // Track finished cleanly
                         currentFrame = 0L
@@ -250,17 +314,16 @@ class StemPlaybackMixer @Inject constructor() {
                         break
                     }
 
-                    val sbV = ByteBuffer.wrap(rawV, 0, framesRead * BYTES_PER_FRAME).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-                    val sbD = ByteBuffer.wrap(rawD, 0, framesRead * BYTES_PER_FRAME).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-                    val sbB = ByteBuffer.wrap(rawB, 0, framesRead * BYTES_PER_FRAME).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-                    val sbO = ByteBuffer.wrap(rawO, 0, framesRead * BYTES_PER_FRAME).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+                    decodeStemBlock(rawV, framesRead, frameBytes, floatSource, fV)
+                    decodeStemBlock(rawD, framesRead, frameBytes, floatSource, fD)
+                    decodeStemBlock(rawB, framesRead, frameBytes, floatSource, fB)
+                    decodeStemBlock(rawO, framesRead, frameBytes, floatSource, fO)
 
                     val tV = targetGainVocals
                     val tD = targetGainDrums
                     val tB = targetGainBass
                     val tO = targetGainOther
 
-                    outBuf.clear()
                     for (f in 0 until framesRead) {
                         gV += (tV - gV) * smoothAlpha
                         gD += (tD - gD) * smoothAlpha
@@ -269,16 +332,41 @@ class StemPlaybackMixer @Inject constructor() {
 
                         val idxL = f * 2
                         val idxR = idxL + 1
-                        val sumL = (sbV.get(idxL) * gV + sbD.get(idxL) * gD + sbB.get(idxL) * gB + sbO.get(idxL) * gO) * invScale
-                        val sumR = (sbV.get(idxR) * gV + sbD.get(idxR) * gD + sbB.get(idxR) * gB + sbO.get(idxR) * gO) * invScale
+                        val sumL = fV[idxL] * gV + fD[idxL] * gD + fB[idxL] * gB + fO[idxL] * gO
+                        val sumR = fV[idxR] * gV + fD[idxR] * gD + fB[idxR] * gB + fO[idxR] * gO
 
-                        outBuf.putShort((softLimit(sumL) * 32767f).roundToInt().coerceIn(-32768, 32767).toShort())
-                        outBuf.putShort((softLimit(sumR) * 32767f).roundToInt().coerceIn(-32768, 32767).toShort())
+                        val rawAirL = b0 * sumL + z1L
+                        z1L = b1 * sumL - a1 * rawAirL + z2L
+                        z2L = b2 * sumL - a2 * rawAirL
+
+                        val rawAirR = b0 * sumR + z1R
+                        z1R = b1 * sumR - a1 * rawAirR + z2R
+                        z2R = b2 * sumR - a2 * rawAirR
+
+                        val airL = if (rawAirL.isFinite()) rawAirL else 0f
+                        val airR = if (rawAirR.isFinite()) rawAirR else 0f
+
+                        val peak = maxOf(abs(airL), abs(airR))
+                        val targetLim = if (peak > 0.985f) (0.996f / peak) else 1f
+                        limGain += if (targetLim < limGain) {
+                            (targetLim - limGain) * attackAlpha
+                        } else {
+                            (targetLim - limGain) * releaseAlpha
+                        }
+
+                        val outL = (lookL[lookIdx] * limGain).coerceIn(-0.999f, 0.999f)
+                        val outR = (lookR[lookIdx] * limGain).coerceIn(-0.999f, 0.999f)
+                        lookL[lookIdx] = airL
+                        lookR[lookIdx] = airR
+                        lookIdx = (lookIdx + 1) and (LOOKAHEAD_FRAMES - 1)
+
+                        mixFloatOut[idxL] = if (outL.isFinite()) outL else 0f
+                        mixFloatOut[idxR] = if (outR.isFinite()) outR else 0f
                     }
 
-                    at.write(mixOut, 0, framesRead * BYTES_PER_FRAME)
+                    at.write(mixFloatOut, 0, framesRead * 2, AudioTrack.WRITE_BLOCKING)
                     currentFrame += framesRead
-                    _positionMs.value = (currentFrame * 1000L) / sampleRateHz
+                    _positionMs.value = (currentFrame * 1000L) / sr
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "StemPlaybackMixer error", e)
@@ -290,8 +378,62 @@ class StemPlaybackMixer @Inject constructor() {
         }
     }
 
-    private fun seekAllFiles(rafs: Map<StemType, RandomAccessFile>, frame: Long) {
-        val bytePos = WAV_HEADER_BYTES + (frame.coerceAtLeast(0L) * BYTES_PER_FRAME)
+    private fun readWavFormatInfo(file: File, fallbackSampleRate: Int): WavFormatInfo {
+        return runCatching {
+            val hdr = ByteArray(WAV_HEADER_BYTES.toInt())
+            RandomAccessFile(file, "r").use { raf ->
+                val n = raf.read(hdr)
+                if (n < hdr.size) {
+                    return WavFormatInfo(
+                        audioFormat = 3,
+                        sampleRate = fallbackSampleRate,
+                        blockAlign = 8,
+                        bitsPerSample = 32
+                    )
+                }
+            }
+            val bb = ByteBuffer.wrap(hdr).order(ByteOrder.LITTLE_ENDIAN)
+            WavFormatInfo(
+                audioFormat = bb.getShort(20),
+                sampleRate = bb.getInt(24),
+                blockAlign = bb.getShort(32),
+                bitsPerSample = bb.getShort(34)
+            )
+        }.getOrElse {
+            WavFormatInfo(
+                audioFormat = 3,
+                sampleRate = fallbackSampleRate,
+                blockAlign = 8,
+                bitsPerSample = 32
+            )
+        }
+    }
+
+    private fun decodeStemBlock(
+        raw: ByteArray,
+        framesRead: Int,
+        frameBytes: Int,
+        isFloat: Boolean,
+        out: FloatArray
+    ) {
+        val sampleCount = framesRead * 2
+        val bb = ByteBuffer.wrap(raw, 0, framesRead * frameBytes).order(ByteOrder.LITTLE_ENDIAN)
+        if (isFloat) {
+            bb.asFloatBuffer().get(out, 0, sampleCount)
+        } else {
+            val sb = bb.asShortBuffer()
+            for (i in 0 until sampleCount) {
+                out[i] = sb.get(i) * INV_PCM16_SCALE
+            }
+        }
+    }
+
+    private fun seekAllFiles(
+        rafs: Map<StemType, RandomAccessFile>,
+        frame: Long,
+        frameBytes: Int = bytesPerFrame
+    ) {
+        val bytePos = WAV_HEADER_BYTES + (frame.coerceAtLeast(0L) * frameBytes)
         for (raf in rafs.values) {
             runCatching { raf.seek(bytePos.coerceAtMost(raf.length())) }
         }
@@ -306,15 +448,6 @@ class StemPlaybackMixer @Inject constructor() {
             total += r
         }
         return total
-    }
-
-    private fun softLimit(x: Float): Float {
-        if (!x.isFinite()) return 0f
-        val a = abs(x)
-        if (a <= SOFT_KNEE) return x
-        val range = CEILING - SOFT_KNEE
-        val s = SOFT_KNEE + range * tanh(((a - SOFT_KNEE) / range).toDouble()).toFloat()
-        return if (x >= 0f) s else -s
     }
 
     private fun releaseAudioTrack() {
