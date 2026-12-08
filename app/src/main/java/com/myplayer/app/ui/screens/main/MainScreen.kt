@@ -221,6 +221,22 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
         }
     }
 
+    // Universal myplayer:// Deep Link Router (Push Notifications, Popups & External Links)
+    val pendingDeepLink = com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.pendingDeepLink
+    LaunchedEffect(pendingDeepLink) {
+        val url = com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.consume()
+        if (!url.isNullOrBlank()) {
+            com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.execute(
+                rawUrl = url,
+                context = context,
+                navController = navController,
+                myplayerState = myplayerState,
+                navigateToBottomTab = { route -> navigateToBottomTab(route) },
+                onOpenStylePicker = { showStylePicker = true }
+            )
+        }
+    }
+
     com.myplayer.app.ui.myplayer.MyPlayerRemoteNotificationManager.activeRemotePopup?.let { remoteNotif ->
         com.myplayer.app.ui.myplayer.MyPlayerRemoteNotificationPopupDialog(
             notification = remoteNotif,
@@ -496,7 +512,8 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                     onRemoveQueueItem = { viewModel.removeFromQueue(it) },
                     onMoveQueueItem = { from, to -> viewModel.moveQueueItem(from, to) },
                     onPlayNextInQueue = { viewModel.playNextInQueue(it) },
-                    onOpenCustomizeStyles = { showStylePicker = true }
+                    onOpenCustomizeStyles = { showStylePicker = true },
+                    onOpenStemStudio = { navController.navigate(Screen.StemStudio.route) { launchSingleTop = true } }
                 )
             }
             composable(Screen.Settings.route) {
@@ -517,6 +534,7 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                     onNavigateToPlayerStyles = { showStylePicker = true },
                     onNavigateToMyPlayerAppearance = { navController.navigate(Screen.MyPlayerAppearance.route) { launchSingleTop = true } },
                     onNavigateToMyPlayerAudioLab = { navController.navigate(Screen.MyPlayerAudioLab.route) { launchSingleTop = true } },
+                    onNavigateToStemStudio = { navController.navigate(Screen.StemStudio.route) { launchSingleTop = true } },
                     onNavigateToRemoteNotifications = { navController.navigate(Screen.RemoteNotifications.route) { launchSingleTop = true } },
                     bottomPadding = barHeight
                 )
@@ -525,6 +543,21 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                 MyPlayerAudioLabHubScreen(
                     myplayerState = myplayerState,
                     onOpenEqualizer = { navController.navigate(Screen.MyPlayerEqualizer.route) { launchSingleTop = true } },
+                    onOpenStemStudio = { navController.navigate(Screen.StemStudio.route) { launchSingleTop = true } },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable(Screen.StemStudio.route) {
+                val activeUri = currentSong?.path?.takeIf {
+                    it.startsWith("/") || it.startsWith("content://") || it.startsWith("file://") || it.startsWith("http")
+                } ?: currentOnlineSong?.streamUrl?.takeIf { it.startsWith("http") }
+                val activeId = currentSong?.id ?: currentOnlineSong?.videoId
+                com.myplayer.app.stems.ui.StemStudioScreen(
+                    currentTrackId = activeId,
+                    currentTrackTitle = displayTitle,
+                    currentTrackArtist = displayArtist,
+                    currentSourceUri = activeUri,
+                    onPauseMainPlayer = { if (isPlaying) viewModel.playPause() },
                     onBack = { navController.popBackStack() }
                 )
             }

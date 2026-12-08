@@ -348,6 +348,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleNotificationIntent(intent: Intent?) {
+        val deepLinkUrl = intent?.dataString?.takeIf { it.startsWith("myplayer://", ignoreCase = true) }
+            ?: intent?.getStringExtra("action_url")?.trim()?.takeIf { it.startsWith("myplayer://", ignoreCase = true) }
+        if (!deepLinkUrl.isNullOrBlank()) {
+            com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.dispatch(deepLinkUrl)
+            return
+        }
         if (intent?.getBooleanExtra("open_donate", false) == true ||
             intent?.getStringExtra("action_url")?.contains("donate", ignoreCase = true) == true) {
             com.myplayer.app.ui.myplayer.MyPlayerRemoteNotificationManager.highlightDonateSection = true

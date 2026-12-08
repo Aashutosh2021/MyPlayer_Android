@@ -255,6 +255,8 @@ dependencies {
 
     // OkHttp
     implementation(libs.okhttp)
+    // On-Device 4-Stem AI Separation (ONNX Runtime Mobile)
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
     implementation(libs.okhttp.logging.interceptor)
 
 

@@ -598,7 +598,10 @@ object MyPlayerRemoteNotificationManager {
                 }
             } else {
                 context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    if (notif.actionUrl.isNotBlank()) {
+                        putExtra("action_url", notif.actionUrl.trim())
+                    }
                     if (isDonate) {
                         putExtra("open_donate", true)
                     }
@@ -743,7 +746,9 @@ fun MyPlayerRemoteNotificationPopupDialog(
 
                         onDismiss()
 
-                        if (isDonate) {
+                        if (com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.isInternalDeepLink(url)) {
+                            com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.dispatch(url)
+                        } else if (isDonate) {
                             MyPlayerRemoteNotificationManager.highlightDonateSection = true
                             onNavigateToSettings()
                         } else if (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) {
@@ -977,10 +982,14 @@ fun MyPlayerRemoteNotificationsCenterScreen(
                                 color = MyPlayerAccentGreen,
                                 modifier = Modifier.clickable {
                                     runCatching {
-                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(item.actionUrl)).apply {
-                                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                        if (com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.isInternalDeepLink(item.actionUrl)) {
+                                            com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.dispatch(item.actionUrl)
+                                        } else {
+                                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(item.actionUrl)).apply {
+                                                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                            }
+                                            context.startActivity(intent)
                                         }
-                                        context.startActivity(intent)
                                     }
                                 }
                             )

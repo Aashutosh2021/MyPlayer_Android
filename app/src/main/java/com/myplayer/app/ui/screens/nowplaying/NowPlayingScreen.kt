@@ -85,6 +85,7 @@ fun NowPlayingScreen(
     onPlayNextInQueue: (Int) -> Unit = {},
     myplayerState: MyPlayerUiStateHolder = rememberMyPlayerUiStateHolder(),
     onOpenCustomizeStyles: () -> Unit = {},
+    onOpenStemStudio: () -> Unit = {},
     phoneHiResSampleRateHz: Int = 0,
     onSelectPhoneHiResSampleRate: (Int) -> Unit = {}
 ) {
@@ -432,6 +433,11 @@ fun NowPlayingScreen(
                             onClick = { showMoreSheet = false; showMultiOutputStudio = true }
                         )
                     }
+                    DropdownMenuItem(
+                        text = { Text("AI 4-Stem Studio (Vocals • Drums • Bass)", color = MaterialTheme.colorScheme.onSurface) },
+                        leadingIcon = { Icon(Icons.Filled.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary) },
+                        onClick = { showMoreSheet = false; onOpenStemStudio() }
+                    )
                     DropdownMenuItem(
                         text = { Text("Audio Quality (${effectiveAudioQuality.displayBadge})", color = MaterialTheme.colorScheme.onSurface) },
                         leadingIcon = { Icon(Icons.Filled.GraphicEq, null, tint = MaterialTheme.colorScheme.onSurface) },

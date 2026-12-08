@@ -280,6 +280,7 @@ fun SettingsScreen(
     onNavigateToPlayerStyles: () -> Unit = {},
     onNavigateToMyPlayerAppearance: () -> Unit = {},
     onNavigateToMyPlayerAudioLab: () -> Unit = {},
+    onNavigateToStemStudio: () -> Unit = {},
     onNavigateToRemoteNotifications: () -> Unit = {},
     bottomPadding: Dp = 120.dp,
     viewModel: SettingsViewModel = hiltViewModel()
@@ -1245,6 +1246,21 @@ fun SettingsScreen(
                     summary = "Apple Crossfade, Reverb, 3D Spatial, Loudness Boost, Speed & Pitch",
                     icon = Icons.Filled.Tune,
                     onClick = onNavigateToMyPlayerAudioLab
+                )
+            }
+        ),
+        SearchableSettingEntry(
+            categoryKey = "audio",
+            categoryTitle = "Sound and quality",
+            groupTitle = "AI 4-Stem Separation",
+            title = "AI 4-Stem Studio (On-Device)",
+            summary = "Isolate Vocals, Drums, Bass & Background Music offline on your phone",
+            render = {
+                OpenTuneNavRow(
+                    title = "AI 4-Stem Studio (On-Device)",
+                    summary = "Separate Vocals, Drums, Bass & Music offline • Karaoke & Acapella",
+                    icon = Icons.Filled.AutoAwesome,
+                    onClick = onNavigateToStemStudio
                 )
             }
         ),

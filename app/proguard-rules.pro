@@ -227,3 +227,11 @@
 -keep class com.myplayer.app.aria.** { *; }
 -keep class com.myplayer.app.myplayerfx.** { *; }
 -keep class com.myplayer.app.ui.myplayer.** { *; }
+
+# =============================================================================
+# ── ONNX RUNTIME ANDROID (JNI) & AI 4-STEM SEPARATION ────────────────────────
+# =============================================================================
+-keep class ai.onnxruntime.** { *; }
+-keep interface ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
+-keep class com.myplayer.app.stems.** { *; }
