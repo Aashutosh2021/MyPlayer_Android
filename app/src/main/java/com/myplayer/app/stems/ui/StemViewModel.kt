@@ -1,6 +1,15 @@
 package com.myplayer.app.stems.ui
 
+import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.myplayer.app.stems.data.StemCacheManager
@@ -8,6 +17,7 @@ import com.myplayer.app.stems.data.StemModelDownloader
 import com.myplayer.app.stems.engine.StemPlaybackMixer
 import com.myplayer.app.stems.engine.StemSeparationCoordinator
 import com.myplayer.app.stems.engine.StemSeparationService
+import com.myplayer.app.stems.model.SeparatedStemTrack
 import com.myplayer.app.stems.model.StemMixPreset
 import com.myplayer.app.stems.model.StemMixState
 import com.myplayer.app.stems.model.StemModelTier
@@ -46,7 +56,40 @@ class StemViewModel @Inject constructor(
     private val _downloadedTiers = MutableStateFlow(scanDownloadedTiers())
     val downloadedTiers: StateFlow<Set<StemModelTier>> = _downloadedTiers.asStateFlow()
 
+    private val _savedTracks = MutableStateFlow<List<SeparatedStemTrack>>(emptyList())
+    val savedTracks: StateFlow<List<SeparatedStemTrack>> = _savedTracks.asStateFlow()
+
     private var modelDownloadJob: Job? = null
+
+    init {
+        refreshSavedTracks()
+    }
+
+    fun refreshSavedTracks() {
+        _savedTracks.value = cacheManager.getAllSavedTracks()
+    }
+
+    fun loadSavedTrack(track: SeparatedStemTrack) {
+        cacheManager.setLastCompletedTrackId(track.trackId)
+        coordinator.updateState(StemSeparationState.Ready(track))
+        mixer.loadTrack(track, autoPlay = true)
+    }
+
+    /** Deletes ONLY the specified song's saved 4 stems without touching any other saved song. */
+    fun deleteSavedTrack(trackId: String) {
+        val currentReady = separationState.value as? StemSeparationState.Ready
+        if (currentReady?.track?.trackId == trackId || mixer.activeTrack.value?.trackId == trackId) {
+            mixer.stop()
+            coordinator.reset()
+        }
+        cacheManager.deleteTrackCache(trackId)
+        refreshSavedTracks()
+    }
+
+    fun trackSizeMb(track: SeparatedStemTrack): Float {
+        val bytes = track.stemFiles.values.sumOf { if (it.exists()) it.length() else 0L }
+        return bytes / (1024f * 1024f)
+    }
 
     private fun scanDownloadedTiers(): Set<StemModelTier> {
         return StemModelTier.entries.filter { modelDownloader.isModelDownloaded(it) }.toSet()
@@ -104,10 +147,12 @@ class StemViewModel @Inject constructor(
         artist: String,
         sourceUri: String
     ) {
-        val cached = cacheManager.getCachedTrack(trackId)
+        val cached = cacheManager.findCachedTrack(trackId, title, artist)
         if (cached != null) {
+            cacheManager.setLastCompletedTrackId(cached.trackId)
             coordinator.updateState(StemSeparationState.Ready(cached))
             mixer.loadTrack(cached, autoPlay = true)
+            refreshSavedTracks()
             return
         }
         val tier = _selectedTier.value
@@ -153,33 +198,32 @@ class StemViewModel @Inject constructor(
 
     fun onTrackReady() {
         val ready = separationState.value as? StemSeparationState.Ready ?: return
+        refreshSavedTracks()
         if (mixer.activeTrack.value?.trackId != ready.track.trackId) {
             mixer.loadTrack(ready.track, autoPlay = true)
         }
     }
 
-    fun syncSelectedTrack(trackId: String) {
-        if (trackId.isBlank()) return
+    fun syncSelectedTrack(trackId: String, title: String = "", artist: String = "") {
+        refreshSavedTracks()
+        if (trackId.isBlank() && title.isBlank()) return
+        val matched = cacheManager.findCachedTrack(trackId, title, artist)
         when (val current = separationState.value) {
             is StemSeparationState.Ready -> {
-                if (current.track.trackId != trackId) {
+                val sameCurrent = current.track.trackId == trackId ||
+                    (matched != null && matched.trackId == current.track.trackId)
+                if (!sameCurrent) {
                     mixer.stop()
-                    val cached = cacheManager.getCachedTrack(trackId)
-                    if (cached != null) {
-                        coordinator.updateState(StemSeparationState.Ready(cached))
+                    if (matched != null) {
+                        coordinator.updateState(StemSeparationState.Ready(matched))
                     } else {
                         coordinator.reset()
                     }
                 }
             }
-            is StemSeparationState.Idle -> {
-                cacheManager.getCachedTrack(trackId)?.let { cached ->
-                    coordinator.updateState(StemSeparationState.Ready(cached))
-                }
-            }
-            is StemSeparationState.Error -> {
-                cacheManager.getCachedTrack(trackId)?.let { cached ->
-                    coordinator.updateState(StemSeparationState.Ready(cached))
+            is StemSeparationState.Idle, is StemSeparationState.Error -> {
+                if (matched != null) {
+                    coordinator.updateState(StemSeparationState.Ready(matched))
                 }
             }
             else -> Unit
@@ -200,10 +244,103 @@ class StemViewModel @Inject constructor(
     fun toggleSolo(type: StemType) = mixer.toggleSolo(type)
     fun applyPreset(preset: StemMixPreset) = mixer.applyPreset(preset)
 
+    /**
+     * Exports a single separated stem WAV file to `/Music/MyPlayer/Stems/` via MediaStore (API 29+)
+     * or legacy public Music directory (API < 29).
+     */
+    fun exportStemToMusic(
+        context: Context,
+        trackId: String,
+        trackTitle: String,
+        stem: StemType,
+        onResult: (Result<String>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val track = cacheManager.findCachedTrack(trackId, trackTitle)
+                        ?: throw IllegalStateException("Separated stem not found in cache.")
+                    val srcFile = track.stemFiles[stem]
+                        ?.takeIf { it.exists() && it.length() > 44L }
+                        ?: throw IllegalStateException("${stem.label} stem file is missing.")
+
+                    val cleanTitle = trackTitle
+                        .replace(Regex("[^a-zA-Z0-9._ -]"), "")
+                        .trim()
+                        .take(40)
+                        .ifBlank { "MyPlayer_Track" }
+                    val fileName = "${cleanTitle}_${stem.shortLabel}.wav"
+
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val values = ContentValues().apply {
+                            put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
+                            put(MediaStore.Audio.Media.MIME_TYPE, "audio/wav")
+                            put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/MyPlayer/Stems")
+                            put(MediaStore.Audio.Media.IS_PENDING, 1)
+                        }
+                        val resolver = context.contentResolver
+                        val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                            ?: throw IllegalStateException("Could not create MediaStore entry.")
+                        try {
+                            resolver.openOutputStream(uri)?.use { out ->
+                                srcFile.inputStream().use { input -> input.copyTo(out) }
+                            } ?: throw IllegalStateException("Could not open output stream.")
+                            values.clear()
+                            values.put(MediaStore.Audio.Media.IS_PENDING, 0)
+                            resolver.update(uri, values, null, null)
+                        } catch (t: Throwable) {
+                            runCatching { resolver.delete(uri, null, null) }
+                            throw t
+                        }
+                        "Music/MyPlayer/Stems/$fileName"
+                    } else {
+                        @Suppress("DEPRECATION")
+                        val outDir = File(
+                            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+                            "MyPlayer/Stems"
+                        ).apply { mkdirs() }
+                        val dest = File(outDir, fileName)
+                        srcFile.copyTo(dest, overwrite = true)
+                        dest.absolutePath
+                    }
+                }
+            }
+            onResult(result)
+        }
+    }
+
+    /** Shares a single separated stem WAV via Android FileProvider. */
+    fun shareStemFile(
+        context: Context,
+        trackId: String,
+        trackTitle: String,
+        stem: StemType
+    ): Result<Unit> = runCatching {
+        val track = cacheManager.findCachedTrack(trackId, trackTitle)
+            ?: throw IllegalStateException("Separated stem not found in cache.")
+        val srcFile = track.stemFiles[stem]
+            ?.takeIf { it.exists() && it.length() > 44L }
+            ?: throw IllegalStateException("${stem.label} stem file is missing.")
+
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            srcFile
+        )
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "audio/wav"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "$trackTitle - ${stem.label} (MyPlayer AI Stems)")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(shareIntent, "Share ${stem.label} Stem"))
+    }
+
     fun clearCache() {
         mixer.stop()
         cacheManager.clearAll()
         coordinator.reset()
+        refreshSavedTracks()
     }
 
     override fun onCleared() {

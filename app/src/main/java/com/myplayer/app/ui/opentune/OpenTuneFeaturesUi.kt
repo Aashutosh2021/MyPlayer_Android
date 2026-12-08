@@ -2673,10 +2673,26 @@ fun OpenTuneMultiOutputStudioDialog(
         routerManager ?: com.myplayer.app.playback.AudioOutputRouterManager.getInstance(context)
     }
     val state by manager.state.collectAsState()
+    val btPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        manager.onBluetoothPermissionsResult()
+    }
+    val requestBluetoothPermissionsIfNeeded = {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && !state.hasBluetoothPermission) {
+            btPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.BLUETOOTH_CONNECT,
+                    Manifest.permission.BLUETOOTH_SCAN
+                )
+            )
+        }
+    }
 
     LaunchedEffect(Unit) {
         // Non-disruptive refresh (forceReapply = false) so opening the dialog never glitches audio
         manager.refreshConnectedDevicesAndApplyRouting(forceReapply = false)
+        requestBluetoothPermissionsIfNeeded()
     }
 
     Dialog(
@@ -2745,8 +2761,13 @@ fun OpenTuneMultiOutputStudioDialog(
                         .weight(1f),
                     contentPadding = PaddingValues(bottom = 24.dp)
                 ) {
-                    // Active Route Status Card + 1-Tap Anti-ZigZag Stream Resync
+                    // Active Dual-Stream Status Card + Permission & Quick Actions
                     item {
+                        val indicatorColor = when {
+                            state.isTrueDualSplitActive -> Color(0xFF10B981)
+                            state.needsManualSystemRouteSwitch -> Color(0xFFF59E0B)
+                            else -> MaterialTheme.colorScheme.primary
+                        }
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -2761,11 +2782,7 @@ fun OpenTuneMultiOutputStudioDialog(
                                         modifier = Modifier
                                             .size(10.dp)
                                             .clip(themeCircleOrSquare())
-                                            .background(
-                                                if (state.ignoreAudioFocus || state.pinnedDeviceId != null)
-                                                    Color(0xFF10B981)
-                                                else MaterialTheme.colorScheme.primary
-                                            )
+                                            .background(indicatorColor)
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Text(
@@ -2775,77 +2792,146 @@ fun OpenTuneMultiOutputStudioDialog(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
-                                Spacer(Modifier.height(6.dp))
+                                Spacer(Modifier.height(10.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Surface(
+                                        modifier = Modifier.weight(1f),
+                                        shape = themeShape(14.dp),
+                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
+                                    ) {
+                                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                            Text(
+                                                text = "MyPlayer Song Output",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Spacer(Modifier.height(2.dp))
+                                            Text(
+                                                text = state.activeMyPlayerOutputName,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        modifier = Modifier.weight(1f),
+                                        shape = themeShape(14.dp),
+                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
+                                    ) {
+                                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                            Text(
+                                                text = "Reels / YouTube / Shorts",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Spacer(Modifier.height(2.dp))
+                                            Text(
+                                                text = state.activeOtherAppsOutputName,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (state.isTrueDualSplitActive) Color(0xFF10B981)
+                                                else MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(8.dp))
                                 Text(
                                     text = state.statusHint,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                if (state.activeScenario != com.myplayer.app.playback.MultiOutputScenario.DEFAULT_SYSTEM ||
-                                    state.pinnedDeviceId != null
+                                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                                    !state.hasBluetoothPermission
                                 ) {
                                     Spacer(Modifier.height(10.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    Button(
+                                        onClick = requestBluetoothPermissionsIfNeeded,
+                                        shape = themeShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Surface(
-                                            shape = themeShape(12.dp),
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(themeShape(12.dp))
-                                                .clickable { manager.resyncExternalAudioStreams(silent = false) }
+                                        Text(
+                                            text = "Allow Bluetooth Routing",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(10.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Surface(
+                                        shape = themeShape(12.dp),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(themeShape(12.dp))
+                                            .clickable { manager.resyncExternalAudioStreams(silent = false) }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
                                         ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Filled.Refresh,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                                Spacer(Modifier.width(6.dp))
-                                                Text(
-                                                    text = "Sync Streams (Fix Stutter)",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onPrimary
-                                                )
-                                            }
+                                            Icon(
+                                                imageVector = Icons.Filled.Refresh,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = "Re-Sync Split",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
-                                        if (state.activeScenario == com.myplayer.app.playback.MultiOutputScenario.SCENARIO_1_MYPLAYER_BT_REELS_PHONE) {
-                                            Surface(
-                                                shape = themeShape(12.dp),
-                                                color = MaterialTheme.colorScheme.tertiary,
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .clip(themeShape(12.dp))
-                                                    .clickable { manager.openSystemMediaOutputSwitcher(context) }
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.Center
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Filled.Speaker,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.onTertiary,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                    Spacer(Modifier.width(6.dp))
-                                                    Text(
-                                                        text = "Reels -> Phone Speaker",
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = MaterialTheme.colorScheme.onTertiary
-                                                    )
-                                                }
-                                            }
+                                    }
+                                    val switchHighlight = state.needsManualSystemRouteSwitch
+                                    Surface(
+                                        shape = themeShape(12.dp),
+                                        color = if (switchHighlight) MaterialTheme.colorScheme.tertiary
+                                        else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(themeShape(12.dp))
+                                            .clickable { manager.openSystemMediaOutputSwitcher(context) }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Speaker,
+                                                contentDescription = null,
+                                                tint = if (switchHighlight) MaterialTheme.colorScheme.onTertiary
+                                                else MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = "Switch Reels/YT Output",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (switchHighlight) MaterialTheme.colorScheme.onTertiary
+                                                else MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                     }
                                 }
@@ -2853,13 +2939,104 @@ fun OpenTuneMultiOutputStudioDialog(
                         }
                     }
 
-                    // 1. Simultaneous Playback, Anti-ZigZag Auto-Sync & Independent App Volume
+                    // Group 1: Samsung-Style MyPlayer Output Selector
+                    item {
+                        OpenTuneGroupLabel("1. MyPlayer Audio Output (Select Bluetooth Speaker)")
+                    }
+                    if (state.connectedDevices.isEmpty()) {
+                        item {
+                            Text(
+                                text = "Scanning connected audio outputs...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+                            )
+                        }
+                    } else {
+                        items(
+                            items = state.connectedDevices,
+                            key = { "myplayer_${it.id}_${it.productName}" }
+                        ) { device ->
+                            val isPinned = device.isPinnedByMyPlayer
+                            MultiOutputRouteOptionRow(
+                                title = device.productName,
+                                subtitle = buildString {
+                                    append(device.typeLabel)
+                                    append(" • Sink ID #${device.id}")
+                                    if (device.address.isNotBlank()) append(" • ${device.address}")
+                                },
+                                isLikelySpeaker = device.isLikelySpeaker,
+                                isSelected = isPinned,
+                                activeBadgeText = "MyPlayer Active",
+                                inactiveBadgeText = "Select Output",
+                                highlightColor = MaterialTheme.colorScheme.primary,
+                                onHighlightColor = MaterialTheme.colorScheme.onPrimary,
+                                onClick = {
+                                    requestBluetoothPermissionsIfNeeded()
+                                    manager.selectMyPlayerOutputDevice(
+                                        if (isPinned && state.pinnedDeviceId == device.id) null else device
+                                    )
+                                }
+                            )
+                        }
+                    }
+
+                    // Group 2: Samsung-Style Other Apps Output Selector (Reels / YouTube / Shorts)
+                    item {
+                        OpenTuneGroupLabel("2. Reels / YouTube / Shorts Output (Phone Speaker or 2nd Earbuds)")
+                    }
+                    if (state.systemOutputRoutes.isEmpty()) {
+                        item {
+                            Text(
+                                text = "Scanning secondary system routes...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+                            )
+                        }
+                    } else {
+                        items(
+                            items = state.systemOutputRoutes,
+                            key = { "other_${it.routeId}_${it.name}" }
+                        ) { route: com.myplayer.app.playback.SystemRouteOption ->
+                            val isSelected = route.isSelectedForOtherApps
+                            MultiOutputRouteOptionRow(
+                                title = route.name,
+                                subtitle = buildString {
+                                    append(
+                                        when (route.category) {
+                                            com.myplayer.app.playback.OutputDeviceCategory.PHONE_SPEAKER -> "Phone Built-in Speaker"
+                                            com.myplayer.app.playback.OutputDeviceCategory.BLUETOOTH_A2DP,
+                                            com.myplayer.app.playback.OutputDeviceCategory.BLUETOOTH_LE -> "Bluetooth Route"
+                                            com.myplayer.app.playback.OutputDeviceCategory.WIRED_AUX_HEADPHONES -> "Wired Headphones / AUX"
+                                            com.myplayer.app.playback.OutputDeviceCategory.USB_DAC_SPEAKER -> "USB DAC / Speaker"
+                                            com.myplayer.app.playback.OutputDeviceCategory.HDMI_TV -> "HDMI / TV Output"
+                                            else -> "System Audio Route"
+                                        }
+                                    )
+                                    if (route.address.isNotBlank()) append(" • ${route.address}")
+                                },
+                                isLikelySpeaker = route.isLikelySpeaker,
+                                isSelected = isSelected,
+                                activeBadgeText = "Reels / YT Active",
+                                inactiveBadgeText = "Use for Reels",
+                                highlightColor = MaterialTheme.colorScheme.tertiary,
+                                onHighlightColor = MaterialTheme.colorScheme.onTertiary,
+                                onClick = {
+                                    requestBluetoothPermissionsIfNeeded()
+                                    manager.selectOtherAppsOutputRoute(route)
+                                }
+                            )
+                        }
+                    }
+
+                    // Simultaneous Playback, Anti-ZigZag Auto-Sync & Independent App Volume
                     item { OpenTuneGroupLabel("Simultaneous Playback & App Volume") }
                     item {
                         OpenTuneGroupCard {
                             OpenTuneToggleRow(
-                                title = "Play With Reels & Movies (Ignore Audio Focus)",
-                                summary = "Keep MyPlayer songs playing without pausing when Instagram Reels, YouTube, or a Movie starts",
+                                title = "Play With Reels & YouTube (Never Pause)",
+                                summary = "Keep MyPlayer songs playing without pausing when Instagram Reels, YouTube, or Shorts start",
                                 icon = Icons.Filled.PlayArrow,
                                 checked = state.ignoreAudioFocus,
                                 onChange = { manager.setIgnoreAudioFocus(it) }
@@ -3129,91 +3306,7 @@ fun OpenTuneMultiOutputStudioDialog(
                         }
                     }
 
-                    // 3. Live Connected Hardware Audio Sinks
-                    item {
-                        OpenTuneGroupLabel("Connected Audio Outputs (Tap to Lock MyPlayer)")
-                    }
-                    if (state.connectedDevices.isEmpty()) {
-                        item {
-                            Text(
-                                text = "Scanning audio outputs...",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
-                            )
-                        }
-                    } else {
-                        items(
-                            items = state.connectedDevices,
-                            key = { "${it.id}_${it.productName}" }
-                        ) { device ->
-                            val isPinned = device.isPinnedByMyPlayer
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                                    .clip(themeShape(18.dp))
-                                    .clickable {
-                                        if (isPinned && state.pinnedDeviceId == device.id) {
-                                            manager.pinSpecificDevice(null)
-                                        } else {
-                                            manager.pinSpecificDevice(device)
-                                        }
-                                    },
-                                shape = themeShape(18.dp),
-                                color = if (isPinned) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                                else MaterialTheme.colorScheme.surfaceContainer,
-                                border = if (isPinned) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = if (device.isLikelySpeaker) Icons.Filled.Speaker else Icons.Filled.Headphones,
-                                        contentDescription = null,
-                                        tint = if (isPinned) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Spacer(Modifier.width(14.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = device.productName,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            text = buildString {
-                                                append(device.typeLabel)
-                                                append(" • Sink ID #${device.id}")
-                                                if (device.address.isNotBlank()) append(" • ${device.address}")
-                                            },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Surface(
-                                        shape = themeShape(999.dp),
-                                        color = if (isPinned) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.surfaceContainerHighest
-                                    ) {
-                                        Text(
-                                            text = if (isPinned) "Locked for MyPlayer" else "Pin Output",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (isPinned) MaterialTheme.colorScheme.onPrimary
-                                            else MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // 4. System Media Output & Network Speaker Bridges
+                    // System Media Output & Network Speaker Bridges
                     item { OpenTuneGroupLabel("Reels/Movie Output & Wi-Fi Speaker Tools") }
                     item {
                         OpenTuneGroupCard {
@@ -3245,6 +3338,70 @@ fun OpenTuneMultiOutputStudioDialog(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MultiOutputRouteOptionRow(
+    title: String,
+    subtitle: String,
+    isLikelySpeaker: Boolean,
+    isSelected: Boolean,
+    activeBadgeText: String,
+    inactiveBadgeText: String,
+    highlightColor: Color,
+    onHighlightColor: Color,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(themeShape(18.dp))
+            .clickable(onClick = onClick),
+        shape = themeShape(18.dp),
+        color = if (isSelected) highlightColor.copy(alpha = 0.14f)
+        else MaterialTheme.colorScheme.surfaceContainer,
+        border = if (isSelected) BorderStroke(1.5.dp, highlightColor) else null
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = if (isLikelySpeaker) Icons.Filled.Speaker else Icons.Filled.Headphones,
+                contentDescription = null,
+                tint = if (isSelected) highlightColor else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Surface(
+                shape = themeShape(999.dp),
+                color = if (isSelected) highlightColor else MaterialTheme.colorScheme.surfaceContainerHighest
+            ) {
+                Text(
+                    text = if (isSelected) activeBadgeText else inactiveBadgeText,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isSelected) onHighlightColor else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
             }
         }
     }

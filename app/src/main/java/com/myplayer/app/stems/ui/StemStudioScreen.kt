@@ -21,12 +21,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.collectAsState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.Color
+import com.myplayer.app.stems.model.SeparatedStemTrack
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -35,7 +42,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,10 +91,20 @@ fun StemStudioScreen(
     val context = LocalContext.current
     val isCrimson = ThemeState.isCrimsonTheme
 
+    val pendingPreset = com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.pendingStemPreset
+    LaunchedEffect(pendingPreset) {
+        com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.consumeStemPreset()?.let { preset ->
+            viewModel.applyPreset(preset)
+        }
+    }
+
+    val savedTracks by viewModel.savedTracks.collectAsState()
     var pickedTrackId by remember { mutableStateOf<String?>(null) }
     var pickedTitle by remember { mutableStateOf<String?>(null) }
     var pickedArtist by remember { mutableStateOf<String?>(null) }
     var pickedUri by remember { mutableStateOf<String?>(null) }
+    var pendingDeleteTrack by remember { mutableStateOf<SeparatedStemTrack?>(null) }
+    var showClearAllDialog by remember { mutableStateOf(false) }
 
     val activeTrackId = pickedTrackId ?: currentTrackId.orEmpty()
     val activeTitle = pickedTitle ?: currentTrackTitle?.takeIf { it.isNotBlank() } ?: "No song selected"
@@ -153,12 +172,14 @@ fun StemStudioScreen(
                     )
                 }
             }
-            IconButton(onClick = { viewModel.clearCache() }) {
-                Icon(
-                    imageVector = Icons.Filled.DeleteSweep,
-                    contentDescription = "Clear Stem Cache",
-                    tint = MyPlayerTextSecondary
-                )
+            if (savedTracks.isNotEmpty()) {
+                IconButton(onClick = { showClearAllDialog = true }) {
+                    Icon(
+                        imageVector = Icons.Filled.DeleteSweep,
+                        contentDescription = "Clear All Saved Stems",
+                        tint = MyPlayerTextSecondary
+                    )
+                }
             }
         }
 
@@ -166,6 +187,7 @@ fun StemStudioScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -258,6 +280,119 @@ fun StemStudioScreen(
                 }
             }
 
+            // Dedicated Saved Separated Songs List (1-tap instant load + individual delete)
+            if (savedTracks.isNotEmpty()) {
+                Surface(
+                    shape = themeShape(20.dp),
+                    color = MyPlayerSurface,
+                    border = BorderStroke(
+                        if (isCrimson) 2.dp else 1.dp,
+                        if (isCrimson) CrimsonDayInk else MyPlayerCardBorder
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = if (isCrimson) "SAVED SEPARATED SONGS (${savedTracks.size})" else "Saved Separated Songs (${savedTracks.size})",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MyPlayerTextPrimary
+                                )
+                                Text(
+                                    text = "Tap any song to load 4 stems instantly • Delete individually",
+                                    fontSize = 11.sp,
+                                    color = MyPlayerTextSecondary
+                                )
+                            }
+                        }
+
+                        savedTracks.forEach { saved ->
+                            val isSelected = activeTrackId == saved.trackId
+                            val sizeMb = viewModel.trackSizeMb(saved)
+                            val sizeLabel = if (sizeMb >= 1f) String.format("%.1f MB", sizeMb) else "< 1 MB"
+                            Surface(
+                                shape = themeShape(14.dp),
+                                color = if (isSelected) MyPlayerAccentGreen.copy(alpha = 0.16f) else MyPlayerSurfaceHigh,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isSelected) MyPlayerAccentGreen else MyPlayerCardBorder
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        pickedTrackId = saved.trackId
+                                        pickedTitle = saved.title
+                                        pickedArtist = saved.artist.ifBlank { "Saved Stems" }
+                                        pickedUri = saved.stemFiles.values.firstOrNull()?.absolutePath
+                                            ?: "saved://${saved.trackId}"
+                                        viewModel.loadSavedTrack(saved)
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(themeCircleOrSquare())
+                                            .background(MyPlayerAccentGreen.copy(alpha = 0.18f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.AutoAwesome,
+                                            contentDescription = null,
+                                            tint = MyPlayerAccentGreen,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = saved.title,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MyPlayerTextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${saved.artist.ifBlank { "Saved Stems" }} • 4 Stems • $sizeLabel",
+                                            fontSize = 11.sp,
+                                            color = MyPlayerTextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { pendingDeleteTrack = saved },
+                                        modifier = Modifier.size(36.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.DeleteOutline,
+                                            contentDescription = "Delete ${saved.title}",
+                                            tint = Color(0xFFE53935),
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             if (activeSourceUri.isBlank()) {
                 Surface(
                     shape = themeShape(20.dp),
@@ -303,5 +438,85 @@ fun StemStudioScreen(
 
             Spacer(Modifier.height(160.dp))
         }
+    }
+
+    pendingDeleteTrack?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteTrack = null },
+            containerColor = MyPlayerSurface,
+            title = {
+                Text(
+                    text = "Delete Saved Stems?",
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MyPlayerTextPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = "Only \"${target.title}\" will be removed from saved separated songs. Your other saved songs will stay untouched.",
+                    color = MyPlayerTextSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteSavedTrack(target.trackId)
+                        if (pickedTrackId == target.trackId) {
+                            pickedTrackId = null
+                            pickedTitle = null
+                            pickedArtist = null
+                            pickedUri = null
+                        }
+                        pendingDeleteTrack = null
+                    }
+                ) {
+                    Text("Delete", color = Color(0xFFE53935), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteTrack = null }) {
+                    Text("Cancel", color = MyPlayerTextSecondary)
+                }
+            }
+        )
+    }
+
+    if (showClearAllDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearAllDialog = false },
+            containerColor = MyPlayerSurface,
+            title = {
+                Text(
+                    text = "Clear All Saved Stems?",
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MyPlayerTextPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = "This will delete all ${savedTracks.size} saved separated songs. To remove just one song, use the delete icon next to it.",
+                    color = MyPlayerTextSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.clearCache()
+                        pickedTrackId = null
+                        pickedTitle = null
+                        pickedArtist = null
+                        pickedUri = null
+                        showClearAllDialog = false
+                    }
+                ) {
+                    Text("Delete All", color = Color(0xFFE53935), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearAllDialog = false }) {
+                    Text("Cancel", color = MyPlayerTextSecondary)
+                }
+            }
+        )
     }
 }

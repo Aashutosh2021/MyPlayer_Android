@@ -219,6 +219,27 @@ private fun OnlineListenTogetherSection(
     var usernameInput by rememberSaveable(ltState.username) { mutableStateOf(ltState.username) }
     var roomCodeInput by rememberSaveable { mutableStateOf("") }
 
+    val pendingRoomCode = com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.pendingSyncPlayRoomCode
+    LaunchedEffect(pendingRoomCode) {
+        val code = com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.consumeSyncPlayRoomCode()
+        if (!code.isNullOrBlank()) {
+            roomCodeInput = code
+            if (ltState.role == LtRole.NONE && !ltState.waitingForApproval) {
+                Toast.makeText(context, "Joining room $code...", Toast.LENGTH_SHORT).show()
+                viewModel.joinOnlineRoom(code, usernameInput)
+            }
+        }
+    }
+
+    val pendingAutoHost = com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.pendingSyncPlayAutoHost
+    LaunchedEffect(pendingAutoHost) {
+        if (com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.consumeSyncPlayAutoHost()) {
+            if (ltState.role == LtRole.NONE && ltState.connectionState != LtConnectionState.CONNECTING) {
+                viewModel.createOnlineRoom(usernameInput)
+            }
+        }
+    }
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -407,7 +428,7 @@ private fun OnlineListenTogetherSection(
                                     type = "text/plain"
                                     putExtra(
                                         Intent.EXTRA_TEXT,
-                                        "Join my Listen Together room on MyPlayer! Room Code: ${ltState.roomCode}"
+                                        "Join my Listen Together room on MyPlayer!\nRoom Code: ${ltState.roomCode}\nTap to join: myplayer://syncplay/join?code=${ltState.roomCode}"
                                     )
                                 }
                                 context.startActivity(Intent.createChooser(sendIntent, "Share Room Code"))

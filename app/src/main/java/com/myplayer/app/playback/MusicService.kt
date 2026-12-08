@@ -244,15 +244,15 @@ class MusicService : MediaSessionService() {
             this@MusicService.player = incoming
             incoming.addListener(servicePlayerListener)
 
-            // CRITICAL: Transfer Android AudioFocus synchronously from outgoing to incoming deck.
-            // 1. Release focus ownership on outgoing so its later release() never abandons active focus.
-            // 2. Enable handleAudioFocus=true on incoming so YouTube/Reels/calls ALWAYS pause playback!
+            // CRITICAL: Transfer Android AudioFocus synchronously from outgoing to incoming deck,
+            // respecting Separate Sound / Simultaneous Playback (`shouldHandleStandardAudioFocus`).
+            val handleFocus = audioOutputRouterManager.shouldHandleStandardAudioFocus
             runCatching {
                 outgoing.setAudioAttributes(audioAttributes, /* handleAudioFocus = */ false)
             }
             runCatching {
-                incoming.setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
-                incoming.setHandleAudioBecomingNoisy(true)
+                incoming.setAudioAttributes(audioAttributes, /* handleAudioFocus = */ handleFocus)
+                incoming.setHandleAudioBecomingNoisy(handleFocus)
             }
 
             // Attach SponsorBlock, AudioOutputRouter & BitPerfect USB route to the newly promoted incoming player
@@ -529,9 +529,11 @@ class MusicService : MediaSessionService() {
         }
 
         // Enforce standard Android AudioFocus + BecomingNoisy on primary deck startup
+        // unless Separate Sound / Simultaneous Playback is active.
+        val startupHandleFocus = audioOutputRouterManager.shouldHandleStandardAudioFocus
         runCatching {
-            player.setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
-            player.setHandleAudioBecomingNoisy(true)
+            player.setAudioAttributes(audioAttributes, /* handleAudioFocus = */ startupHandleFocus)
+            player.setHandleAudioBecomingNoisy(startupHandleFocus)
         }
 
         // Clicking the media notification bar always redirects to MainActivity (Fix #6)

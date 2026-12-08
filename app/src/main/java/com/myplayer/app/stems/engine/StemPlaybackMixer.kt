@@ -236,6 +236,7 @@ class StemPlaybackMixer @Inject constructor() {
                     .build()
                 localTrack = at
                 audioTrack = at
+                com.myplayer.app.playback.AudioOutputRouterManager.attachAuxiliaryAudioTrack(at)
                 at.play()
 
                 seekAllFiles(rafs, currentFrame, frameBytes)
@@ -458,6 +459,7 @@ class StemPlaybackMixer @Inject constructor() {
 
     private fun releaseSpecificTrack(at: AudioTrack?) {
         if (at != null) {
+            com.myplayer.app.playback.AudioOutputRouterManager.detachAuxiliaryAudioTrack(at)
             runCatching { at.pause() }
             runCatching { at.flush() }
             runCatching { at.stop() }

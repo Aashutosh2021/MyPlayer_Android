@@ -444,7 +444,7 @@ fun SettingsScreen(
         )
     }
 
-    if (com.myplayer.app.BuildConfig.DEBUG && showMultiOutputStudioDialog) {
+    if (showMultiOutputStudioDialog) {
         OpenTuneMultiOutputStudioDialog(
             routerManager = viewModel.audioOutputRouterManager,
             onOpenDlnaCast = { showCastDialog = true },
@@ -1204,7 +1204,7 @@ fun SettingsScreen(
                 )
             }
         ),
-        if (com.myplayer.app.BuildConfig.DEBUG) SearchableSettingEntry(
+        SearchableSettingEntry(
             categoryKey = "audio",
             categoryTitle = "Sound and quality",
             groupTitle = "Equalizer & headphone correction",
@@ -1218,7 +1218,7 @@ fun SettingsScreen(
                     onClick = { showMultiOutputStudioDialog = true }
                 )
             }
-        ) else null,
+        ),
         SearchableSettingEntry(
             categoryKey = "audio",
             categoryTitle = "Sound and quality",

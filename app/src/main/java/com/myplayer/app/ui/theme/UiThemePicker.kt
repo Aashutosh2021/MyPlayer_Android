@@ -24,7 +24,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import android.content.Intent
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -381,6 +384,7 @@ fun CrimsonColorCustomizerSection(
     onReset: () -> Unit = { ThemeState.resetCrimsonPalette() },
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var editingSlot by remember { mutableStateOf<CrimsonColorSlot?>(null) }
     val surfaceSlots = remember { CrimsonColorSlot.entries.filter { !it.isBand } }
     val bandSlots = remember { CrimsonColorSlot.entries.filter { it.isBand } }
@@ -407,14 +411,29 @@ fun CrimsonColorCustomizerSection(
                     color = CrimsonDayMuted
                 )
             }
-            if (palette != CrimsonCustomPalette.Default) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Surface(
                     shape = RectangleShape,
-                    color = CrimsonGold,
+                    color = PureWhite,
                     border = BorderStroke(1.5.dp, CrimsonDayInk),
                     modifier = Modifier
                         .brutalistShadow(2.dp, 2.dp, CrimsonDayInk, enabled = true)
-                        .clickable(onClick = onReset)
+                        .clickable {
+                            val shareUrl = palette.toDeepLinkUrl()
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(
+                                    Intent.EXTRA_TEXT,
+                                    "Try my custom MyPlayer Crimson UI theme! Tap to apply:\n$shareUrl"
+                                )
+                            }
+                            runCatching {
+                                context.startActivity(Intent.createChooser(sendIntent, "Share Crimson Theme"))
+                            }
+                        }
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
@@ -422,17 +441,46 @@ fun CrimsonColorCustomizerSection(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.RestartAlt,
-                            contentDescription = "Reset colors",
+                            imageVector = Icons.Filled.Share,
+                            contentDescription = "Share Theme",
                             tint = CrimsonDayInk,
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = "Reset",
+                            text = "Share",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = CrimsonDayInk
                         )
+                    }
+                }
+                if (palette != CrimsonCustomPalette.Default) {
+                    Surface(
+                        shape = RectangleShape,
+                        color = CrimsonGold,
+                        border = BorderStroke(1.5.dp, CrimsonDayInk),
+                        modifier = Modifier
+                            .brutalistShadow(2.dp, 2.dp, CrimsonDayInk, enabled = true)
+                            .clickable(onClick = onReset)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.RestartAlt,
+                                contentDescription = "Reset colors",
+                                tint = CrimsonDayInk,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Reset",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = CrimsonDayInk
+                            )
+                        }
                     }
                 }
             }

@@ -20,7 +20,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import android.widget.Toast
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -95,8 +97,8 @@ fun StemMixerBottomSheet(
     val recommended = viewModel.recommendedTier()
     val ramGb = (viewModel.deviceRamMb() / 1024f).roundToInt().coerceAtLeast(2)
 
-    LaunchedEffect(trackId) {
-        viewModel.syncSelectedTrack(trackId)
+    LaunchedEffect(trackId, trackTitle, trackArtist) {
+        viewModel.syncSelectedTrack(trackId, trackTitle, trackArtist)
     }
 
     LaunchedEffect(state) {
@@ -420,7 +422,21 @@ fun StemMixerBottomSheet(
                             mixState = mixState,
                             onGainChange = { viewModel.setStemGain(stem, it) },
                             onToggleMute = { viewModel.toggleMute(stem) },
-                            onToggleSolo = { viewModel.toggleSolo(stem) }
+                            onToggleSolo = { viewModel.toggleSolo(stem) },
+                            onExport = {
+                                viewModel.exportStemToMusic(context, trackId, trackTitle, stem) { res ->
+                                    res.onSuccess { savedPath ->
+                                        Toast.makeText(context, "Saved ${stem.label}: $savedPath", Toast.LENGTH_LONG).show()
+                                    }.onFailure { err ->
+                                        Toast.makeText(context, "Export failed: ${err.message}", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            onShare = {
+                                viewModel.shareStemFile(context, trackId, trackTitle, stem).onFailure { err ->
+                                    Toast.makeText(context, "Share failed: ${err.message}", Toast.LENGTH_SHORT).show()
+                                }
+                            }
                         )
                     }
 
@@ -533,7 +549,9 @@ private fun StemFaderRow(
     mixState: StemMixState,
     onGainChange: (Float) -> Unit,
     onToggleMute: () -> Unit,
-    onToggleSolo: () -> Unit
+    onToggleSolo: () -> Unit,
+    onExport: () -> Unit,
+    onShare: () -> Unit
 ) {
     val accent = Color(stem.accentHex)
     val gain = mixState.gains[stem] ?: 1f
@@ -567,7 +585,44 @@ private fun StemFaderRow(
                         color = accent
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = themeShape(8.dp),
+                        color = MyPlayerSurface,
+                        border = BorderStroke(1.dp, MyPlayerCardBorder),
+                        modifier = Modifier
+                            .size(width = 28.dp, height = 26.dp)
+                            .clickable(onClick = onExport)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Filled.Download,
+                                contentDescription = "Export ${stem.label} WAV",
+                                tint = MyPlayerTextSecondary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = themeShape(8.dp),
+                        color = MyPlayerSurface,
+                        border = BorderStroke(1.dp, MyPlayerCardBorder),
+                        modifier = Modifier
+                            .size(width = 28.dp, height = 26.dp)
+                            .clickable(onClick = onShare)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Filled.Share,
+                                contentDescription = "Share ${stem.label} WAV",
+                                tint = MyPlayerTextSecondary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
                     StemToggleChip(
                         label = "M",
                         active = isMuted,

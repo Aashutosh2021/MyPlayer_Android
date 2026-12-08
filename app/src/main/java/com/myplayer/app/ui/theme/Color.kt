@@ -162,6 +162,14 @@ data class CrimsonCustomPalette(
         }
     }
 
+    /** Generates a shareable `myplayer://crimson/custom?...` deep link that reproduces this exact palette. */
+    fun toDeepLinkUrl(): String {
+        val query = CrimsonColorSlot.entries.joinToString("&") { slot ->
+            "${slot.key}=${colorToHex(slot.read(this)).removePrefix("#")}"
+        }
+        return "myplayer://crimson/custom?$query"
+    }
+
     companion object {
         val Default = CrimsonCustomPalette()
 

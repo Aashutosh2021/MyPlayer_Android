@@ -282,6 +282,10 @@ class BitPerfectUsbController @Inject constructor(
         Collections.synchronizedMap(WeakHashMap<ExoPlayer, Boolean>())
     )
 
+    private val usbPinnedPlayers = Collections.newSetFromMap(
+        Collections.synchronizedMap(WeakHashMap<ExoPlayer, Boolean>())
+    )
+
     private val mediaAttributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_MEDIA)
         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
@@ -926,11 +930,32 @@ class BitPerfectUsbController @Inject constructor(
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
         val targetDac = if (isBitPerfectRequested()) findConnectedUsbDac() else null
         isDirectUsbRoutingActive = targetDac != null || (isBitPerfectRequested() && findUsbAudioDevice() != null)
-        mainHandler.post {
-            runCatching {
-                player.setPreferredAudioDevice(targetDac)
-            }.onFailure { e ->
-                Log.w(TAG, "Failed setPreferredAudioDevice(usb=$targetDac): ${e.message}")
+        // Never overwrite Separate Sound / Multi-Output preferred device pinning (e.g. Bluetooth / Speaker)
+        if (AudioOutputRouterManager.isSplitOutputPinActive && targetDac == null) {
+            usbPinnedPlayers.remove(player)
+            return
+        }
+        if (targetDac != null) {
+            if (AudioOutputRouterManager.isSplitOutputPinActive) return
+            usbPinnedPlayers.add(player)
+            mainHandler.post {
+                if (!AudioOutputRouterManager.isSplitOutputPinActive) {
+                    runCatching {
+                        player.setPreferredAudioDevice(targetDac)
+                    }.onFailure { e ->
+                        Log.w(TAG, "Failed setPreferredAudioDevice(usb=$targetDac): ${e.message}")
+                    }
+                }
+            }
+        } else if (usbPinnedPlayers.remove(player)) {
+            mainHandler.post {
+                if (!AudioOutputRouterManager.isSplitOutputPinActive) {
+                    runCatching {
+                        player.setPreferredAudioDevice(null)
+                    }.onFailure { e ->
+                        Log.w(TAG, "Failed clearing USB setPreferredAudioDevice: ${e.message}")
+                    }
+                }
             }
         }
     }

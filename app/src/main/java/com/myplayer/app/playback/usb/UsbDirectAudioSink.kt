@@ -80,6 +80,8 @@ class UsbDirectAudioSink(
     private var savedSkipSilence: Boolean = false
     private var lastAnalyzedBuffer: ByteBuffer? = null
     private var lastAnalyzedPos: Int = -1
+    @Volatile
+    private var preferredOutputDevice: android.media.AudioDeviceInfo? = null
 
     fun setSourceFormat(format: Format?) {
         sourceFormat = format
@@ -111,8 +113,15 @@ class UsbDirectAudioSink(
         pendingSource = null
         draining = false
 
+        val splitNonUsbActive = com.myplayer.app.playback.AudioOutputRouterManager.isSplitOutputPinActive &&
+            preferredOutputDevice?.let { dev ->
+                dev.type != android.media.AudioDeviceInfo.TYPE_USB_DEVICE &&
+                    dev.type != android.media.AudioDeviceInfo.TYPE_USB_ACCESSORY &&
+                    dev.type != 22 /* TYPE_USB_HEADSET */
+            } != false
+
         val desiredNativeRate = controller.resolveTargetSampleRateHz(inputFormat.sampleRate)
-        val canStayOpen = nativeTransport?.let { t ->
+        val canStayOpen = !splitNonUsbActive && nativeTransport?.let { t ->
             t.sampleRate == desiredNativeRate &&
                 t.sourceChannels == inputFormat.channelCount &&
                 t.wireBits >= bits &&
@@ -123,7 +132,8 @@ class UsbDirectAudioSink(
 
         if (!canStayOpen) {
             closeNativeTransport(waitHandback = false)
-            if ((controller.isUsbExclusiveEnabled || controller.isInternalDirectEnabled) &&
+            if (!splitNonUsbActive &&
+                (controller.isUsbExclusiveEnabled || controller.isInternalDirectEnabled) &&
                 inputFormat.pcmEncoding in PassPcm.Encodings &&
                 inputFormat.channelCount in 1..8
             ) {
@@ -639,6 +649,19 @@ class UsbDirectAudioSink(
 
     override fun setAudioAttributes(audioAttributes: AudioAttributes) {
         super.setAudioAttributes(audioAttributes)
+    }
+
+    override fun setPreferredDevice(audioDeviceInfo: android.media.AudioDeviceInfo?) {
+        preferredOutputDevice = audioDeviceInfo
+        if (audioDeviceInfo != null &&
+            audioDeviceInfo.type != android.media.AudioDeviceInfo.TYPE_USB_DEVICE &&
+            audioDeviceInfo.type != android.media.AudioDeviceInfo.TYPE_USB_ACCESSORY &&
+            audioDeviceInfo.type != 22 /* TYPE_USB_HEADSET */ &&
+            nativeTransport != null
+        ) {
+            closeNativeTransport(waitHandback = false)
+        }
+        super.setPreferredDevice(audioDeviceInfo)
     }
 
     override fun setAuxEffectInfo(auxEffectInfo: AuxEffectInfo) {

@@ -192,7 +192,7 @@ fun NowPlayingScreen(
         )
     }
 
-    if (com.myplayer.app.BuildConfig.DEBUG && showMultiOutputStudio) {
+    if (showMultiOutputStudio) {
         com.myplayer.app.ui.opentune.OpenTuneMultiOutputStudioDialog(
             onDismiss = { showMultiOutputStudio = false }
         )
@@ -426,13 +426,11 @@ fun NowPlayingScreen(
                         leadingIcon = { Icon(Icons.Filled.Timer, null, tint = MaterialTheme.colorScheme.onSurface) },
                         onClick = { showMoreSheet = false; showSleepTimer = true }
                     )
-                    if (com.myplayer.app.BuildConfig.DEBUG) {
-                        DropdownMenuItem(
-                            text = { Text("Multi-Output & Separate Sound (Speaker / Buds)", color = MaterialTheme.colorScheme.onSurface) },
-                            leadingIcon = { Icon(Icons.Filled.Speaker, null, tint = MaterialTheme.colorScheme.primary) },
-                            onClick = { showMoreSheet = false; showMultiOutputStudio = true }
-                        )
-                    }
+                    DropdownMenuItem(
+                        text = { Text("Multi-Output & Separate Sound (Speaker / Buds)", color = MaterialTheme.colorScheme.onSurface) },
+                        leadingIcon = { Icon(Icons.Filled.Speaker, null, tint = MaterialTheme.colorScheme.primary) },
+                        onClick = { showMoreSheet = false; showMultiOutputStudio = true }
+                    )
                     DropdownMenuItem(
                         text = { Text("AI 4-Stem Studio (Vocals • Drums • Bass)", color = MaterialTheme.colorScheme.onSurface) },
                         leadingIcon = { Icon(Icons.Filled.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary) },

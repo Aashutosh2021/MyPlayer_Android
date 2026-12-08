@@ -47,18 +47,30 @@ class MediaScanner @Inject constructor(
         return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
     }
 
+    private fun extractNormalizedFileName(pathOrUri: String): String {
+        val decoded = runCatching { Uri.decode(pathOrUri) }.getOrDefault(pathOrUri)
+        val cleaned = decoded.replace('\\', '/').trimEnd('/')
+        val afterSlash = cleaned.substringAfterLast('/')
+        val afterColon = afterSlash.substringAfterLast(':')
+        return afterColon.trim().lowercase()
+    }
+
     private fun deduplicateSongs(songs: List<SongEntity>): List<SongEntity> {
         val seenIds = HashSet<String>(songs.size)
         val seenMeta = HashSet<Triple<String, String, Long>>(songs.size)
+        val seenTitleDur = HashSet<Pair<String, Long>>(songs.size)
+        val seenFiles = HashSet<String>(songs.size)
         val result = ArrayList<SongEntity>(songs.size)
         for (song in songs) {
             if (!seenIds.add(song.id)) continue
-            val metaKey = Triple(
-                song.title.trim().lowercase(),
-                song.artist.trim().lowercase(),
-                song.duration / 1000L
-            )
+            val normFile = extractNormalizedFileName(song.path)
+            if (normFile.contains('.') && !seenFiles.add(normFile)) continue
+            val normTitle = song.title.trim().lowercase()
+            val normArtist = song.artist.trim().lowercase()
+            val durBucket = song.duration / 2000L
+            val metaKey = Triple(normTitle, normArtist, song.duration / 1000L)
             if (!seenMeta.add(metaKey)) continue
+            if (normTitle.isNotBlank() && song.duration > 0L && !seenTitleDur.add(normTitle to durBucket)) continue
             result.add(song)
         }
         return result
@@ -74,19 +86,20 @@ class MediaScanner @Inject constructor(
             }
 
             val discovered = mutableListOf<SongEntity>()
-            if (hasPermission) {
-                // 1. Scan all device audio via Android MediaStore (Download/, Music/, etc.)
+            if (folders.isNotEmpty()) {
+                // Strict folder mode: when the user has selected one or more folders,
+                // scan ONLY direct audio files inside those exact selected folders
+                // (never parent folders, sub-folders, or unrelated device recordings).
+                for (folder in folders) {
+                    scanFolderInternal(folder, discovered)
+                }
+            } else if (hasPermission) {
+                // Fallback only when NO folder is selected: scan device audio (excluding call recordings)
                 scanMediaStoreAudio(pathFilter = null, outList = discovered)
-                // 2. Also scan default Music/myplayer folder directly if accessible
                 val defaultDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "myplayer")
                 if (defaultDir.exists() && defaultDir.isDirectory) {
                     scanFileDirectoryDirect(defaultDir, discovered)
                 }
-            }
-
-            // 3. Also scan all user-added folders (SD card / OTG SAF trees supplement device music)
-            for (folder in folders) {
-                scanFolderInternal(folder, discovered)
             }
 
             val deduplicated = deduplicateSongs(discovered)
@@ -115,6 +128,7 @@ class MediaScanner @Inject constructor(
         if (uriStr.isBlank()) return
 
         val folderDiscovered = mutableListOf<SongEntity>()
+        val indexedFileNames = HashSet<String>()
         try {
             if (uriStr.startsWith("content://")) {
                 val treeUri = Uri.parse(uriStr)
@@ -124,13 +138,16 @@ class MediaScanner @Inject constructor(
                 } else null
 
                 if (!resolvedPath.isNullOrBlank() && hasAudioPermission()) {
-                    scanMediaStoreAudio(pathFilter = resolvedPath, outList = folderDiscovered)
+                    scanMediaStoreAudio(
+                        pathFilter = resolvedPath,
+                        outList = folderDiscovered,
+                        indexedFileNames = indexedFileNames
+                    )
                 }
-                // Always traverse the SAF DocumentFile tree recursively too (deduplicateSongs merges duplicates)
-                // so songs inside nested sub-folders not yet indexed by MediaStore are never skipped.
+                // Only add direct SAF files not already indexed by MediaStore (prevents 2x duplicates!)
                 val rootDoc = DocumentFile.fromTreeUri(context, treeUri)
                 if (rootDoc != null && rootDoc.exists()) {
-                    scanDocumentFolderDirect(rootDoc, folder.name, folderDiscovered)
+                    scanDocumentFolderDirect(rootDoc, folder.name, folderDiscovered, indexedFileNames)
                 }
             } else {
                 val cleanPath = if (uriStr.startsWith("file://")) {
@@ -139,12 +156,16 @@ class MediaScanner @Inject constructor(
                     uriStr
                 }
                 if (hasAudioPermission()) {
-                    scanMediaStoreAudio(pathFilter = cleanPath, outList = folderDiscovered)
+                    scanMediaStoreAudio(
+                        pathFilter = cleanPath,
+                        outList = folderDiscovered,
+                        indexedFileNames = indexedFileNames
+                    )
                 }
-                // Always traverse filesystem directory recursively too so sub-folders are never missed.
+                // Only add direct filesystem files not already indexed by MediaStore (prevents 2x duplicates!)
                 val dir = File(cleanPath)
                 if (dir.exists() && dir.isDirectory) {
-                    scanFileDirectoryDirect(dir, folderDiscovered)
+                    scanFileDirectoryDirect(dir, folderDiscovered, indexedFileNames)
                 }
             }
             outList.addAll(folderDiscovered)
@@ -157,26 +178,22 @@ class MediaScanner @Inject constructor(
         dir: DocumentFile,
         albumFallback: String,
         out: MutableList<SongEntity>,
-        depth: Int = 0
+        skipFileNames: MutableSet<String> = mutableSetOf()
     ) {
-        if (depth > 8) return
+        // Strictly direct audio files inside the selected folder only (skip all sub-folders & duplicates).
         for (doc in dir.listFiles()) {
             val name = doc.name ?: continue
             if (name.startsWith(".")) continue
-            if (doc.isDirectory) {
-                scanDocumentFolderDirect(
-                    dir = doc,
-                    albumFallback = name.ifBlank { albumFallback },
-                    out = out,
-                    depth = depth + 1
-                )
-                continue
-            }
-            if (!doc.isFile) continue
+            if (doc.isDirectory || !doc.isFile) continue
+            val normName = name.trim().lowercase()
+            if (normName in skipFileNames) continue
             val ext = name.substringAfterLast('.', "").lowercase()
             val mime = doc.type ?: ""
             if (ext in supportedExtensions || mime.startsWith("audio/")) {
-                parseDocumentAudioFile(doc, albumFallback)?.let { out.add(it) }
+                parseDocumentAudioFile(doc, albumFallback)?.let {
+                    skipFileNames.add(normName)
+                    out.add(it)
+                }
             }
         }
     }
@@ -231,18 +248,24 @@ class MediaScanner @Inject constructor(
         )
     }
 
-    private fun scanFileDirectoryDirect(dir: File, out: MutableList<SongEntity>, depth: Int = 0) {
-        if (depth > 8) return
+    private fun scanFileDirectoryDirect(
+        dir: File,
+        out: MutableList<SongEntity>,
+        skipFileNames: MutableSet<String> = mutableSetOf()
+    ) {
+        // Strictly direct audio files inside the selected folder only (skip all sub-folders & duplicates).
         val files = dir.listFiles() ?: return
         for (f in files) {
             val name = f.name
             if (name.startsWith(".")) continue
-            if (f.isDirectory) {
-                scanFileDirectoryDirect(f, out, depth + 1)
-                continue
-            }
-            if (f.isFile && f.extension.lowercase() in supportedExtensions) {
-                parseFilesystemAudioFile(f)?.let { out.add(it) }
+            if (f.isDirectory || !f.isFile) continue
+            val normName = name.trim().lowercase()
+            if (normName in skipFileNames) continue
+            if (f.extension.lowercase() in supportedExtensions) {
+                parseFilesystemAudioFile(f)?.let {
+                    skipFileNames.add(normName)
+                    out.add(it)
+                }
             }
         }
     }
@@ -302,7 +325,8 @@ class MediaScanner @Inject constructor(
 
     private suspend fun scanMediaStoreAudio(
         pathFilter: String? = null,
-        outList: MutableList<SongEntity>? = null
+        outList: MutableList<SongEntity>? = null,
+        indexedFileNames: MutableSet<String>? = null
     ) = withContext(Dispatchers.IO) {
         val normalizedFilter = pathFilter?.trimEnd('/', '\\')?.takeIf { it.isNotBlank() }
         val collected = outList ?: mutableListOf()
@@ -354,17 +378,30 @@ class MediaScanner @Inject constructor(
                     val displayName = if (displayNameCol >= 0) cursor.getString(displayNameCol)?.trim() ?: "" else ""
                     val fileObj = if (filePath.isNotBlank()) File(filePath) else null
 
-                    if (normalizedFilter != null && filePath.isNotBlank()) {
+                    if (normalizedFilter != null) {
+                        if (filePath.isBlank()) continue
                         val normalizedFile = filePath.replace('\\', '/')
-                        val normalizedPrefix = "${normalizedFilter.replace('\\', '/')}/"
+                        val normalizedPrefix = "${normalizedFilter.replace('\\', '/').trimEnd('/')}/"
                         if (!normalizedFile.startsWith(normalizedPrefix, ignoreCase = true)) continue
-                    } else if (normalizedFilter == null && filePath.isNotBlank()) {
-                        // Skip tiny system ringtones/notifications/WhatsApp voice notes on full device scan
-                        val lowerPath = filePath.lowercase()
+                        // Strictly direct child of normalizedFilter only — exclude nested sub-folders!
+                        val relativeRemainder = normalizedFile.substring(normalizedPrefix.length)
+                        if (relativeRemainder.contains('/')) continue
+                    } else if (filePath.isNotBlank()) {
+                        // Skip system ringtones, notifications, WhatsApp voice notes & call recordings on full scan
+                        val lowerPath = filePath.replace('\\', '/').lowercase()
                         if (lowerPath.contains("/ringtones/") ||
                             lowerPath.contains("/notifications/") ||
                             lowerPath.contains("/alarms/") ||
-                            lowerPath.contains("/whatsapp voice notes/")
+                            lowerPath.contains("/whatsapp voice notes/") ||
+                            lowerPath.contains("/phonerecord/") ||
+                            lowerPath.contains("/callrecord/") ||
+                            lowerPath.contains("/callrecordings/") ||
+                            lowerPath.contains("/call recordings/") ||
+                            lowerPath.contains("/soundrecorder/") ||
+                            lowerPath.contains("/sound_recorder/") ||
+                            lowerPath.contains("/recordings/") ||
+                            lowerPath.contains("/voicerecorder/") ||
+                            lowerPath.contains("/voice recorder/")
                         ) continue
                     }
 
@@ -407,6 +444,10 @@ class MediaScanner @Inject constructor(
                     } else null
 
                     val dateAddedSec = cursor.getLong(dateCol)
+                    val indexedName = (fileObj?.name?.takeIf { it.isNotBlank() } ?: displayName).trim().lowercase()
+                    if (indexedName.isNotBlank()) {
+                        indexedFileNames?.add(indexedName)
+                    }
                     val keyForHash = filePath.ifBlank { contentUri }.replace('\\', '/').lowercase()
                     val songId = "local_${md5Hex(keyForHash).take(16)}"
 

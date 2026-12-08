@@ -1,32 +1,47 @@
 package com.myplayer.app.playback
 
+import android.Manifest
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.AudioAttributes as PlatformAudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
-import android.media.MediaRouter
+import android.media.AudioTrack
+import android.media.MediaRoute2Info
+import android.media.MediaRouter2
+import android.media.RouteDiscoveryPreference
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
-import android.view.KeyEvent
 import android.widget.Toast
 import androidx.annotation.OptIn
+import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.util.Collections
+import java.util.WeakHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -39,25 +54,25 @@ enum class MultiOutputScenario(
     DEFAULT_SYSTEM(
         id = "default_system",
         title = "Standard Android Routing",
-        subtitle = "Follows system default output & pauses when Reels/Movies start",
+        subtitle = "Follows system default output & pauses when Reels/YouTube start",
         badge = "Default"
     ),
     SCENARIO_1_MYPLAYER_BT_REELS_PHONE(
         id = "myplayer_bt_reels_phone",
-        title = "Scenario 1: MyPlayer on Bluetooth • Reels on Phone Speaker",
-        subtitle = "Locks MyPlayer to Bluetooth Earbuds/Speaker while Reels/YouTube play on Phone Speaker",
+        title = "MyPlayer on Bluetooth • Reels/YouTube on Phone Speaker",
+        subtitle = "Locks MyPlayer to Bluetooth Speaker while Reels, YouTube & Shorts play on Phone Speaker",
         badge = "BT + Phone"
     ),
     SCENARIO_2_MYPLAYER_SPEAKER_REELS_EARBUDS(
         id = "myplayer_speaker_reels_earbuds",
-        title = "Scenario 2: MyPlayer on Phone/Wired Speaker • Reels on Earbuds",
-        subtitle = "Locks MyPlayer to Phone/AUX/USB Speaker while Reels/YouTube play in Bluetooth Earbuds",
+        title = "MyPlayer on Phone/Wired Speaker • Reels/YouTube on Earbuds",
+        subtitle = "Locks MyPlayer to Phone/AUX/USB Speaker while Reels & YouTube play in Bluetooth Earbuds",
         badge = "Speaker + Buds"
     ),
     SCENARIO_3_DUAL_EXTERNAL_SINKS(
         id = "dual_speaker_and_earbuds",
-        title = "Scenario 3: Dual Connected Devices (Speaker + Earbuds Split)",
-        subtitle = "Locks MyPlayer to your Speaker while your Earbuds play Reels/YouTube/Movies",
+        title = "Dual Connected Devices (BT Speaker + Earbuds Split)",
+        subtitle = "Locks MyPlayer to your Speaker while connected Earbuds play Reels, YouTube & Shorts",
         badge = "Dual Split"
     );
 
@@ -89,35 +104,60 @@ data class ConnectedAudioOutputDevice(
     val isLikelySpeaker: Boolean = false
 )
 
+data class SystemRouteOption(
+    val routeId: String,
+    val name: String,
+    val category: OutputDeviceCategory,
+    val address: String = "",
+    val isSelectedForOtherApps: Boolean = false,
+    val isLikelySpeaker: Boolean = false
+)
+
 data class AudioOutputRouterState(
     val activeScenario: MultiOutputScenario = MultiOutputScenario.DEFAULT_SYSTEM,
     val ignoreAudioFocus: Boolean = false,
-    val autoSyncExternalStream: Boolean = true,
+    val autoSyncExternalStream: Boolean = false,
     val independentAppVolume: Float = 1.0f,
     val pinnedDeviceId: Int? = null,
     val pinnedCategory: OutputDeviceCategory? = null,
     val connectedDevices: List<ConnectedAudioOutputDevice> = emptyList(),
+    val otherAppsTargetRouteId: String? = null,
+    val otherAppsTargetCategory: OutputDeviceCategory? = null,
+    val otherAppsTargetName: String = "",
+    val systemOutputRoutes: List<SystemRouteOption> = emptyList(),
+    val activeMyPlayerOutputName: String = "System Default",
+    val activeOtherAppsOutputName: String = "System Default",
+    val isTrueDualSplitActive: Boolean = false,
+    val needsManualSystemRouteSwitch: Boolean = false,
+    val hasBluetoothPermission: Boolean = true,
     val activeRouteSummary: String = "System Default Output",
     val statusHint: String = "Standard Android audio routing active."
 )
 
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface AudioOutputRouterEntryPoint {
+    fun audioOutputRouterManager(): AudioOutputRouterManager
+}
+
 /**
- * Multi-Output & Separate Sound Studio Manager for MyPlayer.
+ * Samsung-style Separate Sound & Multi-Output Router for MyPlayer (Android 9–16+).
  *
- * Fixes & Capabilities:
- * 1. Strict Idempotent Routing: Never calls [ExoPlayer.setAudioAttributes] or
- *    [ExoPlayer.setPreferredAudioDevice] unless the target sink ID or AudioFocus flag actually
- *    changed. Debounces [AudioDeviceCallback] by 450ms so Bluetooth A2DP state transitions
- *    never tear down or stutter the AudioTrack ("zig-zag" startup sound fix).
- * 2. Automatic Split-Sink Stream Resync ([resyncExternalAudioStreams]): When switching scenarios
- *    or starting MyPlayer playback on a split sink while YouTube/Reels is already playing on the
- *    other sink, performs a clean 180ms transient AudioFocus resync so Android's AudioFlinger
- *    separates the two hardware mixer threads automatically without manual pause/resume.
- * 3. Scenario 1 Active Route Guardian & System Route Switcher: Switches default live-audio route
- *    to Phone Speaker via [MediaRouter] for YouTube/Reels while keeping MyPlayer's [ExoPlayer]
- *    continuously locked onto the Bluetooth sink via a periodic Route Guardian.
- * 4. Scenario 3 Smart Speaker-vs-Earbuds Classifier: Distinguishes connected Speakers from
- *    Earbuds so MyPlayer never pins itself to the same single Earbuds sink used by YouTube.
+ * Architecture:
+ * 1. Unified Hilt Singleton: [getInstance] always resolves the single Hilt [SingletonComponent]
+ *    instance via [EntryPointAccessors], eliminating split-instance state bugs between UI dialogs,
+ *    deep links, [PlayerModule], and [MusicService].
+ * 2. Track-Level Preferred Output Pinning: Locks primary [ExoPlayer], crossfade auxiliary
+ *    [ExoPlayer] decks, and 4-Stem [AudioTrack] onto the user's chosen MyPlayer output device via
+ *    `setPreferredAudioDevice` / `AudioTrack.setPreferredDevice`, protected via [isSplitOutputPinActive]
+ *    so [BitPerfectUsbController] and [UsbDirectAudioSink] never wipe or hijack the route.
+ * 3. System-Wide Secondary App Routing ([MediaRouter2]): Programmatically transfers Android's
+ *    `SYSTEM_SESSION` (`SystemMediaRoute2Provider`) to Phone Built-in Speaker or a second connected
+ *    Bluetooth Earbuds route so Instagram Reels, YouTube, and YouTube Shorts play on the secondary
+ *    output even when MyPlayer moves to the background—never calling legacy `MediaRouter.selectRoute`
+ *    (which causes foreground-only `FORCE_NO_BT_A2DP` flipping on Android 12–16).
+ * 4. Seamless AudioFocus Coexistence: Keeps `handleAudioFocus = false` across startup and crossfade
+ *    deck promotions whenever Separate Sound is active so Reels/YouTube/Shorts never pause MyPlayer.
  */
 @OptIn(UnstableApi::class)
 @Singleton
@@ -129,19 +169,23 @@ class AudioOutputRouterManager @Inject constructor(
         private const val PREFS_NAME = "multi_output_router_prefs"
         private const val KEY_SCENARIO = "active_scenario"
         private const val KEY_IGNORE_FOCUS = "ignore_audio_focus"
-        private const val KEY_AUTO_SYNC_EXTERNAL = "auto_sync_external_stream"
+        private const val KEY_AUTO_SYNC_EXTERNAL = "auto_sync_external_stream_v2"
         private const val KEY_APP_VOLUME = "independent_app_volume"
         private const val KEY_PINNED_CATEGORY = "pinned_device_category"
         private const val KEY_PINNED_DEVICE_ID = "pinned_device_id"
+        private const val KEY_PINNED_ADDRESS = "pinned_device_address"
+        private const val KEY_OTHER_APPS_ROUTE_ID = "other_apps_route_id"
+        private const val KEY_OTHER_APPS_CATEGORY = "other_apps_category"
+        private const val KEY_OTHER_APPS_NAME = "other_apps_name"
         private const val NO_DEVICE_ID = -999
-        // Multi-Output & Ignore-Audio-Focus completely disabled across Debug & Release
-        // so MyPlayer ALWAYS yields AudioFocus cleanly to YouTube, Reels, and other media apps.
-        private const val MULTI_OUTPUT_ENABLED = false
+        private const val MULTI_OUTPUT_ENABLED = true
+
+        private val MAC_REGEX = Regex("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}")
 
         private val SPEAKER_KEYWORDS = listOf(
             "speaker", "soundbar", "flip", "charge", "xtreme", "partybox", "boom",
             "go 2", "go 3", "go 4", "clip", "pulse", "marshall", "emberton", "kilburn",
-            "stone", "aavante", " blitz", "rugby", "roam", "move", "era", "echo",
+            "stone", "aavante", "blitz", "rugby", "roam", "move", "era", "echo",
             "nest", "homepod", "srs-", "ult field", "wonderboom", "megaboom", "soundlink",
             "tribit", "stormbox", "soundcore", "motion", "select", "mini", "bar", "tv", "hdmi"
         )
@@ -160,33 +204,73 @@ class AudioOutputRouterManager @Inject constructor(
         var currentIndependentVolumeMultiplier: Float = 1.0f
             private set
 
+        /**
+         * True whenever Separate Sound actively pins MyPlayer to a specific output sink.
+         * Checked by [BitPerfectUsbController] and [com.myplayer.app.playback.usb.UsbDirectAudioSink]
+         * so USB controller updates never reset `ExoPlayer.setPreferredAudioDevice(null)`.
+         */
+        @Volatile
+        var isSplitOutputPinActive: Boolean = false
+            private set
+
         fun getInstance(context: Context): AudioOutputRouterManager {
+            instance?.let { return it }
+            val appCtx = context.applicationContext ?: context
+            runCatching {
+                EntryPointAccessors.fromApplication(
+                    appCtx,
+                    AudioOutputRouterEntryPoint::class.java
+                ).audioOutputRouterManager()
+            }.getOrNull()?.let { hiltInstance ->
+                instance = hiltInstance
+                return hiltInstance
+            }
             return instance ?: synchronized(this) {
-                instance ?: AudioOutputRouterManager(context.applicationContext).also {
+                instance ?: AudioOutputRouterManager(appCtx).also {
                     instance = it
                 }
             }
         }
+
+        fun attachAuxiliaryAudioTrack(track: AudioTrack) {
+            instance?.registerAuxiliaryAudioTrack(track)
+        }
+
+        fun detachAuxiliaryAudioTrack(track: AudioTrack) {
+            instance?.unregisterAuxiliaryAudioTrack(track)
+        }
     }
 
-    private val appContext: Context = context.applicationContext
+    private val appContext: Context = context.applicationContext ?: context
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var attachedPlayer: ExoPlayer? = null
-    private val auxiliaryPlayers = java.util.concurrent.CopyOnWriteArrayList<ExoPlayer>()
+    private val auxiliaryPlayers = CopyOnWriteArrayList<ExoPlayer>()
+    private val auxiliaryAudioTracks = Collections.newSetFromMap(
+        Collections.synchronizedMap(WeakHashMap<AudioTrack, Boolean>())
+    )
+
     private var baseAudioAttributes: AudioAttributes = AudioAttributes.Builder()
         .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
         .setUsage(C.USAGE_MEDIA)
         .build()
 
-    // Idempotency tracking to prevent redundant AudioTrack recreation / "zig-zag" stutter
+    // Idempotency tracking to prevent redundant AudioTrack recreation
     private var lastAppliedPlayer: ExoPlayer? = null
     private var lastAppliedIgnoreFocus: Boolean? = null
     private var lastAppliedDeviceId: Int = NO_DEVICE_ID
     private var lastExternalResyncRealtimeMs: Long = 0L
-    private var wasPlayingBefore: Boolean = false
+    private var lastSystemTransferAttemptMs: Long = 0L
+    private var systemRouteMovedByMyPlayer: Boolean = false
+    private var savedPinnedAddress: String = prefs.getString(KEY_PINNED_ADDRESS, "").orEmpty()
+
+    // MediaRouter2 (API 30+) state for monitoring & transferring Android's SYSTEM_SESSION route
+    private var mediaRouter2Obj: Any? = null
+    private var mr2RouteCallbackObj: Any? = null
+    private var mr2TransferCallbackObj: Any? = null
+    private var mr2BoundWithBtPermission: Boolean = false
 
     private val _state = MutableStateFlow(loadInitialState())
     val state: StateFlow<AudioOutputRouterState> = _state.asStateFlow()
@@ -198,14 +282,34 @@ class AudioOutputRouterManager @Inject constructor(
             return s.activeScenario != MultiOutputScenario.DEFAULT_SYSTEM || s.pinnedDeviceId != null
         }
 
+    val shouldHandleStandardAudioFocus: Boolean
+        get() = if (!MULTI_OUTPUT_ENABLED) true else !_state.value.ignoreAudioFocus
+
     private val debouncedCallbackRefreshRunnable = Runnable {
-        refreshConnectedDevicesAndApplyRouting(forceReapply = false)
+        refreshConnectedDevicesAndApplyRouting(forceReapply = true, attemptSystemTransfer = true)
+    }
+
+    private val externalPlaybackRouteSnapRunnable = Runnable {
+        if (isSplitRoutingActive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && hasBluetoothRoutingPermission()) {
+            refreshConnectedDevicesAndApplyRouting(forceReapply = false, attemptSystemTransfer = true)
+        }
+    }
+
+    private val audioPlaybackCallback = object : AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: MutableList<android.media.AudioPlaybackConfiguration>?) {
+            if (!isSplitRoutingActive || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+            // Immediately counter MediaRouterService.onAudioPlayerActiveStateChanged(restoreBluetoothA2dp)
+            // within 90ms whenever Instagram Reels, YouTube, or Shorts starts a new AudioTrack!
+            mainHandler.removeCallbacks(externalPlaybackRouteSnapRunnable)
+            mainHandler.postDelayed(externalPlaybackRouteSnapRunnable, 90L)
+        }
     }
 
     /**
-     * Route Guardian: While Scenario 1, 2, or 3 is active, periodically verifies that Android's
-     * system MediaOutput switcher did not un-pin MyPlayer's preferred hardware sink.
-     * Only touches ExoPlayer if the target device disappeared/reappeared or was overridden.
+     * Route Guardian: While Separate Sound is active, verifies every 2.5s that:
+     * 1. MyPlayer's target hardware sink is still connected & pinned.
+     * 2. Android's `SYSTEM_SESSION` route for Reels/YouTube has not drifted back onto MyPlayer's
+     *    Bluetooth Speaker when Phone Speaker or a 2nd Earbuds device is targeted.
      */
     private val routeGuardianRunnable = object : Runnable {
         override fun run() {
@@ -216,13 +320,16 @@ class AudioOutputRouterManager @Inject constructor(
                     rawSinks = rawSinks,
                     scenario = s.activeScenario,
                     pinnedId = s.pinnedDeviceId,
-                    pinnedCategory = s.pinnedCategory
+                    pinnedCategory = s.pinnedCategory,
+                    pinnedAddress = savedPinnedAddress
                 )
                 val targetId = targetInfo?.id ?: -1
                 if (targetId != lastAppliedDeviceId) {
-                    refreshConnectedDevicesAndApplyRouting(forceReapply = true)
+                    refreshConnectedDevicesAndApplyRouting(forceReapply = true, attemptSystemTransfer = true)
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && hasBluetoothRoutingPermission()) {
+                    refreshConnectedDevicesAndApplyRouting(forceReapply = false, attemptSystemTransfer = true)
                 }
-                mainHandler.postDelayed(this, 2000L)
+                mainHandler.postDelayed(this, 2500L)
             }
         }
     }
@@ -230,94 +337,175 @@ class AudioOutputRouterManager @Inject constructor(
     private val deviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
             mainHandler.removeCallbacks(debouncedCallbackRefreshRunnable)
-            mainHandler.postDelayed(debouncedCallbackRefreshRunnable, 450L)
+            mainHandler.postDelayed(debouncedCallbackRefreshRunnable, 380L)
         }
 
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
             mainHandler.removeCallbacks(debouncedCallbackRefreshRunnable)
-            mainHandler.postDelayed(debouncedCallbackRefreshRunnable, 450L)
+            mainHandler.postDelayed(debouncedCallbackRefreshRunnable, 380L)
         }
     }
 
     private val playerPlaybackListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            val justStarted = isPlaying && !wasPlayingBefore
-            wasPlayingBefore = isPlaying
-            if (justStarted) {
-                val s = _state.value
-                if ((s.activeScenario != MultiOutputScenario.DEFAULT_SYSTEM || s.pinnedDeviceId != null) &&
-                    s.autoSyncExternalStream
-                ) {
-                    // If another app (YouTube/Reels) is concurrently playing on a second sink at the
-                    // moment MyPlayer starts, perform a single smooth stream resync after MyPlayer's
-                    // AudioTrack has locked onto its hardware sink (eliminates startup zig-zag).
-                    if (isAnotherMediaAppSimultaneouslyActive()) {
-                        mainHandler.postDelayed({
-                            resyncExternalAudioStreams(silent = true)
-                        }, 240L)
-                    }
-                }
+            if (isPlaying && isSplitRoutingActive) {
+                // Re-verify preferred device & system split route cleanly when playback starts
+                refreshConnectedDevicesAndApplyRouting(forceReapply = false, attemptSystemTransfer = true)
             }
         }
     }
 
     init {
         instance = this
-        // Multi-Output & Separate Sound disabled across both Debug & Release builds.
         if (MULTI_OUTPUT_ENABLED) {
             currentIndependentVolumeMultiplier = _state.value.independentAppVolume
+            isSplitOutputPinActive = isSplitRoutingActive
             runCatching {
                 audioManager.registerAudioDeviceCallback(deviceCallback, mainHandler)
             }
-            refreshConnectedDevicesAndApplyRouting(forceReapply = false)
+            runCatching {
+                audioManager.registerAudioPlaybackCallback(audioPlaybackCallback, mainHandler)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                initOrRebindMediaRouter2IfNeeded()
+            }
+            refreshConnectedDevicesAndApplyRouting(forceReapply = false, attemptSystemTransfer = isSplitRoutingActive)
             scheduleRouteGuardianIfNeeded()
         } else {
             currentIndependentVolumeMultiplier = 1.0f
-            // Clear any legacy saved dual-output / ignore-audio-focus prefs from older builds
-            runCatching {
-                prefs.edit()
-                    .putString(KEY_SCENARIO, MultiOutputScenario.DEFAULT_SYSTEM.id)
-                    .putBoolean(KEY_IGNORE_FOCUS, false)
-                    .putFloat(KEY_APP_VOLUME, 1.0f)
-                    .remove(KEY_PINNED_DEVICE_ID)
-                    .remove(KEY_PINNED_CATEGORY)
-                    .apply()
+            isSplitOutputPinActive = false
+        }
+    }
+
+    private fun runOnMainImmediate(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
+    }
+
+    fun hasBluetoothRoutingPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        val hasConnect = ContextCompat.checkSelfPermission(
+            appContext,
+            Manifest.permission.BLUETOOTH_CONNECT
+        ) == PackageManager.PERMISSION_GRANTED
+        val hasScan = ContextCompat.checkSelfPermission(
+            appContext,
+            Manifest.permission.BLUETOOTH_SCAN
+        ) == PackageManager.PERMISSION_GRANTED
+        return hasConnect && hasScan
+    }
+
+    fun onBluetoothPermissionsResult() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            initOrRebindMediaRouter2IfNeeded(forceRebind = true)
+        }
+        refreshConnectedDevicesAndApplyRouting(forceReapply = true, attemptSystemTransfer = true)
+        mainHandler.postDelayed({
+            refreshConnectedDevicesAndApplyRouting(forceReapply = true, attemptSystemTransfer = true)
+        }, 350L)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun initOrRebindMediaRouter2IfNeeded(forceRebind: Boolean = false) {
+        runCatching {
+            val hasBtPerm = hasBluetoothRoutingPermission()
+            val mr2 = (mediaRouter2Obj as? MediaRouter2) ?: MediaRouter2.getInstance(appContext).also {
+                mediaRouter2Obj = it
             }
+            if (!forceRebind && mr2RouteCallbackObj != null && mr2BoundWithBtPermission == hasBtPerm) {
+                return
+            }
+            (mr2RouteCallbackObj as? MediaRouter2.RouteCallback)?.let { cb ->
+                runCatching { mr2.unregisterRouteCallback(cb) }
+            }
+            (mr2TransferCallbackObj as? MediaRouter2.TransferCallback)?.let { cb ->
+                runCatching { mr2.unregisterTransferCallback(cb) }
+            }
+
+            val routeCb = object : MediaRouter2.RouteCallback() {
+                override fun onRoutesUpdated(routes: List<MediaRoute2Info>) {
+                    refreshConnectedDevicesAndApplyRouting(
+                        forceReapply = false,
+                        attemptSystemTransfer = isSplitRoutingActive
+                    )
+                }
+            }
+            val transferCb = object : MediaRouter2.TransferCallback() {
+                override fun onTransfer(
+                    oldController: MediaRouter2.RoutingController,
+                    newController: MediaRouter2.RoutingController
+                ) {
+                    // Whenever Android's SYSTEM_SESSION transfers (e.g., Reels/YouTube moved to Phone Speaker
+                    // or 2nd Earbuds), immediately re-assert MyPlayer's pinned hardware device so MyPlayer's
+                    // AudioTrack stays locked on its chosen Bluetooth Speaker!
+                    refreshConnectedDevicesAndApplyRouting(
+                        forceReapply = isSplitRoutingActive,
+                        attemptSystemTransfer = false
+                    )
+                }
+
+                override fun onTransferFailure(requestedRoute: MediaRoute2Info) {
+                    Log.w(TAG, "MediaRouter2 transfer failed for route=${requestedRoute.id} (${requestedRoute.name})")
+                    refreshConnectedDevicesAndApplyRouting(
+                        forceReapply = false,
+                        attemptSystemTransfer = false
+                    )
+                }
+            }
+
+            val pref = RouteDiscoveryPreference.Builder(
+                listOf(MediaRoute2Info.FEATURE_LIVE_AUDIO),
+                true
+            ).build()
+            val mainExec = ContextCompat.getMainExecutor(appContext)
+            mr2.registerRouteCallback(mainExec, routeCb, pref)
+            mr2.registerTransferCallback(mainExec, transferCb)
+            mr2RouteCallbackObj = routeCb
+            mr2TransferCallbackObj = transferCb
+            mr2BoundWithBtPermission = hasBtPerm
+        }.onFailure { e ->
+            Log.w(TAG, "MediaRouter2 init skipped: ${e.message}")
         }
     }
 
     private fun loadInitialState(): AudioOutputRouterState {
         if (!MULTI_OUTPUT_ENABLED) {
             currentIndependentVolumeMultiplier = 1.0f
-            return AudioOutputRouterState(
-                activeScenario = MultiOutputScenario.DEFAULT_SYSTEM,
-                ignoreAudioFocus = false,
-                autoSyncExternalStream = false,
-                independentAppVolume = 1.0f,
-                pinnedDeviceId = null,
-                pinnedCategory = null
-            )
+            isSplitOutputPinActive = false
+            return AudioOutputRouterState()
         }
         val scenario = MultiOutputScenario.fromId(prefs.getString(KEY_SCENARIO, null))
         val ignoreFocus = prefs.getBoolean(KEY_IGNORE_FOCUS, scenario != MultiOutputScenario.DEFAULT_SYSTEM)
-        val autoSync = prefs.getBoolean(KEY_AUTO_SYNC_EXTERNAL, true)
+        val autoSync = prefs.getBoolean(KEY_AUTO_SYNC_EXTERNAL, false)
         val appVol = prefs.getFloat(KEY_APP_VOLUME, 1.0f).coerceIn(0.05f, 1.0f)
-        val savedCatName = prefs.getString(KEY_PINNED_CATEGORY, null)
-        val savedCat = savedCatName?.let { name ->
+        val savedCat = prefs.getString(KEY_PINNED_CATEGORY, null)?.let { name ->
             runCatching { OutputDeviceCategory.valueOf(name) }.getOrNull()
         }
         val savedId = if (prefs.contains(KEY_PINNED_DEVICE_ID)) {
             prefs.getInt(KEY_PINNED_DEVICE_ID, -1).takeIf { it >= 0 }
         } else null
+        val savedOtherRouteId = prefs.getString(KEY_OTHER_APPS_ROUTE_ID, null)?.takeIf { it.isNotBlank() }
+        val savedOtherCat = prefs.getString(KEY_OTHER_APPS_CATEGORY, null)?.let { name ->
+            runCatching { OutputDeviceCategory.valueOf(name) }.getOrNull()
+        }
+        val savedOtherName = prefs.getString(KEY_OTHER_APPS_NAME, "").orEmpty()
 
         currentIndependentVolumeMultiplier = appVol
+        isSplitOutputPinActive = (scenario != MultiOutputScenario.DEFAULT_SYSTEM || savedId != null)
         return AudioOutputRouterState(
             activeScenario = scenario,
             ignoreAudioFocus = ignoreFocus,
             autoSyncExternalStream = autoSync,
             independentAppVolume = appVol,
             pinnedDeviceId = savedId,
-            pinnedCategory = savedCat
+            pinnedCategory = savedCat,
+            otherAppsTargetRouteId = savedOtherRouteId,
+            otherAppsTargetCategory = savedOtherCat,
+            otherAppsTargetName = savedOtherName,
+            hasBluetoothPermission = hasBluetoothRoutingPermission()
         )
     }
 
@@ -328,54 +516,17 @@ class AudioOutputRouterManager @Inject constructor(
         this.lastAppliedPlayer = null
         this.lastAppliedIgnoreFocus = null
         this.lastAppliedDeviceId = NO_DEVICE_ID
-        if (!MULTI_OUTPUT_ENABLED) {
-            // CRITICAL: Always enforce standard Android AudioFocus & BecomingNoisy on any
-            // attached/promoted ExoPlayer deck (especially promoted crossfade decks created
-            // with handleAudioFocus=false) so YouTube/Reels/calls always pause MyPlayer.
-            mainHandler.post {
-                runCatching {
-                    player.setAudioAttributes(attributes, /* handleAudioFocus = */ true)
-                    player.setHandleAudioBecomingNoisy(true)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
-                        !BitPerfectUsbController.isDirectUsbRoutingActive
-                    ) {
-                        player.setPreferredAudioDevice(null)
-                    }
-                    lastAppliedPlayer = player
-                    lastAppliedIgnoreFocus = false
-                    lastAppliedDeviceId = -1
-                }.onFailure { e ->
-                    Log.w(TAG, "Error enforcing standard AudioFocus: ${e.message}")
-                }
-            }
-            return
-        }
         player.addListener(playerPlaybackListener)
-        mainHandler.post {
-            refreshConnectedDevicesAndApplyRouting(forceReapply = true)
+        runOnMainImmediate {
+            refreshConnectedDevicesAndApplyRouting(
+                forceReapply = true,
+                attemptSystemTransfer = isSplitRoutingActive
+            )
             scheduleRouteGuardianIfNeeded()
         }
     }
 
-    /**
-     * Immediately pins a newly created crossfade/auxiliary [ExoPlayer] deck to the same preferred
-     * hardware output device as the main player so crossfade transitions never fall back to the
-     * wrong speaker/Bluetooth sink (ported from MyPlayer's `applyOutputRoute`).
-     */
     fun applyCurrentRouteToAuxiliaryPlayer(auxPlayer: ExoPlayer) {
-        if (!MULTI_OUTPUT_ENABLED) {
-            mainHandler.post {
-                runCatching {
-                    auxPlayer.setHandleAudioBecomingNoisy(true)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
-                        !BitPerfectUsbController.isDirectUsbRoutingActive
-                    ) {
-                        auxPlayer.setPreferredAudioDevice(null)
-                    }
-                }
-            }
-            return
-        }
         if (!auxiliaryPlayers.contains(auxPlayer)) {
             auxiliaryPlayers.add(auxPlayer)
         }
@@ -385,13 +536,16 @@ class AudioOutputRouterManager @Inject constructor(
             rawSinks = rawSinks,
             scenario = current.activeScenario,
             pinnedId = current.pinnedDeviceId,
-            pinnedCategory = current.pinnedCategory
+            pinnedCategory = current.pinnedCategory,
+            pinnedAddress = savedPinnedAddress
         )
-        mainHandler.post {
+        runOnMainImmediate {
             runCatching {
                 auxPlayer.setHandleAudioBecomingNoisy(!current.ignoreAudioFocus)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    auxPlayer.setPreferredAudioDevice(resolvedRawInfo)
+                    if (resolvedRawInfo != null || !BitPerfectUsbController.isDirectUsbRoutingActive) {
+                        auxPlayer.setPreferredAudioDevice(resolvedRawInfo)
+                    }
                 }
             }
         }
@@ -403,38 +557,46 @@ class AudioOutputRouterManager @Inject constructor(
         }
     }
 
-    /**
-     * Enables or disables Simultaneous Playback with Reels / YouTube / Movies
-     * by dynamically updating ExoPlayer's `handleAudioFocus` flag only when changed.
-     */
+    fun registerAuxiliaryAudioTrack(track: AudioTrack) {
+        auxiliaryAudioTracks.add(track)
+        if (!isSplitRoutingActive || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        val current = _state.value
+        val target = resolveTargetAudioDeviceInfo(
+            rawSinks = getRawOutputSinks(),
+            scenario = current.activeScenario,
+            pinnedId = current.pinnedDeviceId,
+            pinnedCategory = current.pinnedCategory,
+            pinnedAddress = savedPinnedAddress
+        )
+        if (target != null) {
+            runCatching { track.setPreferredDevice(target) }
+        }
+    }
+
+    fun unregisterAuxiliaryAudioTrack(track: AudioTrack) {
+        auxiliaryAudioTracks.remove(track)
+    }
+
     fun setIgnoreAudioFocus(ignore: Boolean) {
         if (!MULTI_OUTPUT_ENABLED) return
         prefs.edit().putBoolean(KEY_IGNORE_FOCUS, ignore).apply()
         _state.update { it.copy(ignoreAudioFocus = ignore) }
-        refreshConnectedDevicesAndApplyRouting(forceReapply = false)
+        refreshConnectedDevicesAndApplyRouting(forceReapply = false, attemptSystemTransfer = false)
     }
 
-    /**
-     * Enables or disables automatic 180ms external stream resync to eliminate startup
-     * zig-zag / HAL clock contention when YouTube/Reels is playing concurrently.
-     */
     fun setAutoSyncExternalStream(enabled: Boolean) {
         if (!MULTI_OUTPUT_ENABLED) return
         prefs.edit().putBoolean(KEY_AUTO_SYNC_EXTERNAL, enabled).apply()
         _state.update { it.copy(autoSyncExternalStream = enabled) }
     }
 
-    /**
-     * Adjusts MyPlayer's independent in-app volume (`0.05f..1.0f`) so the user can balance
-     * song loudness against Reels/Movie volume without altering Android's system volume.
-     */
     fun setIndependentAppVolume(volume: Float) {
         if (!MULTI_OUTPUT_ENABLED) return
         val clamped = volume.coerceIn(0.05f, 1.0f)
         currentIndependentVolumeMultiplier = clamped
         prefs.edit().putFloat(KEY_APP_VOLUME, clamped).apply()
         _state.update { it.copy(independentAppVolume = clamped) }
-        mainHandler.post {
+        runOnMainImmediate {
             attachedPlayer?.let { player ->
                 val currentVol = player.volume
                 player.volume = currentVol
@@ -443,25 +605,42 @@ class AudioOutputRouterManager @Inject constructor(
     }
 
     /**
-     * Applies one of the 3 user scenarios (or restores Default System Routing).
+     * Applies one of the Separate Sound presets (or restores Standard Android Routing).
      */
     fun applyScenario(scenario: MultiOutputScenario) {
         if (!MULTI_OUTPUT_ENABLED) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            initOrRebindMediaRouter2IfNeeded()
+        }
         val shouldIgnoreFocus = scenario != MultiOutputScenario.DEFAULT_SYSTEM
-        val targetCat: OutputDeviceCategory? = when (scenario) {
+        val targetMyPlayerCat: OutputDeviceCategory? = when (scenario) {
             MultiOutputScenario.DEFAULT_SYSTEM -> null
             MultiOutputScenario.SCENARIO_1_MYPLAYER_BT_REELS_PHONE -> OutputDeviceCategory.BLUETOOTH_A2DP
             MultiOutputScenario.SCENARIO_2_MYPLAYER_SPEAKER_REELS_EARBUDS -> OutputDeviceCategory.PHONE_SPEAKER
-            MultiOutputScenario.SCENARIO_3_DUAL_EXTERNAL_SINKS -> OutputDeviceCategory.WIRED_AUX_HEADPHONES
+            MultiOutputScenario.SCENARIO_3_DUAL_EXTERNAL_SINKS -> null
         }
+        val targetOtherAppsCat: OutputDeviceCategory? = when (scenario) {
+            MultiOutputScenario.DEFAULT_SYSTEM -> null
+            MultiOutputScenario.SCENARIO_1_MYPLAYER_BT_REELS_PHONE -> OutputDeviceCategory.PHONE_SPEAKER
+            MultiOutputScenario.SCENARIO_2_MYPLAYER_SPEAKER_REELS_EARBUDS -> OutputDeviceCategory.BLUETOOTH_A2DP
+            MultiOutputScenario.SCENARIO_3_DUAL_EXTERNAL_SINKS -> OutputDeviceCategory.BLUETOOTH_A2DP
+        }
+
+        savedPinnedAddress = ""
+        isSplitOutputPinActive = scenario != MultiOutputScenario.DEFAULT_SYSTEM
 
         prefs.edit()
             .putString(KEY_SCENARIO, scenario.id)
             .putBoolean(KEY_IGNORE_FOCUS, shouldIgnoreFocus)
+            .remove(KEY_PINNED_DEVICE_ID)
+            .remove(KEY_PINNED_ADDRESS)
+            .remove(KEY_OTHER_APPS_ROUTE_ID)
+            .remove(KEY_OTHER_APPS_NAME)
             .apply {
-                if (targetCat != null) putString(KEY_PINNED_CATEGORY, targetCat.name)
+                if (targetMyPlayerCat != null) putString(KEY_PINNED_CATEGORY, targetMyPlayerCat.name)
                 else remove(KEY_PINNED_CATEGORY)
-                remove(KEY_PINNED_DEVICE_ID)
+                if (targetOtherAppsCat != null) putString(KEY_OTHER_APPS_CATEGORY, targetOtherAppsCat.name)
+                else remove(KEY_OTHER_APPS_CATEGORY)
             }
             .apply()
 
@@ -470,122 +649,270 @@ class AudioOutputRouterManager @Inject constructor(
                 activeScenario = scenario,
                 ignoreAudioFocus = shouldIgnoreFocus,
                 pinnedDeviceId = null,
-                pinnedCategory = targetCat
+                pinnedCategory = targetMyPlayerCat,
+                otherAppsTargetRouteId = null,
+                otherAppsTargetCategory = targetOtherAppsCat,
+                otherAppsTargetName = ""
             )
         }
 
-        if (scenario == MultiOutputScenario.SCENARIO_1_MYPLAYER_BT_REELS_PHONE) {
-            // In Scenario 1, attempt to switch Android's default live-audio route to Phone Speaker
-            // so YouTube/Reels uses Phone Speaker, then immediately lock MyPlayer onto Bluetooth!
-            trySwitchSystemLiveRouteToPhoneSpeaker()
+        if (scenario == MultiOutputScenario.DEFAULT_SYSTEM) {
+            restoreDefaultSystemMediaRouteIfNeeded()
         }
 
-        refreshConnectedDevicesAndApplyRouting(forceReapply = true)
+        refreshConnectedDevicesAndApplyRouting(forceReapply = true, attemptSystemTransfer = true)
         scheduleRouteGuardianIfNeeded()
 
-        if (scenario == MultiOutputScenario.SCENARIO_1_MYPLAYER_BT_REELS_PHONE) {
-            // Re-assert MyPlayer's Bluetooth lock after system route transition settles
+        if (scenario != MultiOutputScenario.DEFAULT_SYSTEM) {
             mainHandler.postDelayed({
-                refreshConnectedDevicesAndApplyRouting(forceReapply = true)
-            }, 320L)
+                refreshConnectedDevicesAndApplyRouting(forceReapply = true, attemptSystemTransfer = true)
+            }, 300L)
             mainHandler.postDelayed({
-                refreshConnectedDevicesAndApplyRouting(forceReapply = true)
-            }, 850L)
-        }
-
-        if (shouldIgnoreFocus && _state.value.autoSyncExternalStream && isAnotherMediaAppSimultaneouslyActive()) {
-            mainHandler.postDelayed({
-                resyncExternalAudioStreams(silent = true)
-            }, 380L)
+                refreshConnectedDevicesAndApplyRouting(forceReapply = true, attemptSystemTransfer = false)
+            }, 800L)
         }
     }
 
     /**
+     * Samsung-style Picker 1: Explicitly selects which output device plays **MyPlayer**,
+     * and automatically chooses a separate output for Reels / YouTube / Shorts (2nd connected
+     * Earbuds if available, otherwise Phone Built-in Speaker).
+     */
+    fun selectMyPlayerOutputDevice(device: ConnectedAudioOutputDevice?) {
+        pinSpecificDevice(device, keepScenario = null)
+    }
+
+    /**
+     * Samsung-style Picker 2: Explicitly selects which output route plays **Other Apps**
+     * (Instagram Reels, YouTube, YouTube Shorts) via Android's `SYSTEM_SESSION` ([MediaRouter2]),
+     * while keeping MyPlayer locked onto its separate output device!
+     */
+    fun selectOtherAppsOutputRoute(route: SystemRouteOption) {
+        if (!MULTI_OUTPUT_ENABLED) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            initOrRebindMediaRouter2IfNeeded()
+        }
+
+        val current = _state.value
+        val rawSinks = getRawOutputSinks()
+        val mappedDevices = mapRawSinksToUiDevices(rawSinks)
+
+        // If Separate Sound wasn't enabled yet or MyPlayer would collide with the newly picked
+        // Other-Apps route, automatically pick the best complementary device for MyPlayer!
+        var nextScenario = current.activeScenario
+        var nextPinnedId = current.pinnedDeviceId
+        var nextPinnedCat = current.pinnedCategory
+
+        val currentMyPlayerInfo = resolveTargetAudioDeviceInfo(
+            rawSinks = rawSinks,
+            scenario = nextScenario,
+            pinnedId = nextPinnedId,
+            pinnedCategory = nextPinnedCat,
+            pinnedAddress = savedPinnedAddress
+        )
+        val currentMyPlayerDev = mappedDevices.firstOrNull { it.id == currentMyPlayerInfo?.id }
+
+        if (nextScenario == MultiOutputScenario.DEFAULT_SYSTEM ||
+            currentMyPlayerDev == null ||
+            areSamePhysicalOutput(currentMyPlayerDev, route)
+        ) {
+            val complementary = mappedDevices.firstOrNull { dev ->
+                !areSamePhysicalOutput(dev, route) &&
+                    dev.category != OutputDeviceCategory.EARPIECE &&
+                    (dev.category == OutputDeviceCategory.BLUETOOTH_A2DP ||
+                        dev.category == OutputDeviceCategory.BLUETOOTH_LE ||
+                        dev.category == OutputDeviceCategory.WIRED_AUX_HEADPHONES ||
+                        dev.category == OutputDeviceCategory.USB_DAC_SPEAKER)
+            } ?: mappedDevices.firstOrNull { dev ->
+                !areSamePhysicalOutput(dev, route) && dev.category != OutputDeviceCategory.EARPIECE
+            }
+
+            if (complementary != null) {
+                nextPinnedId = complementary.id
+                nextPinnedCat = complementary.category
+                savedPinnedAddress = complementary.address
+                nextScenario = when {
+                    route.category == OutputDeviceCategory.PHONE_SPEAKER ->
+                        MultiOutputScenario.SCENARIO_1_MYPLAYER_BT_REELS_PHONE
+                    complementary.category == OutputDeviceCategory.PHONE_SPEAKER ->
+                        MultiOutputScenario.SCENARIO_2_MYPLAYER_SPEAKER_REELS_EARBUDS
+                    else ->
+                        MultiOutputScenario.SCENARIO_3_DUAL_EXTERNAL_SINKS
+                }
+            }
+        }
+
+        isSplitOutputPinActive = true
+        prefs.edit()
+            .putString(KEY_SCENARIO, nextScenario.id)
+            .putBoolean(KEY_IGNORE_FOCUS, true)
+            .putString(KEY_OTHER_APPS_ROUTE_ID, route.routeId)
+            .putString(KEY_OTHER_APPS_CATEGORY, route.category.name)
+            .putString(KEY_OTHER_APPS_NAME, route.name)
+            .apply {
+                if (nextPinnedId != null) putInt(KEY_PINNED_DEVICE_ID, nextPinnedId)
+                if (nextPinnedCat != null) putString(KEY_PINNED_CATEGORY, nextPinnedCat.name)
+                if (savedPinnedAddress.isNotBlank()) putString(KEY_PINNED_ADDRESS, savedPinnedAddress)
+            }
+            .apply()
+
+        _state.update {
+            it.copy(
+                activeScenario = nextScenario,
+                ignoreAudioFocus = true,
+                pinnedDeviceId = nextPinnedId,
+                pinnedCategory = nextPinnedCat,
+                otherAppsTargetRouteId = route.routeId,
+                otherAppsTargetCategory = route.category,
+                otherAppsTargetName = route.name
+            )
+        }
+
+        refreshConnectedDevicesAndApplyRouting(forceReapply = true, attemptSystemTransfer = true)
+        scheduleRouteGuardianIfNeeded()
+
+        mainHandler.postDelayed({
+            refreshConnectedDevicesAndApplyRouting(forceReapply = true, attemptSystemTransfer = false)
+        }, 320L)
+    }
+
+    /**
      * Pins MyPlayer directly to a specific hardware [ConnectedAudioOutputDevice] chosen from the live list,
-     * optionally keeping the current scenario if the user selected a speaker inside Scenario 3.
+     * and automatically routes Other Apps (Reels / YouTube / Shorts) to a complementary secondary output.
      */
     fun pinSpecificDevice(
         device: ConnectedAudioOutputDevice?,
         keepScenario: MultiOutputScenario? = null
     ) {
         if (!MULTI_OUTPUT_ENABLED) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            initOrRebindMediaRouter2IfNeeded()
+        }
         if (device == null) {
-            prefs.edit()
-                .putString(KEY_SCENARIO, MultiOutputScenario.DEFAULT_SYSTEM.id)
-                .remove(KEY_PINNED_DEVICE_ID)
-                .remove(KEY_PINNED_CATEGORY)
-                .apply()
-            _state.update {
-                it.copy(
-                    activeScenario = MultiOutputScenario.DEFAULT_SYSTEM,
-                    pinnedDeviceId = null,
-                    pinnedCategory = null
-                )
-            }
+            applyScenario(MultiOutputScenario.DEFAULT_SYSTEM)
+            return
+        }
+
+        val allExternal = _state.value.connectedDevices.filter {
+            it.category != OutputDeviceCategory.PHONE_SPEAKER &&
+                it.category != OutputDeviceCategory.EARPIECE
+        }
+        val secondExternal = allExternal.firstOrNull { it.id != device.id }
+
+        val inferredScenario = keepScenario ?: when {
+            device.category == OutputDeviceCategory.PHONE_SPEAKER ||
+                device.category == OutputDeviceCategory.EARPIECE ->
+                MultiOutputScenario.SCENARIO_2_MYPLAYER_SPEAKER_REELS_EARBUDS
+            secondExternal != null ->
+                MultiOutputScenario.SCENARIO_3_DUAL_EXTERNAL_SINKS
+            device.category == OutputDeviceCategory.BLUETOOTH_A2DP ||
+                device.category == OutputDeviceCategory.BLUETOOTH_LE ->
+                MultiOutputScenario.SCENARIO_1_MYPLAYER_BT_REELS_PHONE
+            else ->
+                MultiOutputScenario.SCENARIO_3_DUAL_EXTERNAL_SINKS
+        }
+
+        // Choose complementary Other-Apps target unless user already chose a non-conflicting route
+        val currentOtherId = _state.value.otherAppsTargetRouteId
+        val currentRoutes = _state.value.systemOutputRoutes
+        val existingOtherRoute = currentRoutes.firstOrNull { it.routeId == currentOtherId }
+        val keepExistingOther = existingOtherRoute != null && !areSamePhysicalOutput(device, existingOtherRoute)
+
+        val autoOtherRoute: SystemRouteOption? = if (keepExistingOther) {
+            existingOtherRoute
         } else {
-            val enableSimultaneous = true
-            val inferredScenario = keepScenario ?: when {
-                device.category == OutputDeviceCategory.PHONE_SPEAKER ||
-                    device.category == OutputDeviceCategory.EARPIECE ->
-                    MultiOutputScenario.SCENARIO_2_MYPLAYER_SPEAKER_REELS_EARBUDS
-                device.isLikelySpeaker && _state.value.connectedDevices.count {
-                    it.category != OutputDeviceCategory.PHONE_SPEAKER &&
-                        it.category != OutputDeviceCategory.EARPIECE
-                } >= 2 ->
-                    MultiOutputScenario.SCENARIO_3_DUAL_EXTERNAL_SINKS
-                device.category == OutputDeviceCategory.BLUETOOTH_A2DP ||
-                    device.category == OutputDeviceCategory.BLUETOOTH_LE ->
-                    MultiOutputScenario.SCENARIO_1_MYPLAYER_BT_REELS_PHONE
-                else ->
-                    MultiOutputScenario.SCENARIO_3_DUAL_EXTERNAL_SINKS
-            }
-
-            prefs.edit()
-                .putString(KEY_SCENARIO, inferredScenario.id)
-                .putBoolean(KEY_IGNORE_FOCUS, enableSimultaneous)
-                .putInt(KEY_PINNED_DEVICE_ID, device.id)
-                .putString(KEY_PINNED_CATEGORY, device.category.name)
-                .apply()
-
-            _state.update {
-                it.copy(
-                    activeScenario = inferredScenario,
-                    ignoreAudioFocus = enableSimultaneous,
-                    pinnedDeviceId = device.id,
-                    pinnedCategory = device.category
-                )
+            // Prefer a 2nd connected Earbuds/Bluetooth route if MyPlayer is on Speaker (or vice versa),
+            // otherwise route Reels/YouTube/Shorts to Phone Built-in Speaker!
+            currentRoutes.firstOrNull { opt ->
+                !areSamePhysicalOutput(device, opt) &&
+                    opt.category != OutputDeviceCategory.PHONE_SPEAKER &&
+                    opt.category != OutputDeviceCategory.EARPIECE
+            } ?: currentRoutes.firstOrNull { opt ->
+                opt.category == OutputDeviceCategory.PHONE_SPEAKER && !areSamePhysicalOutput(device, opt)
             }
         }
-        refreshConnectedDevicesAndApplyRouting(forceReapply = true)
+
+        val nextOtherCat = autoOtherRoute?.category ?: when (inferredScenario) {
+            MultiOutputScenario.SCENARIO_1_MYPLAYER_BT_REELS_PHONE -> OutputDeviceCategory.PHONE_SPEAKER
+            MultiOutputScenario.SCENARIO_2_MYPLAYER_SPEAKER_REELS_EARBUDS -> OutputDeviceCategory.BLUETOOTH_A2DP
+            MultiOutputScenario.SCENARIO_3_DUAL_EXTERNAL_SINKS ->
+                secondExternal?.category ?: OutputDeviceCategory.PHONE_SPEAKER
+            MultiOutputScenario.DEFAULT_SYSTEM -> null
+        }
+
+        savedPinnedAddress = device.address
+        isSplitOutputPinActive = true
+
+        prefs.edit()
+            .putString(KEY_SCENARIO, inferredScenario.id)
+            .putBoolean(KEY_IGNORE_FOCUS, true)
+            .putInt(KEY_PINNED_DEVICE_ID, device.id)
+            .putString(KEY_PINNED_CATEGORY, device.category.name)
+            .putString(KEY_PINNED_ADDRESS, device.address)
+            .apply {
+                if (autoOtherRoute != null) {
+                    putString(KEY_OTHER_APPS_ROUTE_ID, autoOtherRoute.routeId)
+                    putString(KEY_OTHER_APPS_NAME, autoOtherRoute.name)
+                } else {
+                    remove(KEY_OTHER_APPS_ROUTE_ID)
+                    remove(KEY_OTHER_APPS_NAME)
+                }
+                if (nextOtherCat != null) putString(KEY_OTHER_APPS_CATEGORY, nextOtherCat.name)
+                else remove(KEY_OTHER_APPS_CATEGORY)
+            }
+            .apply()
+
+        _state.update {
+            it.copy(
+                activeScenario = inferredScenario,
+                ignoreAudioFocus = true,
+                pinnedDeviceId = device.id,
+                pinnedCategory = device.category,
+                otherAppsTargetRouteId = autoOtherRoute?.routeId,
+                otherAppsTargetCategory = nextOtherCat,
+                otherAppsTargetName = autoOtherRoute?.name.orEmpty()
+            )
+        }
+
+        refreshConnectedDevicesAndApplyRouting(forceReapply = true, attemptSystemTransfer = true)
         scheduleRouteGuardianIfNeeded()
 
-        if (device != null && _state.value.autoSyncExternalStream && isAnotherMediaAppSimultaneouslyActive()) {
-            mainHandler.postDelayed({
-                resyncExternalAudioStreams(silent = true)
-            }, 300L)
-        }
+        mainHandler.postDelayed({
+            refreshConnectedDevicesAndApplyRouting(forceReapply = true, attemptSystemTransfer = false)
+        }, 320L)
     }
 
     /**
-     * Refreshes the UI device list without unnecessarily resetting ExoPlayer's AudioTrack
-     * unless the resolved target device or AudioFocus state actually changed.
+     * Refreshes connected sinks & MediaRouter2 system routes, pins MyPlayer's AudioTrack,
+     * and optionally transfers Android's `SYSTEM_SESSION` route for Reels / YouTube / Shorts.
      */
-    fun refreshConnectedDevicesAndApplyRouting(forceReapply: Boolean = false) {
+    fun refreshConnectedDevicesAndApplyRouting(
+        forceReapply: Boolean = false,
+        attemptSystemTransfer: Boolean = false
+    ) {
         if (!MULTI_OUTPUT_ENABLED) return
+        val hasBtPerm = hasBluetoothRoutingPermission()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && hasBtPerm && !mr2BoundWithBtPermission) {
+            initOrRebindMediaRouter2IfNeeded(forceReapply)
+        }
+
         val rawSinks = getRawOutputSinks()
         val mapped = mapRawSinksToUiDevices(rawSinks)
-
         val current = _state.value
+
         val resolvedRawInfo: AudioDeviceInfo? = resolveTargetAudioDeviceInfo(
             rawSinks = rawSinks,
             scenario = current.activeScenario,
             pinnedId = current.pinnedDeviceId,
-            pinnedCategory = current.pinnedCategory
+            pinnedCategory = current.pinnedCategory,
+            pinnedAddress = savedPinnedAddress
         )
 
+        val splitActive = current.activeScenario != MultiOutputScenario.DEFAULT_SYSTEM || current.pinnedDeviceId != null
+        isSplitOutputPinActive = splitActive && resolvedRawInfo != null
         val targetDeviceId = resolvedRawInfo?.id ?: -1
 
-        mainHandler.post {
+        runOnMainImmediate {
             val player = attachedPlayer
             if (player != null) {
                 val playerChanged = (lastAppliedPlayer !== player)
@@ -606,12 +933,19 @@ class AudioOutputRouterManager @Inject constructor(
                 if (playerChanged || deviceChanged || forceReapply) {
                     runCatching {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                            player.setPreferredAudioDevice(resolvedRawInfo)
-                            for (aux in auxiliaryPlayers) {
-                                runCatching { aux.setPreferredAudioDevice(resolvedRawInfo) }
+                            if (resolvedRawInfo != null || !BitPerfectUsbController.isDirectUsbRoutingActive) {
+                                player.setPreferredAudioDevice(resolvedRawInfo)
+                                for (aux in auxiliaryPlayers) {
+                                    runCatching { aux.setPreferredAudioDevice(resolvedRawInfo) }
+                                }
+                            }
+                            synchronized(auxiliaryAudioTracks) {
+                                for (track in auxiliaryAudioTracks) {
+                                    runCatching { track.setPreferredDevice(resolvedRawInfo) }
+                                }
                             }
                             lastAppliedDeviceId = targetDeviceId
-                            Log.d(TAG, "Pinned ExoPlayer to deviceId=$targetDeviceId (${resolvedRawInfo?.productName})")
+                            Log.d(TAG, "Pinned MyPlayer to deviceId=$targetDeviceId (${resolvedRawInfo?.productName})")
                         }
                     }.onFailure { e ->
                         Log.w(TAG, "Error setting preferred audio device: ${e.message}")
@@ -625,28 +959,77 @@ class AudioOutputRouterManager @Inject constructor(
         val updatedDevices = mapped.map { dev ->
             dev.copy(isPinnedByMyPlayer = (resolvedId != null && dev.id == resolvedId))
         }
-
         val pinnedDeviceObj = updatedDevices.firstOrNull { it.isPinnedByMyPlayer }
+
+        // Query & optionally transfer MediaRouter2 SYSTEM_SESSION for Reels / YouTube / Shorts
+        var systemRoutes: List<SystemRouteOption> = buildFallbackSystemRoutes(updatedDevices)
+        var selectedOtherRoute: SystemRouteOption? = null
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (attemptSystemTransfer && splitActive) {
+                tryTransferSystemSessionForOtherApps(
+                    myPlayerDevice = pinnedDeviceObj,
+                    desiredRouteId = current.otherAppsTargetRouteId,
+                    desiredCategory = current.otherAppsTargetCategory,
+                    scenario = current.activeScenario
+                )
+            }
+            val mr2Snapshot = queryMediaRouter2SystemRoutes(updatedDevices)
+            if (mr2Snapshot.isNotEmpty()) {
+                systemRoutes = mr2Snapshot
+            }
+            selectedOtherRoute = systemRoutes.firstOrNull { it.isSelectedForOtherApps }
+        } else {
+            selectedOtherRoute = systemRoutes.firstOrNull { it.isSelectedForOtherApps }
+        }
+
+        val myPlayerOutputLabel = pinnedDeviceObj?.productName ?: "System Default Output"
+        val otherAppsOutputLabel = selectedOtherRoute?.name
+            ?: current.otherAppsTargetName.ifBlank { "System Default Output" }
+
+        val trueDualSplit = splitActive &&
+            pinnedDeviceObj != null &&
+            selectedOtherRoute != null &&
+            !areSamePhysicalOutput(pinnedDeviceObj, selectedOtherRoute)
+
+        val needsManualSwitch = splitActive &&
+            pinnedDeviceObj != null &&
+            selectedOtherRoute != null &&
+            areSamePhysicalOutput(pinnedDeviceObj, selectedOtherRoute) &&
+            updatedDevices.size >= 2
+
         val summaryText = when {
+            trueDualSplit ->
+                "MyPlayer -> ${shortDeviceName(pinnedDeviceObj.productName)} • Reels/YT -> ${selectedOtherRoute.name}"
             pinnedDeviceObj != null ->
                 "MyPlayer -> ${pinnedDeviceObj.productName}" +
-                    if (current.ignoreAudioFocus) " • Simultaneous Mode ON" else ""
+                    if (current.ignoreAudioFocus) " • Simultaneous ON" else ""
             current.ignoreAudioFocus ->
-                "System Default Output • Simultaneous Mode ON (Plays with Reels)"
+                "Simultaneous Playback ON (Never pauses on Reels/YouTube)"
             else ->
-                "System Default Output (Standard Audio Focus)"
+                "Standard Android Routing (Default Audio Focus)"
         }
 
         val hintText = buildStatusHint(
             scenario = current.activeScenario,
             pinned = pinnedDeviceObj,
+            selectedOtherRoute = selectedOtherRoute,
             allDevices = updatedDevices,
-            ignoreFocus = current.ignoreAudioFocus
+            ignoreFocus = current.ignoreAudioFocus,
+            trueDualSplit = trueDualSplit,
+            needsManualSwitch = needsManualSwitch,
+            hasBtPermission = hasBtPerm
         )
 
         _state.update {
             it.copy(
                 connectedDevices = updatedDevices,
+                systemOutputRoutes = systemRoutes,
+                activeMyPlayerOutputName = myPlayerOutputLabel,
+                activeOtherAppsOutputName = otherAppsOutputLabel,
+                isTrueDualSplitActive = trueDualSplit,
+                needsManualSystemRouteSwitch = needsManualSwitch,
+                hasBluetoothPermission = hasBtPerm,
                 activeRouteSummary = summaryText,
                 statusHint = hintText
             )
@@ -654,112 +1037,345 @@ class AudioOutputRouterManager @Inject constructor(
     }
 
     /**
-     * Performs a clean 180ms transient AudioFocus + MediaKey handshake so that when YouTube or
-     * Instagram Reels is playing on Bluetooth and MyPlayer is pinned to Phone Speaker (or vice versa),
-     * Android's AudioFlinger cleanly detaches and re-attaches the external app's stream on its own
-     * hardware mixer thread—eliminating the startup "zig-zag" stutter automatically!
+     * Re-asserts MyPlayer's preferred hardware sink and re-triggers `SYSTEM_SESSION` separation
+     * without stealing `AudioFocus` or pausing Instagram Reels / YouTube Shorts!
      */
     fun resyncExternalAudioStreams(silent: Boolean = false) {
         if (!MULTI_OUTPUT_ENABLED) return
         val now = SystemClock.elapsedRealtime()
-        if (silent && (now - lastExternalResyncRealtimeMs) < 6000L) {
+        if (silent && (now - lastExternalResyncRealtimeMs) < 3000L) {
             return
         }
         lastExternalResyncRealtimeMs = now
 
-        mainHandler.post {
-            // 1. Ensure MyPlayer is firmly pinned to its target sink with handleAudioFocus = false
-            refreshConnectedDevicesAndApplyRouting(forceReapply = true)
-
-            // 2. Request transient focus for 180ms so the external app (YouTube/Reels) briefly pauses
-            //    its AudioTrack, allowing AudioFlinger to separate the Speaker and A2DP HAL clocks.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val attrs = PlatformAudioAttributes.Builder()
-                    .setUsage(PlatformAudioAttributes.USAGE_MEDIA)
-                    .setContentType(PlatformAudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build()
-                val focusListener = AudioManager.OnAudioFocusChangeListener { }
-                val focusReq = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-                    .setAudioAttributes(attrs)
-                    .setWillPauseWhenDucked(true)
-                    .setOnAudioFocusChangeListener(focusListener, mainHandler)
-                    .build()
-
-                runCatching {
-                    audioManager.requestAudioFocus(focusReq)
-                }
-
-                mainHandler.postDelayed({
-                    runCatching {
-                        audioManager.abandonAudioFocusRequest(focusReq)
-                    }
-                    // If the external app (e.g. YouTube) paused on LOSS_TRANSIENT and didn't auto-resume
-                    // within 200ms of abandonAudioFocusRequest, send a targeted MEDIA_PLAY key event.
-                    mainHandler.postDelayed({
-                        if (!isAnotherMediaAppSimultaneouslyActive()) {
-                            sendTargetedPlayToExternalApp()
-                        }
-                    }, 200L)
-                }, 180L)
+        runOnMainImmediate {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                initOrRebindMediaRouter2IfNeeded(forceRebind = true)
             }
+            refreshConnectedDevicesAndApplyRouting(forceReapply = true, attemptSystemTransfer = true)
+            mainHandler.postDelayed({
+                refreshConnectedDevicesAndApplyRouting(forceReapply = true, attemptSystemTransfer = false)
+            }, 280L)
 
             if (!silent) {
-                Toast.makeText(
-                    appContext,
-                    "Synced MyPlayer & YouTube/Reels audio streams!",
-                    Toast.LENGTH_SHORT
-                ).show()
+                val s = _state.value
+                val msg = if (s.isTrueDualSplitActive) {
+                    "Verified Split: MyPlayer on ${shortDeviceName(s.activeMyPlayerOutputName)} • Reels/YouTube on ${s.activeOtherAppsOutputName}"
+                } else {
+                    "Re-locked MyPlayer output route & refreshed system streams"
+                }
+                Toast.makeText(appContext, msg, Toast.LENGTH_SHORT).show()
             }
         }
     }
 
-    private fun isAnotherMediaAppSimultaneouslyActive(): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val activeConfigs = runCatching {
-                audioManager.activePlaybackConfigurations
-            }.getOrDefault(emptyList())
-            val myPlayerPlaying = attachedPlayer?.isPlaying == true
-            return if (myPlayerPlaying) {
-                activeConfigs.size >= 2
-            } else {
-                activeConfigs.isNotEmpty() || audioManager.isMusicActive
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun collectAllMediaRouter2Routes(): Pair<List<MediaRoute2Info>, Set<String>> {
+        val mr2 = (mediaRouter2Obj as? MediaRouter2) ?: MediaRouter2.getInstance(appContext).also {
+            mediaRouter2Obj = it
+        }
+        val sysCtrl = mr2.systemController
+        val selected = runCatching { sysCtrl.selectedRoutes }.getOrDefault(emptyList())
+        val transferable = runCatching { sysCtrl.transferableRoutes }.getOrDefault(emptyList())
+        val discovered = runCatching { mr2.routes }.getOrDefault(emptyList())
+
+        val byId = LinkedHashMap<String, MediaRoute2Info>()
+        for (r in selected + transferable + discovered) {
+            if (!r.isSystemRoute && !r.id.contains("SystemMediaRoute2Provider", ignoreCase = true) &&
+                !r.id.contains("BUILTIN_SPEAKER", ignoreCase = true) &&
+                !r.id.contains("DEFAULT_ROUTE", ignoreCase = true) &&
+                MAC_REGEX.find(r.id) == null
+            ) {
+                continue
             }
+            byId.putIfAbsent(r.id, r)
         }
-        return audioManager.isMusicActive
+        val selectedIds = selected.map { it.id }.toSet()
+        return Pair(byId.values.toList(), selectedIds)
     }
 
-    private fun sendTargetedPlayToExternalApp() {
-        runCatching {
-            val down = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY)
-            val up = KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY)
-            audioManager.dispatchMediaKeyEvent(down)
-            audioManager.dispatchMediaKeyEvent(up)
-        }
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun queryMediaRouter2SystemRoutes(
+        connectedDevices: List<ConnectedAudioOutputDevice>
+    ): List<SystemRouteOption> {
+        return runCatching {
+            val (routes, selectedIds) = collectAllMediaRouter2Routes()
+            val options = mutableListOf<SystemRouteOption>()
+            val seenKeys = mutableSetOf<String>()
+
+            for (r in routes) {
+                val cat = categorizeMediaRoute2Info(r)
+                val rawName = r.name?.toString()?.trim().orEmpty()
+                val mac = MAC_REGEX.find(r.id)?.value.orEmpty()
+                val displayName = when {
+                    cat == OutputDeviceCategory.PHONE_SPEAKER -> "Phone Built-in Speaker"
+                    rawName.isNotBlank() -> rawName
+                    mac.isNotBlank() -> connectedDevices.firstOrNull {
+                        it.address.equals(mac, ignoreCase = true)
+                    }?.productName ?: "Bluetooth Audio ($mac)"
+                    else -> "System Audio Output"
+                }
+                val isSelected = r.id in selectedIds
+                val likelySpeaker = isDeviceLikelySpeaker(cat, 0, displayName)
+                val key = "${cat.name}_${mac.ifBlank { displayName.lowercase() }}"
+                if (seenKeys.add(key)) {
+                    options.add(
+                        SystemRouteOption(
+                            routeId = r.id,
+                            name = displayName,
+                            category = cat,
+                            address = mac,
+                            isSelectedForOtherApps = isSelected,
+                            isLikelySpeaker = likelySpeaker
+                        )
+                    )
+                }
+            }
+
+            // Also surface any 2nd connected Bluetooth A2DP/LE audio device from BluetoothManager
+            // if it is paired & connected at profile level so the user sees all connected earbuds/speakers.
+            if (hasBluetoothRoutingPermission()) {
+                val btMgr = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+                val connectedBt = runCatching {
+                    btMgr?.getConnectedDevices(BluetoothProfile.GATT).orEmpty()
+                }.getOrDefault(emptyList())
+                val adapterBondedConnected = runCatching {
+                    btMgr?.adapter?.bondedDevices.orEmpty().filter { dev ->
+                        runCatching {
+                            val m = dev.javaClass.getMethod("isConnected")
+                            (m.invoke(dev) as? Boolean) == true
+                        }.getOrDefault(false)
+                    }
+                }.getOrDefault(emptyList())
+
+                for (btDev in (connectedBt + adapterBondedConnected)) {
+                    val addr = runCatching { btDev.address.orEmpty() }.getOrDefault("")
+                    val name = runCatching { btDev.name?.trim().orEmpty() }.getOrDefault("")
+                    if (addr.isBlank() || name.isBlank()) continue
+                    if (options.any { it.address.equals(addr, ignoreCase = true) || it.name.equals(name, ignoreCase = true) }) {
+                        continue
+                    }
+                    // Verify this device is an audio/major-audio-video class device
+                    val isAudio = runCatching {
+                        val major = btDev.bluetoothClass?.majorDeviceClass
+                        major == android.bluetooth.BluetoothClass.Device.Major.AUDIO_VIDEO ||
+                            EARBUDS_KEYWORDS.any { name.lowercase().contains(it) } ||
+                            SPEAKER_KEYWORDS.any { name.lowercase().contains(it) }
+                    }.getOrDefault(false)
+                    if (!isAudio) continue
+
+                    val matchingMr2 = routes.firstOrNull { it.id.contains(addr, ignoreCase = true) }
+                    options.add(
+                        SystemRouteOption(
+                            routeId = matchingMr2?.id ?: addr,
+                            name = name,
+                            category = OutputDeviceCategory.BLUETOOTH_A2DP,
+                            address = addr,
+                            isSelectedForOtherApps = matchingMr2 != null && matchingMr2.id in selectedIds,
+                            isLikelySpeaker = isDeviceLikelySpeaker(OutputDeviceCategory.BLUETOOTH_A2DP, 0, name)
+                        )
+                    )
+                }
+            }
+
+            options
+        }.getOrDefault(emptyList())
     }
 
-    /**
-     * Attempts to switch Android's default live-audio route to the Built-in Phone Speaker
-     * via [MediaRouter] so that apps without explicit device pinning (like YouTube / Reels)
-     * output to the Phone Speaker while MyPlayer explicitly pins its own AudioTrack to Bluetooth.
-     */
-    private fun trySwitchSystemLiveRouteToPhoneSpeaker() {
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun tryTransferSystemSessionForOtherApps(
+        myPlayerDevice: ConnectedAudioOutputDevice?,
+        desiredRouteId: String?,
+        desiredCategory: OutputDeviceCategory?,
+        scenario: MultiOutputScenario
+    ) {
         runCatching {
-            val mr = appContext.getSystemService(Context.MEDIA_ROUTER_SERVICE) as? MediaRouter ?: return
-            val defaultRoute = mr.defaultRoute
-            if (defaultRoute != null) {
-                mr.selectRoute(MediaRouter.ROUTE_TYPE_LIVE_AUDIO, defaultRoute)
-                Log.d(TAG, "Switched MediaRouter live audio route to defaultRoute (${defaultRoute.name})")
+            val mr2 = (mediaRouter2Obj as? MediaRouter2) ?: MediaRouter2.getInstance(appContext).also {
+                mediaRouter2Obj = it
+            }
+            val (routes, selectedIds) = collectAllMediaRouter2Routes()
+            if (routes.isEmpty()) return
+
+            val targetRoute: MediaRoute2Info? = when {
+                // 1. Explicit route picked by user for Other Apps (Reels / YouTube / Shorts)
+                !desiredRouteId.isNullOrBlank() -> {
+                    routes.firstOrNull { r ->
+                        r.id == desiredRouteId ||
+                            r.id.endsWith(":$desiredRouteId", ignoreCase = true) ||
+                            (MAC_REGEX.find(desiredRouteId)?.value?.let { mac ->
+                                r.id.contains(mac, ignoreCase = true)
+                            } == true)
+                    }
+                }
+
+                // 2. Scenario 1 (or MyPlayer on single BT device -> Reels/YouTube on Phone Speaker)
+                scenario == MultiOutputScenario.SCENARIO_1_MYPLAYER_BT_REELS_PHONE ||
+                    desiredCategory == OutputDeviceCategory.PHONE_SPEAKER -> {
+                    routes.firstOrNull { categorizeMediaRoute2Info(it) == OutputDeviceCategory.PHONE_SPEAKER }
+                }
+
+                // 3. Scenario 2 (MyPlayer on Phone/Wired Speaker -> Reels/YouTube on Bluetooth Earbuds)
+                scenario == MultiOutputScenario.SCENARIO_2_MYPLAYER_SPEAKER_REELS_EARBUDS -> {
+                    routes.firstOrNull { r ->
+                        val cat = categorizeMediaRoute2Info(r)
+                        (cat == OutputDeviceCategory.BLUETOOTH_A2DP || cat == OutputDeviceCategory.BLUETOOTH_LE) &&
+                            (myPlayerDevice == null || !isRouteMatchingDevice(r, myPlayerDevice))
+                    }
+                }
+
+                // 4. Scenario 3 (Dual External Devices: MyPlayer on BT/Wired Speaker -> Reels/YouTube on 2nd Earbuds,
+                //    or Phone Speaker if only 1 external Bluetooth speaker is currently connected)
+                scenario == MultiOutputScenario.SCENARIO_3_DUAL_EXTERNAL_SINKS -> {
+                    routes.firstOrNull { r ->
+                        val cat = categorizeMediaRoute2Info(r)
+                        cat != OutputDeviceCategory.PHONE_SPEAKER &&
+                            cat != OutputDeviceCategory.EARPIECE &&
+                            (myPlayerDevice == null || !isRouteMatchingDevice(r, myPlayerDevice))
+                    } ?: routes.firstOrNull { r ->
+                        categorizeMediaRoute2Info(r) == OutputDeviceCategory.PHONE_SPEAKER &&
+                            (myPlayerDevice == null || !isRouteMatchingDevice(r, myPlayerDevice))
+                    }
+                }
+
+                else -> null
+            }
+
+            if (targetRoute != null && targetRoute.id !in selectedIds) {
+                lastSystemTransferAttemptMs = SystemClock.elapsedRealtime()
+                Log.d(TAG, "Transferring SYSTEM_SESSION (Other Apps) to route=${targetRoute.id} (${targetRoute.name})")
+                mr2.transferTo(targetRoute)
+                systemRouteMovedByMyPlayer = true
             }
         }.onFailure { e ->
-            Log.w(TAG, "MediaRouter route switch skipped: ${e.message}")
+            Log.w(TAG, "MediaRouter2 transferTo skipped: ${e.message}")
         }
     }
+
+    private fun restoreDefaultSystemMediaRouteIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !systemRouteMovedByMyPlayer) return
+        runCatching {
+            val mr2 = (mediaRouter2Obj as? MediaRouter2) ?: return
+            val (routes, selectedIds) = collectAllMediaRouter2Routes()
+            val btOrExternal = routes.firstOrNull { r ->
+                val cat = categorizeMediaRoute2Info(r)
+                cat == OutputDeviceCategory.BLUETOOTH_A2DP ||
+                    cat == OutputDeviceCategory.BLUETOOTH_LE ||
+                    cat == OutputDeviceCategory.WIRED_AUX_HEADPHONES ||
+                    cat == OutputDeviceCategory.USB_DAC_SPEAKER
+            }
+            if (btOrExternal != null && btOrExternal.id !in selectedIds) {
+                mr2.transferTo(btOrExternal)
+            }
+            systemRouteMovedByMyPlayer = false
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun categorizeMediaRoute2Info(route: MediaRoute2Info): OutputDeviceCategory {
+        if (Build.VERSION.SDK_INT >= 34) {
+            when (route.type) {
+                MediaRoute2Info.TYPE_BUILTIN_SPEAKER -> return OutputDeviceCategory.PHONE_SPEAKER
+                MediaRoute2Info.TYPE_BLUETOOTH_A2DP -> return OutputDeviceCategory.BLUETOOTH_A2DP
+                MediaRoute2Info.TYPE_BLE_HEADSET -> return OutputDeviceCategory.BLUETOOTH_LE
+                MediaRoute2Info.TYPE_WIRED_HEADSET,
+                MediaRoute2Info.TYPE_WIRED_HEADPHONES -> return OutputDeviceCategory.WIRED_AUX_HEADPHONES
+                MediaRoute2Info.TYPE_USB_DEVICE,
+                MediaRoute2Info.TYPE_USB_ACCESSORY,
+                MediaRoute2Info.TYPE_USB_HEADSET -> return OutputDeviceCategory.USB_DAC_SPEAKER
+                MediaRoute2Info.TYPE_HDMI,
+                MediaRoute2Info.TYPE_HDMI_ARC,
+                MediaRoute2Info.TYPE_HDMI_EARC -> return OutputDeviceCategory.HDMI_TV
+            }
+        }
+        val idUpper = route.id.uppercase()
+        val nameLower = route.name?.toString()?.lowercase().orEmpty()
+        return when {
+            idUpper.contains("BUILTIN_SPEAKER") ||
+                idUpper.contains("DEFAULT_ROUTE") ||
+                nameLower == "phone" ||
+                nameLower.contains("phone speaker") ||
+                nameLower.contains("this phone") -> OutputDeviceCategory.PHONE_SPEAKER
+            idUpper.contains("WIRED") || idUpper.contains("HEADPHONE") -> OutputDeviceCategory.WIRED_AUX_HEADPHONES
+            idUpper.contains("USB") -> OutputDeviceCategory.USB_DAC_SPEAKER
+            idUpper.contains("BLE") -> OutputDeviceCategory.BLUETOOTH_LE
+            MAC_REGEX.find(route.id) != null || idUpper.contains("BLUETOOTH") -> OutputDeviceCategory.BLUETOOTH_A2DP
+            else -> OutputDeviceCategory.OTHER_SINK
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun isRouteMatchingDevice(route: MediaRoute2Info, device: ConnectedAudioOutputDevice): Boolean {
+        val routeCat = categorizeMediaRoute2Info(route)
+        if (device.category == OutputDeviceCategory.PHONE_SPEAKER && routeCat == OutputDeviceCategory.PHONE_SPEAKER) {
+            return true
+        }
+        if (device.address.isNotBlank() && route.id.contains(device.address, ignoreCase = true)) {
+            return true
+        }
+        val routeName = route.name?.toString()?.trim().orEmpty()
+        if (routeName.isNotBlank() && device.category == routeCat &&
+            device.productName.contains(routeName, ignoreCase = true)
+        ) {
+            return true
+        }
+        return false
+    }
+
+    private fun areSamePhysicalOutput(
+        device: ConnectedAudioOutputDevice,
+        route: SystemRouteOption
+    ): Boolean {
+        if (device.category == OutputDeviceCategory.PHONE_SPEAKER &&
+            route.category == OutputDeviceCategory.PHONE_SPEAKER
+        ) {
+            return true
+        }
+        if (device.address.isNotBlank() && route.address.isNotBlank()) {
+            return device.address.equals(route.address, ignoreCase = true)
+        }
+        if (device.address.isNotBlank() && route.routeId.contains(device.address, ignoreCase = true)) {
+            return true
+        }
+        if (device.category == route.category && route.name.isNotBlank() &&
+            device.productName.contains(route.name, ignoreCase = true)
+        ) {
+            return true
+        }
+        return false
+    }
+
+    private fun buildFallbackSystemRoutes(
+        devices: List<ConnectedAudioOutputDevice>
+    ): List<SystemRouteOption> {
+        val hasExternal = devices.any {
+            it.category != OutputDeviceCategory.PHONE_SPEAKER && it.category != OutputDeviceCategory.EARPIECE
+        }
+        return devices.filter { it.category != OutputDeviceCategory.EARPIECE }.map { dev ->
+            val defaultSelected = if (hasExternal) {
+                dev.category != OutputDeviceCategory.PHONE_SPEAKER && dev === devices.first {
+                    it.category != OutputDeviceCategory.PHONE_SPEAKER && it.category != OutputDeviceCategory.EARPIECE
+                }
+            } else {
+                dev.category == OutputDeviceCategory.PHONE_SPEAKER
+            }
+            SystemRouteOption(
+                routeId = dev.address.ifBlank { "sink_${dev.id}" },
+                name = shortDeviceName(dev.productName),
+                category = dev.category,
+                address = dev.address,
+                isSelectedForOtherApps = defaultSelected,
+                isLikelySpeaker = dev.isLikelySpeaker
+            )
+        }
+    }
+
+    private fun shortDeviceName(name: String): String =
+        name.substringBefore(" (").trim().ifBlank { name }
 
     private fun scheduleRouteGuardianIfNeeded() {
         mainHandler.removeCallbacks(routeGuardianRunnable)
-        val s = _state.value
-        if (s.activeScenario != MultiOutputScenario.DEFAULT_SYSTEM || s.pinnedDeviceId != null) {
-            mainHandler.postDelayed(routeGuardianRunnable, 1500L)
+        if (isSplitRoutingActive) {
+            mainHandler.postDelayed(routeGuardianRunnable, 1800L)
         }
     }
 
@@ -775,6 +1391,7 @@ class AudioOutputRouterManager @Inject constructor(
 
         for (info in rawSinks) {
             val category = categorizeDevice(info.type) ?: continue
+            if (category == OutputDeviceCategory.EARPIECE) continue
             val typeLabel = labelForDeviceType(info.type)
             val rawName = info.productName?.toString()?.trim().orEmpty()
             val friendlyName = when (category) {
@@ -831,31 +1448,42 @@ class AudioOutputRouterManager @Inject constructor(
         rawSinks: List<AudioDeviceInfo>,
         scenario: MultiOutputScenario,
         pinnedId: Int?,
-        pinnedCategory: OutputDeviceCategory?
+        pinnedCategory: OutputDeviceCategory?,
+        pinnedAddress: String = ""
     ): AudioDeviceInfo? {
         if (scenario == MultiOutputScenario.DEFAULT_SYSTEM && pinnedId == null && pinnedCategory == null) {
             return null
         }
 
-        // 1. Exact hardware device ID match if user tapped a specific device
+        // 1. Exact hardware device ID match if still connected
         if (pinnedId != null) {
             rawSinks.firstOrNull { it.id == pinnedId }?.let { return it }
         }
 
-        // 2. Scenario-specific smart resolution
+        // 2. Reconnected Bluetooth MAC address match (survives disconnect/reconnect port ID change)
+        if (pinnedAddress.isNotBlank() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            rawSinks.firstOrNull {
+                runCatching { it.address.equals(pinnedAddress, ignoreCase = true) }.getOrDefault(false)
+            }?.let { return it }
+        }
+
+        // 3. Scenario-specific smart resolution
         return when (scenario) {
             MultiOutputScenario.DEFAULT_SYSTEM -> null
 
             MultiOutputScenario.SCENARIO_1_MYPLAYER_BT_REELS_PHONE -> {
-                // Prefer Bluetooth A2DP or BLE Audio sink for MyPlayer
-                rawSinks.firstOrNull {
+                val btSinks = rawSinks.filter {
                     val cat = categorizeDevice(it.type)
                     cat == OutputDeviceCategory.BLUETOOTH_A2DP || cat == OutputDeviceCategory.BLUETOOTH_LE
                 }
+                // Prefer the Bluetooth Speaker if both a Speaker and Earbuds are connected
+                btSinks.firstOrNull { info ->
+                    val cat = categorizeDevice(info.type) ?: OutputDeviceCategory.BLUETOOTH_A2DP
+                    isDeviceLikelySpeaker(cat, info.type, info.productName?.toString().orEmpty())
+                } ?: btSinks.firstOrNull()
             }
 
             MultiOutputScenario.SCENARIO_2_MYPLAYER_SPEAKER_REELS_EARBUDS -> {
-                // Prefer Phone Built-in Speaker (or Wired/USB Speaker if user pinned that category)
                 if (pinnedCategory == OutputDeviceCategory.WIRED_AUX_HEADPHONES ||
                     pinnedCategory == OutputDeviceCategory.USB_DAC_SPEAKER
                 ) {
@@ -867,8 +1495,6 @@ class AudioOutputRouterManager @Inject constructor(
             }
 
             MultiOutputScenario.SCENARIO_3_DUAL_EXTERNAL_SINKS -> {
-                // Scenario 3: MyPlayer on External Speaker • Reels/Movies on Earbuds.
-                // External sinks (excluding built-in phone speaker and earpiece):
                 val externalSinks = rawSinks.filter {
                     val cat = categorizeDevice(it.type)
                     cat != null &&
@@ -877,7 +1503,6 @@ class AudioOutputRouterManager @Inject constructor(
                 }
 
                 when {
-                    // Case A: Wired AUX / USB / HDMI Speaker is connected alongside Bluetooth Earbuds
                     externalSinks.any {
                         val c = categorizeDevice(it.type)
                         c == OutputDeviceCategory.WIRED_AUX_HEADPHONES ||
@@ -889,21 +1514,13 @@ class AudioOutputRouterManager @Inject constructor(
                             ?: externalSinks.firstOrNull { categorizeDevice(it.type) == OutputDeviceCategory.HDMI_TV }
                     }
 
-                    // Case B: 2 or more Bluetooth / BLE sinks are connected simultaneously (Speaker + Earbuds)
                     externalSinks.size >= 2 -> {
-                        // Pick the sink identified as a Speaker (or the first non-earbuds sink)
                         externalSinks.firstOrNull { info ->
                             val cat = categorizeDevice(info.type) ?: OutputDeviceCategory.OTHER_SINK
-                            val name = info.productName?.toString().orEmpty()
-                            isDeviceLikelySpeaker(cat, info.type, name)
+                            isDeviceLikelySpeaker(cat, info.type, info.productName?.toString().orEmpty())
                         } ?: externalSinks.first()
                     }
 
-                    // Case C: Only 1 external sink is connected:
-                    // If that single sink is a Speaker (and no Earbuds are connected), use it;
-                    // otherwise (if only 1 Bluetooth Earbuds is connected), DO NOT pin MyPlayer to
-                    // the same Earbuds that YouTube is using—route MyPlayer to Built-in Speaker until
-                    // the second external speaker is connected!
                     externalSinks.size == 1 -> {
                         val onlySink = externalSinks.first()
                         val cat = categorizeDevice(onlySink.type) ?: OutputDeviceCategory.OTHER_SINK
@@ -926,49 +1543,39 @@ class AudioOutputRouterManager @Inject constructor(
     private fun buildStatusHint(
         scenario: MultiOutputScenario,
         pinned: ConnectedAudioOutputDevice?,
+        selectedOtherRoute: SystemRouteOption?,
         allDevices: List<ConnectedAudioOutputDevice>,
-        ignoreFocus: Boolean
+        ignoreFocus: Boolean,
+        trueDualSplit: Boolean,
+        needsManualSwitch: Boolean,
+        hasBtPermission: Boolean
     ): String {
-        val externalDevices = allDevices.filter {
-            it.category != OutputDeviceCategory.PHONE_SPEAKER &&
-                it.category != OutputDeviceCategory.EARPIECE
+        if (scenario == MultiOutputScenario.DEFAULT_SYSTEM && pinned == null) {
+            return if (ignoreFocus) {
+                "Simultaneous playback active: MyPlayer keeps playing when Reels, YouTube, or Shorts start."
+            } else {
+                "Standard mode: Select a Bluetooth Speaker for MyPlayer and Phone Speaker or Earbuds for Reels/YouTube below."
+            }
+        }
+        if (trueDualSplit && pinned != null && selectedOtherRoute != null) {
+            return "Live Separate Sound Active! MyPlayer plays on ${shortDeviceName(pinned.productName)}, while Instagram Reels, YouTube & Shorts play on ${selectedOtherRoute.name} without pausing MyPlayer."
+        }
+        if (!hasBtPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            return "Tap 'Allow Bluetooth Routing' below so MyPlayer can automatically route Reels, YouTube & Shorts to Phone Speaker or your 2nd Bluetooth Earbuds."
+        }
+        if (needsManualSwitch && pinned != null) {
+            return "MyPlayer is locked to ${shortDeviceName(pinned.productName)}. Tap 'Switch Reels/YouTube Output' below and pick 'Phone' or your 2nd Earbuds — MyPlayer will stay on ${shortDeviceName(pinned.productName)}!"
         }
         val hasBt = allDevices.any {
             it.category == OutputDeviceCategory.BLUETOOTH_A2DP || it.category == OutputDeviceCategory.BLUETOOTH_LE
         }
-        return when (scenario) {
-            MultiOutputScenario.DEFAULT_SYSTEM ->
-                if (ignoreFocus) "MyPlayer will keep playing when you open Instagram Reels, YouTube, or Movies."
-                else "Normal mode: MyPlayer pauses automatically when another app plays audio."
-
-            MultiOutputScenario.SCENARIO_1_MYPLAYER_BT_REELS_PHONE ->
-                if (pinned != null && (pinned.category == OutputDeviceCategory.BLUETOOTH_A2DP || pinned.category == OutputDeviceCategory.BLUETOOTH_LE)) {
-                    "MyPlayer is locked to ${pinned.productName}! Note: If YouTube/Reels also plays on Bluetooth, tap 'Switch YouTube/Reels to Phone Speaker' inside Scenario 1 and select 'This Phone' — MyPlayer will stay locked on Bluetooth!"
-                } else {
-                    "Connect your Bluetooth Earbuds/Speaker to lock MyPlayer onto Bluetooth while Reels/YouTube play on Phone Speaker."
-                }
-
-            MultiOutputScenario.SCENARIO_2_MYPLAYER_SPEAKER_REELS_EARBUDS ->
-                if (pinned != null) {
-                    if (hasBt) {
-                        "100% Active Split! MyPlayer is locked to ${pinned.productName}, while YouTube/Reels automatically play in your Bluetooth Earbuds with Anti-ZigZag Sync enabled."
-                    } else {
-                        "MyPlayer is locked to ${pinned.productName}. Connect your Bluetooth Earbuds so YouTube/Reels route to your Earbuds automatically."
-                    }
-                } else {
-                    "MyPlayer is routed to Phone Speaker while Bluetooth handles YouTube/Reels."
-                }
-
-            MultiOutputScenario.SCENARIO_3_DUAL_EXTERNAL_SINKS ->
-                if (externalDevices.size >= 2 && pinned != null) {
-                    val otherSinks = externalDevices.filter { it.id != pinned.id }
-                    val otherLabel = otherSinks.firstOrNull()?.productName ?: "your second device"
-                    "Dual Device Split Active! MyPlayer is locked to ${pinned.productName}, while $otherLabel plays YouTube/Reels. You can also tap any device below to swap."
-                } else if (externalDevices.size == 1 && pinned != null) {
-                    "Currently 1 external device (${externalDevices.first().productName}) is active in Android Audio. MyPlayer is routed to ${pinned.productName} so both apps stay separated. Connect your 2nd device (AUX/USB/Dual-BT Speaker) or tap a device below to pin MyPlayer."
-                } else {
-                    "Connect both your Speaker and Earbuds, then tap your Speaker below to lock MyPlayer to it."
-                }
+        if (!hasBt && scenario == MultiOutputScenario.SCENARIO_1_MYPLAYER_BT_REELS_PHONE) {
+            return "Connect your Bluetooth Speaker to lock MyPlayer onto Bluetooth while Reels/YouTube play on Phone Speaker."
+        }
+        return if (pinned != null) {
+            "MyPlayer is locked to ${pinned.productName} with simultaneous Reels/YouTube playback enabled."
+        } else {
+            "Simultaneous Reels/YouTube playback enabled."
         }
     }
 
@@ -1000,15 +1607,15 @@ class AudioOutputRouterManager @Inject constructor(
             AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Phone Speaker"
             AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Earpiece"
             AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "Bluetooth A2DP"
-            26 -> "Bluetooth LE Audio Headset"
-            27 -> "Bluetooth LE Audio Speaker"
+            26 -> "Bluetooth LE Earbuds"
+            27 -> "Bluetooth LE Speaker"
             30 -> "Bluetooth Auracast"
-            AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Wired Headset"
+            AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Wired Earbuds"
             AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "3.5mm AUX / Headphones"
             AudioDeviceInfo.TYPE_LINE_ANALOG,
             AudioDeviceInfo.TYPE_AUX_LINE -> "AUX Line-Out Speaker"
             AudioDeviceInfo.TYPE_USB_DEVICE,
-            22 -> "USB-C DAC / Speaker"
+            22 -> "USB-C Audio / Earbuds"
             AudioDeviceInfo.TYPE_HDMI,
             AudioDeviceInfo.TYPE_HDMI_ARC,
             29 -> "HDMI / TV Audio"
@@ -1017,24 +1624,39 @@ class AudioOutputRouterManager @Inject constructor(
     }
 
     /**
-     * Opens Android 11–15's System Media Output Switcher for system/external apps (YouTube / Reels)
-     * WITHOUT passing MyPlayer's package name so changing the route to "This Phone / Phone Speaker"
-     * moves YouTube/Reels to the Phone Speaker while MyPlayer's Route Guardian keeps MyPlayer on Bluetooth!
+     * Opens Android's native System Media Output Switcher bottom sheet (using Android 14–16's
+     * official `MediaRouter2.showSystemOutputSwitcher()` API first, then legacy fallback intents)
+     * while Route Guardian keeps MyPlayer locked onto its chosen Bluetooth Speaker!
      */
     fun openSystemMediaOutputSwitcher(activityOrContext: Context) {
         if (!MULTI_OUTPUT_ENABLED) return
-        // First try programmatic live route switch to Phone Speaker if in Scenario 1
-        if (_state.value.activeScenario == MultiOutputScenario.SCENARIO_1_MYPLAYER_BT_REELS_PHONE) {
-            trySwitchSystemLiveRouteToPhoneSpeaker()
+
+        // 1. First attempt direct programmatic MediaRouter2 SYSTEM_SESSION transfer
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            initOrRebindMediaRouter2IfNeeded()
+            refreshConnectedDevicesAndApplyRouting(forceReapply = true, attemptSystemTransfer = true)
         }
 
-        // IMPORTANT: Do NOT pass MyPlayer's packageName to EXTRA_PACKAGE_NAME!
-        // Passing MyPlayer's package name scopes the Android output switcher to MyPlayer's session
-        // instead of switching the system/YouTube/Reels output route.
+        // 2. On Android 14+ (API 34–36), launch the native System Media Output Switcher dialog!
+        if (Build.VERSION.SDK_INT >= 34) {
+            val shown = runCatching {
+                MediaRouter2.getInstance(activityOrContext).showSystemOutputSwitcher()
+            }.getOrDefault(false)
+            if (shown) {
+                Toast.makeText(
+                    activityOrContext,
+                    "Pick 'Phone' or your 2nd Earbuds for Reels/YouTube — MyPlayer stays locked on its Speaker!",
+                    Toast.LENGTH_LONG
+                ).show()
+                schedulePostSwitcherReassertion()
+                return
+            }
+        }
+
+        // 3. Fallback for Android 11–13 or OEM ROMs
         val candidates = listOf(
             Intent("com.android.settings.panel.action.MEDIA_OUTPUT"),
-            Intent("com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG"),
-            Intent("android.settings.MEDIA_OUTPUT"),
+            Intent("android.settings.panel.action.VOLUME"),
             Intent(Settings.ACTION_SOUND_SETTINGS)
         )
         for (intent in candidates) {
@@ -1046,27 +1668,21 @@ class AudioOutputRouterManager @Inject constructor(
             if (launched) {
                 Toast.makeText(
                     activityOrContext,
-                    "Select 'This Phone / Speaker' for YouTube/Reels — MyPlayer stays locked to your pinned output!",
+                    "Select 'Phone' or your 2nd Earbuds for Reels/YouTube — MyPlayer stays locked on its Speaker!",
                     Toast.LENGTH_LONG
                 ).show()
-                // Schedule Route Guardian re-assertion while user interacts with the system panel
-                mainHandler.postDelayed({ refreshConnectedDevicesAndApplyRouting(forceReapply = true) }, 1200L)
-                mainHandler.postDelayed({ refreshConnectedDevicesAndApplyRouting(forceReapply = true) }, 3000L)
-                mainHandler.postDelayed({ refreshConnectedDevicesAndApplyRouting(forceReapply = true) }, 5500L)
+                schedulePostSwitcherReassertion()
                 return
             }
         }
-        Toast.makeText(
-            activityOrContext,
-            "Swipe down Quick Settings -> tap 'Media Output' -> choose 'This Phone' for Reels/YouTube.",
-            Toast.LENGTH_LONG
-        ).show()
     }
 
-    /**
-     * Opens OEM Separate App Sound / Multi-Audio settings (Samsung One UI Separate App Sound,
-     * Xiaomi HyperOS/MIUI Sound Assistant Multiple Audio Sources, OnePlus/Realme Multi-Volume).
-     */
+    private fun schedulePostSwitcherReassertion() {
+        mainHandler.postDelayed({ refreshConnectedDevicesAndApplyRouting(forceReapply = true) }, 900L)
+        mainHandler.postDelayed({ refreshConnectedDevicesAndApplyRouting(forceReapply = true) }, 2200L)
+        mainHandler.postDelayed({ refreshConnectedDevicesAndApplyRouting(forceReapply = true) }, 4500L)
+    }
+
     fun openOemSeparateAppSoundSettings(activityOrContext: Context) {
         if (!MULTI_OUTPUT_ENABLED) return
         val oemIntents = listOf(
@@ -1079,6 +1695,7 @@ class AudioOutputRouterManager @Inject constructor(
                 "com.miui.misound",
                 "com.miui.misound.HeadsetSettingsActivity"
             ),
+            Intent(Settings.ACTION_BLUETOOTH_SETTINGS),
             Intent(Settings.ACTION_SOUND_SETTINGS)
         )
         for (intent in oemIntents) {
@@ -1087,14 +1704,7 @@ class AudioOutputRouterManager @Inject constructor(
                 activityOrContext.startActivity(intent)
                 true
             }.getOrDefault(false)
-            if (ok) {
-                Toast.makeText(
-                    activityOrContext,
-                    "Turn on Separate App Sound -> Select MyPlayer -> Bluetooth Device",
-                    Toast.LENGTH_LONG
-                ).show()
-                return
-            }
+            if (ok) return
         }
     }
 }

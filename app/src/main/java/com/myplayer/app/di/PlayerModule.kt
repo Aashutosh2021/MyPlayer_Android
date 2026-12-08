@@ -577,13 +577,13 @@ class MyPlayerDeckFactory @Inject constructor(
             setMediaCodecSelector(accurateAudioMediaCodecSelector)
         }
 
-        // Always enforce standard Android AudioFocus (primary deck owns focus; auxiliary
-        // crossfade deck takes over focus immediately upon promotion in MusicService).
-        val handleFocus = isPrimary
+        // Enforce Android AudioFocus unless Separate Sound / Simultaneous Playback is active.
+        val handleStandardFocus = audioOutputRouterManager.shouldHandleStandardAudioFocus
+        val handleFocus = isPrimary && handleStandardFocus
 
         val exoPlayer = ExoPlayer.Builder(context, renderersFactory)
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ handleFocus)
-            .setHandleAudioBecomingNoisy(true)
+            .setHandleAudioBecomingNoisy(handleStandardFocus)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(mediaSourceFactory)

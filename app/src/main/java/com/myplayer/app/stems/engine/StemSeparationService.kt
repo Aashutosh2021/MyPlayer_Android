@@ -62,6 +62,7 @@ class StemSeparationService : Service() {
         private const val TAG = "StemSeparationService"
         private const val CHANNEL_ID = "myplayer_stem_separation"
         private const val NOTIFICATION_ID = 7204
+        private const val NOTIFICATION_DONE_ID = 7205
 
         const val ACTION_START = "com.myplayer.app.stems.ACTION_START"
         const val ACTION_CANCEL = "com.myplayer.app.stems.ACTION_CANCEL"
@@ -170,8 +171,9 @@ class StemSeparationService : Service() {
                     wakeLock?.acquire(20 * 60 * 1000L)
                 }
 
-                // 0. Check disk LRU cache first (0ms instant load)
-                cacheManager.getCachedTrack(trackId)?.let { cached ->
+                // 0. Check persistent stem storage first (0ms instant load by ID or Title/Artist)
+                cacheManager.findCachedTrack(trackId, title, artist)?.let { cached ->
+                    cacheManager.setLastCompletedTrackId(cached.trackId)
                     coordinator.updateState(StemSeparationState.Ready(cached))
                     stopSelfSafely()
                     return@launch
@@ -253,6 +255,7 @@ class StemSeparationService : Service() {
                 )
                 cacheManager.saveMetadata(track)
                 coordinator.updateState(StemSeparationState.Ready(track))
+                postCompletionNotification(title)
             } catch (_: CancellationException) {
                 Log.i(TAG, "Stem separation cancelled by user")
                 coordinator.reset()
@@ -292,9 +295,31 @@ class StemSeparationService : Service() {
         nm.notify(NOTIFICATION_ID, buildProgressNotification(title, text, progressPercent))
     }
 
+    private fun postCompletionNotification(songTitle: String) {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("action_url", "myplayer://stems")
+        }
+        val openPi = PendingIntent.getActivity(
+            this, 2, openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val doneNotif = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle("4 Stems Ready — $songTitle")
+            .setContentText("Saved permanently on your phone. Tap to open Stem Studio.")
+            .setAutoCancel(true)
+            .setOngoing(false)
+            .setContentIntent(openPi)
+            .build()
+        nm.notify(NOTIFICATION_DONE_ID, doneNotif)
+    }
+
     private fun buildProgressNotification(title: String, text: String, progressPercent: Int): Notification {
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("action_url", "myplayer://stems")
         }
         val openPi = PendingIntent.getActivity(
             this, 0, openIntent,

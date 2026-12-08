@@ -59,6 +59,7 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
     val context = LocalContext.current
     var showStylePicker by remember { mutableStateOf(false) }
     var showWhatsNew by remember { mutableStateOf(false) }
+    var showSeparateSoundDialog by remember { mutableStateOf(false) }
     var showDualUiTour by remember { mutableStateOf(DualUiTourPrefs.shouldShow(context)) }
 
     val navController = rememberNavController()
@@ -117,7 +118,7 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
     val isOnNowPlaying = currentRoute == Screen.NowPlaying.route
 
     // Routes where the nav bar should be hidden
-    val hideNavRoutes = setOf(Screen.NowPlaying.route, Screen.DualBud.route, Screen.SyncPlay.route, Screen.AudioPlayback.route, Screen.MyPlayerAudioLab.route, Screen.MyPlayerEqualizer.route, Screen.MyPlayerAppearance.route, Screen.RemoteNotifications.route, "playlist_detail/{playlistId}")
+    val hideNavRoutes = setOf(Screen.NowPlaying.route, Screen.DualBud.route, Screen.SyncPlay.route, Screen.AudioPlayback.route, Screen.MyPlayerAudioLab.route, Screen.MyPlayerEqualizer.route, Screen.MyPlayerAppearance.route, Screen.RemoteNotifications.route, Screen.StemStudio.route, "playlist_detail/{playlistId}")
     val showNav = currentRoute != null && !hideNavRoutes.any { currentRoute.startsWith(it.split("{")[0]) }
 
     // Unified top-level tab navigation without saveState/restoreState sub-stack hijacking
@@ -169,6 +170,12 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
             }
         )
         return
+    }
+
+    if (showSeparateSoundDialog) {
+        com.myplayer.app.ui.opentune.OpenTuneMultiOutputStudioDialog(
+            onDismiss = { showSeparateSoundDialog = false }
+        )
     }
 
     if (showWhatsNew) {
@@ -232,7 +239,10 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                 navController = navController,
                 myplayerState = myplayerState,
                 navigateToBottomTab = { route -> navigateToBottomTab(route) },
-                onOpenStylePicker = { showStylePicker = true }
+                onOpenStylePicker = { showStylePicker = true },
+                onReplayTour = { showDualUiTour = true },
+                onOpenWhatsNew = { showWhatsNew = true },
+                onOpenSeparateSound = { showSeparateSoundDialog = true }
             )
         }
     }
