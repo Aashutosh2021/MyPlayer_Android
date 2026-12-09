@@ -1,5 +1,7 @@
 package com.myplayer.app.ui.screens.home
 
+import com.myplayer.app.ui.theme.liquidGlassSurface
+
 import android.widget.Toast
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.SkipNext
@@ -411,14 +413,29 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    val isLiquidGlassTop = ThemeState.isLiquidGlassTheme
                     // 1. Shazam Recognize ("What's this song?") - debug only
                     if (com.myplayer.app.BuildConfig.DEBUG) {
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
+                                .then(
+                                    if (isLiquidGlassTop) {
+                                        Modifier.liquidGlassSurface(
+                                            borderRadius = 20.dp,
+                                            shape = CircleShape,
+                                            tintColor = Color(0x4D0C1710),
+                                            refractionStrength = 1.25f,
+                                            dispersionStrength = 1.20f,
+                                            elevation = 12.dp
+                                        )
+                                    } else {
+                                        Modifier
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                            .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
+                                    }
+                                )
                                 .clickable { showRecognizeDialog = true },
                             contentAlignment = Alignment.Center
                         ) {
@@ -435,9 +452,23 @@ fun HomeScreen(
                     Box(
                         modifier = Modifier
                             .size(40.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
+                            .then(
+                                if (isLiquidGlassTop) {
+                                    Modifier.liquidGlassSurface(
+                                        borderRadius = 20.dp,
+                                        shape = CircleShape,
+                                        tintColor = Color(0x4D0C1710),
+                                        refractionStrength = 1.25f,
+                                        dispersionStrength = 1.20f,
+                                        elevation = 12.dp
+                                    )
+                                } else {
+                                    Modifier
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                        .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
+                                }
+                            )
                             .clickable(enabled = !isLoadingRecommendations) { viewModel.refreshHomeFeed() },
                         contentAlignment = Alignment.Center
                     ) {
@@ -462,9 +493,23 @@ fun HomeScreen(
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
+                                .then(
+                                    if (isLiquidGlassTop) {
+                                        Modifier.liquidGlassSurface(
+                                            borderRadius = 20.dp,
+                                            shape = CircleShape,
+                                            tintColor = Color(0x4D0C1710),
+                                            refractionStrength = 1.25f,
+                                            dispersionStrength = 1.20f,
+                                            elevation = 12.dp
+                                        )
+                                    } else {
+                                        Modifier
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                            .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
+                                    }
+                                )
                                 .clickable { ThemeState.toggle() },
                             contentAlignment = Alignment.Center
                         ) {
@@ -495,14 +540,26 @@ fun HomeScreen(
                         .padding(bottom = 4.dp)
                 ) {
                     item {
+                        val isLiquidGlassStreak = ThemeState.isLiquidGlassTheme
                         Surface(
                             shape = streakShape,
-                            color = streakBlock?.bg ?: MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = BorderStroke(
+                            color = if (isLiquidGlassStreak) Color.Transparent else (streakBlock?.bg ?: MaterialTheme.colorScheme.surfaceContainerHigh),
+                            border = if (isLiquidGlassStreak) null else BorderStroke(
                                 if (isCrimsonStreak) 2.dp else 1.dp,
                                 streakBlock?.border ?: MaterialTheme.colorScheme.outlineVariant
                             ),
-                            modifier = Modifier.brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                            modifier = if (isLiquidGlassStreak) {
+                                Modifier.liquidGlassSurface(
+                                    borderRadius = 18.dp,
+                                    shape = streakShape,
+                                    tintColor = Color(0x500C1710),
+                                    refractionStrength = 1.15f,
+                                    dispersionStrength = 1.10f,
+                                    elevation = 10.dp
+                                )
+                            } else {
+                                Modifier.brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                            }
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -542,6 +599,7 @@ fun HomeScreen(
             ) {
                 item {
                     val tasteBlock = if (isCrimson) crimsonPosterBlock(3) else null
+                    val isLiquidGlassChip = ThemeState.isLiquidGlassTheme
                     AssistChip(
                         onClick = { viewModel.openTasteSelector() },
                         label = { Text("Music Taste", fontWeight = if (isCrimson) FontWeight.ExtraBold else FontWeight.SemiBold) },
@@ -554,15 +612,26 @@ fun HomeScreen(
                             )
                         },
                         colors = AssistChipDefaults.assistChipColors(
-                            containerColor = tasteBlock?.bg ?: MaterialTheme.colorScheme.surface,
+                            containerColor = if (isLiquidGlassChip) Color.Transparent else (tasteBlock?.bg ?: MaterialTheme.colorScheme.surface),
                             labelColor = tasteBlock?.fg ?: MaterialTheme.colorScheme.onSurface
                         ),
-                        border = BorderStroke(
+                        border = if (isLiquidGlassChip) null else BorderStroke(
                             if (isCrimson) 2.dp else 1.dp,
                             tasteBlock?.border ?: CardBorderOlive
                         ),
                         shape = chipShape,
-                        modifier = Modifier.brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                        modifier = if (isLiquidGlassChip) {
+                            Modifier.liquidGlassSurface(
+                                borderRadius = 24.dp,
+                                shape = chipShape,
+                                tintColor = Color(0x4D0C1710),
+                                refractionStrength = 1.15f,
+                                dispersionStrength = 1.10f,
+                                elevation = 10.dp
+                            )
+                        } else {
+                            Modifier.brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                        }
                     )
                 }
 
@@ -587,22 +656,37 @@ fun HomeScreen(
                         label = "textTint_$category"
                     )
 
+                    val isLiquidGlassPill = ThemeState.isLiquidGlassTheme
                     Box(
                         modifier = Modifier
-                            .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
-                            .clip(chipShape)
-                            .background(pillBg)
                             .then(
-                                when {
-                                    isCrimson -> Modifier.border(
-                                        BorderStroke(2.dp, CrimsonDayInk),
-                                        chipShape
+                                if (isLiquidGlassPill && !isSelected) {
+                                    Modifier.liquidGlassSurface(
+                                        borderRadius = 24.dp,
+                                        shape = chipShape,
+                                        tintColor = Color(0x4D0C1710),
+                                        refractionStrength = 1.15f,
+                                        dispersionStrength = 1.10f,
+                                        elevation = 10.dp
                                     )
-                                    !isSelected -> Modifier.border(
-                                        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                        chipShape
-                                    )
-                                    else -> Modifier
+                                } else {
+                                    Modifier
+                                        .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                                        .clip(chipShape)
+                                        .background(pillBg)
+                                        .then(
+                                            when {
+                                                isCrimson -> Modifier.border(
+                                                    BorderStroke(2.dp, CrimsonDayInk),
+                                                    chipShape
+                                                )
+                                                !isSelected -> Modifier.border(
+                                                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                    chipShape
+                                                )
+                                                else -> Modifier
+                                            }
+                                        )
                                 }
                             )
                             .bouncyPopClick { viewModel.selectCategory(category) }

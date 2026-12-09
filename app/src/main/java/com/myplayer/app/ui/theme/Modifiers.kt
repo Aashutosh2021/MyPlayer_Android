@@ -143,6 +143,12 @@ fun Modifier.claySurface(
             .background(backgroundColor, RectangleShape)
             .border(BorderStroke(2.dp, CrimsonDayInk), RectangleShape)
     }
+    if (ThemeState.isLiquidGlassTheme) {
+        return this.liquidGlassSurface(
+            borderRadius = borderRadius.coerceAtLeast(14.dp),
+            tintColor = Color(0x520C1410)
+        )
+    }
     return this
         .background(backgroundColor, RoundedCornerShape(borderRadius))
         .drawWithCache {
@@ -194,6 +200,15 @@ fun Modifier.clayConcave(
         return this
             .background(backgroundColor, RectangleShape)
             .border(BorderStroke(2.dp, CrimsonDayInk), RectangleShape)
+    }
+    if (ThemeState.isLiquidGlassTheme) {
+        return this.liquidGlassSurface(
+            borderRadius = borderRadius.coerceAtLeast(12.dp),
+            tintColor = Color(0x6609100C),
+            refractionStrength = 0.7f,
+            dispersionStrength = 0.7f,
+            elevation = 6.dp
+        )
     }
     return this
         .background(backgroundColor, RoundedCornerShape(borderRadius))

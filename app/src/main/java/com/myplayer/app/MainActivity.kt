@@ -100,9 +100,13 @@ class MainActivity : ComponentActivity() {
             prefs.getBoolean("dark_mode_enabled", true)
         }
         val initialPaletteRaw = prefs.getString("crimson_custom_palette", "") ?: ""
+        val initialLiquidBackdrop = com.myplayer.app.ui.theme.LiquidGlassBackdrop.fromKey(
+            prefs.getString("liquid_glass_backdrop", com.myplayer.app.ui.theme.LiquidGlassBackdrop.EMERALD_SILK.key)
+        )
         ThemeState.uiTheme = initialUiTheme
-        ThemeState.isDarkMode = initialDark
+        ThemeState.isDarkMode = if (initialUiTheme == AppUiTheme.LIQUID_GLASS) true else initialDark
         ThemeState.crimsonPalette = CrimsonCustomPalette.deserialize(initialPaletteRaw)
+        ThemeState.liquidGlassBackdrop = initialLiquidBackdrop
         com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.initFromPrefs(this)
 
         enableEdgeToEdge()
@@ -174,10 +178,14 @@ class MainActivity : ComponentActivity() {
                         settingsDataStore.setCrimsonPaletteSerialized(raw)
                     }
                 }
+                ThemeState.onLiquidGlassBackdropChanged = { backdrop ->
+                    prefs.edit().putString("liquid_glass_backdrop", backdrop.key).apply()
+                }
                 onDispose {
                     ThemeState.onThemeChanged = null
                     ThemeState.onUiThemeChanged = null
                     ThemeState.onCrimsonPaletteChanged = null
+                    ThemeState.onLiquidGlassBackdropChanged = null
                 }
             }
 

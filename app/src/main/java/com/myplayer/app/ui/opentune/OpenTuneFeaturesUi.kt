@@ -1,5 +1,7 @@
 package com.myplayer.app.ui.opentune
 
+import com.myplayer.app.ui.theme.liquidGlassSurface
+
 import androidx.compose.ui.graphics.RectangleShape
 import com.myplayer.app.ui.theme.CrimsonDayBg
 import com.myplayer.app.ui.theme.CrimsonDayInk
@@ -256,6 +258,7 @@ fun OpenTuneGroupCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isCrimsonCard = com.myplayer.app.ui.theme.ThemeState.isCrimsonTheme
+    val isLiquidGlassCard = com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme
     val effectiveBorder = border ?: if (isCrimsonCard) {
         BorderStroke(2.dp, com.myplayer.app.ui.theme.CrimsonDayInk)
     } else {
@@ -264,12 +267,25 @@ fun OpenTuneGroupCard(
     val cardShape = com.myplayer.app.ui.theme.themeShape(28.dp)
     Surface(
         shape = cardShape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = effectiveBorder,
+        color = if (isLiquidGlassCard) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
+        border = if (isLiquidGlassCard) null else effectiveBorder,
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
+            .then(
+                if (isLiquidGlassCard) {
+                    Modifier.liquidGlassSurface(
+                        borderRadius = 28.dp,
+                        shape = cardShape,
+                        tintColor = Color(0x5209130C),
+                        refractionStrength = 1.15f,
+                        dispersionStrength = 1.10f,
+                        elevation = 16.dp
+                    )
+                } else {
+                    Modifier.brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
+                }
+            )
     ) {
         Column(content = content)
     }
@@ -901,6 +917,7 @@ fun OpenTuneDaylistHeroCard(
         MaterialTheme.colorScheme.primary
     }
 
+    val isLiquidGlassHero = com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme
     val covers = songs.take(4)
     Surface(
         shape = heroShape,
@@ -908,10 +925,24 @@ fun OpenTuneDaylistHeroCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 10.dp)
-            .brutalistShadow(offsetX = 5.dp, offsetY = 5.dp)
-            .clip(heroShape)
-            .background(Brush.linearGradient(effectiveGradient))
-            .border(heroBorder, heroShape)
+            .then(
+                if (isLiquidGlassHero) {
+                    Modifier.liquidGlassSurface(
+                        borderRadius = 26.dp,
+                        shape = heroShape,
+                        tintColor = Color(0x520B1610),
+                        refractionStrength = 1.20f,
+                        dispersionStrength = 1.15f,
+                        elevation = 18.dp
+                    )
+                } else {
+                    Modifier
+                        .brutalistShadow(offsetX = 5.dp, offsetY = 5.dp)
+                        .clip(heroShape)
+                        .background(Brush.linearGradient(effectiveGradient))
+                        .border(heroBorder, heroShape)
+                }
+            )
             .bouncyPopClick(onClick = onPlayMix)
     ) {
         Row(
@@ -1122,16 +1153,35 @@ fun OpenTuneQuickPicksSection(
                 }
             }
 
+            val isLiquidGlassPicks = com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(66.dp * 4),
+                    .height(if (isLiquidGlassPicks) 68.dp * 4 else 66.dp * 4),
                 contentPadding = PaddingValues(start = 20.dp, end = 44.dp),
                 pageSpacing = 12.dp,
                 verticalAlignment = Alignment.Top
             ) { page ->
-                Column(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (isLiquidGlassPicks) {
+                                Modifier
+                                    .liquidGlassSurface(
+                                        borderRadius = 22.dp,
+                                        tintColor = Color(0x4D0A140D),
+                                        refractionStrength = 1.08f,
+                                        dispersionStrength = 1.05f,
+                                        elevation = 12.dp
+                                    )
+                                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                            } else {
+                                Modifier
+                            }
+                        )
+                ) {
                     for (i in page * 4 until minOf(page * 4 + 4, shown.size)) {
                         val song = shown[i]
                         val isPlaying = currentPlayingId != null && currentPlayingId == song.videoId

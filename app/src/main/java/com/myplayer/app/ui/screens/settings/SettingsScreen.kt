@@ -1,5 +1,7 @@
 package com.myplayer.app.ui.screens.settings
 
+import com.myplayer.app.ui.theme.liquidGlassSurface
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -2208,6 +2210,7 @@ fun SettingsScreen(
 
                 // OpenTune "Search settings" Bar
                 item(key = "search_bar") {
+                    val isLiquidGlassSearch = ThemeState.isLiquidGlassTheme
                     TextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
@@ -2225,12 +2228,25 @@ fun SettingsScreen(
                         colors = TextFieldDefaults.colors(
                             focusedIndicatorColor = Color.Transparent,
                             unfocusedIndicatorColor = Color.Transparent,
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer
+                            focusedContainerColor = if (isLiquidGlassSearch) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
+                            unfocusedContainerColor = if (isLiquidGlassSearch) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .then(
+                                if (isLiquidGlassSearch) {
+                                    Modifier.liquidGlassSurface(
+                                        borderRadius = 22.dp,
+                                        tintColor = Color(0x520A140D),
+                                        refractionStrength = 1.15f,
+                                        dispersionStrength = 1.10f,
+                                        elevation = 12.dp
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            )
                     )
                 }
 
@@ -2604,8 +2620,21 @@ private fun SongHistoryDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                                    .then(
+                                        if (ThemeState.isLiquidGlassTheme) {
+                                            Modifier.liquidGlassSurface(
+                                                borderRadius = 16.dp,
+                                                tintColor = Color(0x4D0A140D),
+                                                refractionStrength = 1.05f,
+                                                dispersionStrength = 1.0f,
+                                                elevation = 8.dp
+                                            )
+                                        } else {
+                                            Modifier
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                        }
+                                    )
                                     .clickable { onPlaySong(song) }
                                     .padding(10.dp),
                                 verticalAlignment = Alignment.CenterVertically

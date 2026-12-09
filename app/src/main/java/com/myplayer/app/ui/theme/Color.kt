@@ -22,6 +22,11 @@ enum class AppUiTheme(
         key = "crimson_poster",
         displayName = "Crimson UI",
         tagline = "Light-only Neo-Brutalist • Multi-color & sharp edges"
+    ),
+    LIQUID_GLASS(
+        key = "liquid_glass",
+        displayName = "Liquid Glass",
+        tagline = "Optical AGSL refraction • Live silk & prism rims"
     );
 
     companion object {
@@ -35,16 +40,25 @@ object ThemeState {
     var isDarkMode by mutableStateOf(true)
     var uiTheme by mutableStateOf(AppUiTheme.ORIGINAL)
     var crimsonPalette by mutableStateOf(CrimsonCustomPalette.Default)
+    var liquidGlassBackdrop by mutableStateOf(LiquidGlassBackdrop.EMERALD_SILK)
     var onThemeChanged: ((Boolean) -> Unit)? = null
     var onUiThemeChanged: ((AppUiTheme) -> Unit)? = null
     var onCrimsonPaletteChanged: ((CrimsonCustomPalette) -> Unit)? = null
+    var onLiquidGlassBackdropChanged: ((LiquidGlassBackdrop) -> Unit)? = null
 
     val isCrimsonTheme: Boolean
         get() = uiTheme == AppUiTheme.CRIMSON_POSTER
 
-    /** Crimson UI is strictly Light Mode only; Dark Mode applies exclusively to Original UI. */
+    val isLiquidGlassTheme: Boolean
+        get() = uiTheme == AppUiTheme.LIQUID_GLASS
+
+    /** Crimson UI is strictly Light Mode; Liquid Glass uses luminous dark-backdrop white ink. */
     val effectiveDarkMode: Boolean
-        get() = !isCrimsonTheme && isDarkMode
+        get() = when (uiTheme) {
+            AppUiTheme.CRIMSON_POSTER -> false
+            AppUiTheme.LIQUID_GLASS -> true
+            AppUiTheme.ORIGINAL -> isDarkMode
+        }
 
     fun toggle() {
         if (isCrimsonTheme) {
@@ -79,14 +93,27 @@ object ThemeState {
         if (theme == AppUiTheme.CRIMSON_POSTER && isDarkMode) {
             isDarkMode = false
             onThemeChanged?.invoke(false)
+        } else if (theme == AppUiTheme.LIQUID_GLASS && !isDarkMode) {
+            isDarkMode = true
+            onThemeChanged?.invoke(true)
         }
         onUiThemeChanged?.invoke(theme)
     }
 
+    @JvmName("applyLiquidGlassBackdrop")
+    fun setLiquidGlassBackdrop(backdrop: LiquidGlassBackdrop) {
+        if (liquidGlassBackdrop == backdrop) return
+        liquidGlassBackdrop = backdrop
+        onLiquidGlassBackdropChanged?.invoke(backdrop)
+    }
+
     fun toggleUiTheme() {
-        setUiTheme(
-            if (uiTheme == AppUiTheme.ORIGINAL) AppUiTheme.CRIMSON_POSTER else AppUiTheme.ORIGINAL
-        )
+        val next = when (uiTheme) {
+            AppUiTheme.ORIGINAL -> AppUiTheme.CRIMSON_POSTER
+            AppUiTheme.CRIMSON_POSTER -> AppUiTheme.LIQUID_GLASS
+            AppUiTheme.LIQUID_GLASS -> AppUiTheme.ORIGINAL
+        }
+        setUiTheme(next)
     }
 
     @JvmName("applyCrimsonPalette")

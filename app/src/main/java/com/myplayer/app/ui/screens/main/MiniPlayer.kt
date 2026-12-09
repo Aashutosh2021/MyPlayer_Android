@@ -1,5 +1,6 @@
 package com.myplayer.app.ui.screens.main
 
+import com.myplayer.app.ui.theme.liquidGlassSurface
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -164,6 +165,7 @@ fun MiniPlayer(
             }
     ) {
         val isCrimson = ThemeState.isCrimsonTheme
+        val isLiquidGlass = ThemeState.isLiquidGlassTheme
         val cardShape = if (isCrimson) RectangleShape else RoundedCornerShape(cornerRadius)
         val playBtnShape = if (isCrimson) RectangleShape else CircleShape
         val artShape = if (isCrimson) RectangleShape else RoundedCornerShape(artCorner)
@@ -180,7 +182,11 @@ fun MiniPlayer(
             Color.White.copy(alpha = lerpFloat(0.12f, 0.22f, t))
         }
         val playBtnBg = Color.White
-        val playBtnTint = if (isCrimson) CrimsonDayInk else MiniPurpleMid
+        val playBtnTint = when {
+            isCrimson -> CrimsonDayInk
+            isLiquidGlass -> ThemeState.liquidGlassBackdrop.primaryAccent
+            else -> MiniPurpleMid
+        }
         val seekActiveColor = if (isCrimson) {
             if (miniInk == CrimsonDayInk) CrimsonDayInk else CrimsonGold
         } else Color.White
@@ -198,12 +204,26 @@ fun MiniPlayer(
                         Modifier.shadow(elevation = 14.dp, shape = cardShape, spotColor = Color.Black)
                     }
                 )
-                .clip(cardShape)
-                .background(Brush.horizontalGradient(colors = cardGradient))
-                .border(
-                    width = cardBorderWidth,
-                    color = cardBorderColor,
-                    shape = cardShape
+                .then(
+                    if (isLiquidGlass) {
+                        Modifier.liquidGlassSurface(
+                            borderRadius = cornerRadius,
+                            shape = cardShape,
+                            tintColor = Color(0x520C1610),
+                            refractionStrength = 1.1f,
+                            dispersionStrength = 1.15f,
+                            elevation = 16.dp
+                        )
+                    } else {
+                        Modifier
+                            .clip(cardShape)
+                            .background(Brush.horizontalGradient(colors = cardGradient))
+                            .border(
+                                width = cardBorderWidth,
+                                color = cardBorderColor,
+                                shape = cardShape
+                            )
+                    }
                 )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },

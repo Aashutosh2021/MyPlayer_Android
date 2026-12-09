@@ -1,5 +1,6 @@
 package com.myplayer.app.ui.screens.main
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Scaffold
@@ -302,11 +303,19 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
         chromeScroll.expand()
     }
 
+    val isLiquidGlass = com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (isLiquidGlass) {
+            com.myplayer.app.ui.theme.LiquidGlassBackdropLayer(
+                backdrop = com.myplayer.app.ui.theme.ThemeState.liquidGlassBackdrop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
             .nestedScroll(chromeScroll),
-        containerColor = androidx.compose.material3.MaterialTheme.colorScheme.background,
+        containerColor = if (isLiquidGlass) Color.Transparent else androidx.compose.material3.MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (showNav) {
@@ -636,5 +645,6 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                 )
             }
         }
+    }
     }
 }

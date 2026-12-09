@@ -15,6 +15,7 @@ class DualUiThemeTest {
         assertEquals(AppUiTheme.ORIGINAL, AppUiTheme.fromKey("original"))
         assertEquals(AppUiTheme.CRIMSON_POSTER, AppUiTheme.fromKey("crimson_poster"))
         assertEquals(AppUiTheme.CRIMSON_POSTER, AppUiTheme.fromKey("CRIMSON_POSTER"))
+        assertEquals(AppUiTheme.LIQUID_GLASS, AppUiTheme.fromKey("liquid_glass"))
         assertEquals(AppUiTheme.ORIGINAL, AppUiTheme.fromKey("unknown"))
         assertEquals(AppUiTheme.ORIGINAL, AppUiTheme.fromKey(null))
     }
@@ -58,14 +59,19 @@ class DualUiThemeTest {
             assertFalse(ThemeState.isDarkMode)
             assertFalse(ThemeState.effectiveDarkMode)
 
-            // Switching back to Original UI restores Dark/Light mode toggling
+            // Toggling from Crimson UI advances to Liquid Glass (dark backdrop), then back to Original UI
+            ThemeState.toggleUiTheme()
+            assertEquals(AppUiTheme.LIQUID_GLASS, ThemeState.uiTheme)
+            assertTrue(ThemeState.isLiquidGlassTheme)
+            assertTrue(ThemeState.effectiveDarkMode)
+
             ThemeState.toggleUiTheme()
             assertEquals(AppUiTheme.ORIGINAL, ThemeState.uiTheme)
             assertFalse(ThemeState.isCrimsonTheme)
             ThemeState.setDark(true)
             assertTrue(ThemeState.isDarkMode)
             assertTrue(ThemeState.effectiveDarkMode)
-            assertEquals(listOf(AppUiTheme.CRIMSON_POSTER, AppUiTheme.ORIGINAL), uiCallbackEvents)
+            assertEquals(listOf(AppUiTheme.CRIMSON_POSTER, AppUiTheme.LIQUID_GLASS, AppUiTheme.ORIGINAL), uiCallbackEvents)
         } finally {
             ThemeState.onUiThemeChanged = prevUiCallback
             ThemeState.onThemeChanged = prevDarkCallback

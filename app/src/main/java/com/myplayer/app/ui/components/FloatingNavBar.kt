@@ -1,5 +1,6 @@
 package com.myplayer.app.ui.components
 
+import com.myplayer.app.ui.theme.liquidGlassSurface
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -306,6 +307,7 @@ private fun DockPill(
 ) {
     val isDark = ThemeState.effectiveDarkMode
     val isCrimson = ThemeState.isCrimsonTheme
+    val isLiquidGlass = ThemeState.isLiquidGlassTheme
     val pillShape = if (isCrimson) RectangleShape else RoundedCornerShape(percent = 50)
     val lensShape = if (isCrimson) RectangleShape else LENS_SHAPE
     val slotWidth = (fullWidth - DOCK_INSET * 2) / tabs.size
@@ -349,9 +351,23 @@ private fun DockPill(
                     )
                 }
             )
-            .clip(pillShape)
-            .background(glassGradient)
-            .border(BorderStroke(if (isCrimson) 2.5.dp else 1.dp, borderBrush), pillShape)
+            .then(
+                if (isLiquidGlass) {
+                    Modifier.liquidGlassSurface(
+                        borderRadius = 32.dp,
+                        shape = pillShape,
+                        tintColor = Color(0x4D0C1710),
+                        refractionStrength = 1.15f,
+                        dispersionStrength = 1.15f,
+                        elevation = 18.dp
+                    )
+                } else {
+                    Modifier
+                        .clip(pillShape)
+                        .background(glassGradient)
+                        .border(BorderStroke(if (isCrimson) 2.5.dp else 1.dp, borderBrush), pillShape)
+                }
+            )
             .pointerInput(tabs.size, folded, slotWidth) {
                 if (!folded) {
                     val slotPx = slotWidth.toPx()
@@ -622,6 +638,7 @@ private fun SearchOrb(
 ) {
     val isDark = ThemeState.effectiveDarkMode
     val isCrimson = ThemeState.isCrimsonTheme
+    val isLiquidGlass = ThemeState.isLiquidGlassTheme
     val orbShape = if (isCrimson) RectangleShape else CircleShape
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -689,9 +706,23 @@ private fun SearchOrb(
                     )
                 }
             )
-            .clip(orbShape)
-            .background(glassGradient)
-            .border(BorderStroke(if (isCrimson) 2.5.dp else 1.dp, borderBrush), orbShape)
+            .then(
+                if (isLiquidGlass) {
+                    Modifier.liquidGlassSurface(
+                        borderRadius = 29.dp,
+                        shape = orbShape,
+                        tintColor = Color(0x4D0C1710),
+                        refractionStrength = 1.2f,
+                        dispersionStrength = 1.2f,
+                        elevation = 18.dp
+                    )
+                } else {
+                    Modifier
+                        .clip(orbShape)
+                        .background(glassGradient)
+                        .border(BorderStroke(if (isCrimson) 2.5.dp else 1.dp, borderBrush), orbShape)
+                }
+            )
             .padding(DOCK_INSET)
             .clip(orbShape)
             .background(innerFill)

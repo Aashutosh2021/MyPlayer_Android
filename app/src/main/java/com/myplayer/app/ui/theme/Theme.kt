@@ -120,14 +120,57 @@ val CrimsonBrutalistShapes = Shapes(
     extraLarge = RoundedCornerShape(0.dp)
 )
 
+/** Luminous optical glass color scheme designed over live LiquidGlassBackdropLayer silk. */
+private fun liquidGlassColorScheme(backdrop: LiquidGlassBackdrop) = darkColorScheme(
+    primary                 = backdrop.primaryAccent,
+    onPrimary               = PureWhite,
+    primaryContainer        = backdrop.primaryAccent.copy(alpha = 0.28f),
+    onPrimaryContainer      = PureWhite,
+    secondary               = Color(0xFFD6E8DB),
+    onSecondary             = Color(0xFF0A140E),
+    secondaryContainer      = Color(0x52121D16),
+    onSecondaryContainer    = PureWhite,
+    tertiary                = Color(0xFFA8F568),
+    onTertiary              = Color(0xFF0A140E),
+    background              = Color.Transparent,
+    onBackground            = PureWhite,
+    surface                 = Color(0x660E1712),
+    onSurface               = PureWhite,
+    surfaceVariant          = Color(0x5C131F18),
+    onSurfaceVariant        = Color(0xCCFFFFFF),
+    surfaceContainerLowest  = Color(0x400A100C),
+    surfaceContainerLow     = Color(0x520E1712),
+    surfaceContainer        = Color(0x66121C16),
+    surfaceContainerHigh    = Color(0x7818251E),
+    surfaceContainerHighest = Color(0x8C203028),
+    outline                 = Color(0x55FFFFFF),
+    outlineVariant          = Color(0x38FFFFFF),
+    error                   = Color(0xFFFF5E5E),
+    onError                 = PureWhite,
+    errorContainer          = Color(0x664A1515),
+    onErrorContainer        = Color(0xFFFFDAD6)
+)
+
+val LiquidGlassShapes = Shapes(
+    extraSmall = RoundedCornerShape(12.dp),
+    small = RoundedCornerShape(16.dp),
+    medium = RoundedCornerShape(22.dp),
+    large = RoundedCornerShape(26.dp),
+    extraLarge = RoundedCornerShape(32.dp)
+)
+
 @Composable
 fun MyPlayerTheme(
     darkTheme: Boolean = ThemeState.isDarkMode,
     uiTheme: AppUiTheme = ThemeState.uiTheme,
     content: @Composable () -> Unit
 ) {
-    // Crimson UI is strictly Light Mode only (Dark Mode removed from Crimson UI)
-    val effectiveDarkTheme = if (uiTheme == AppUiTheme.CRIMSON_POSTER) false else darkTheme
+    // Crimson UI is strictly Light Mode; Liquid Glass uses luminous white ink over dark silk
+    val effectiveDarkTheme = when (uiTheme) {
+        AppUiTheme.CRIMSON_POSTER -> false
+        AppUiTheme.LIQUID_GLASS -> true
+        AppUiTheme.ORIGINAL -> darkTheme
+    }
 
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -163,11 +206,13 @@ fun MyPlayerTheme(
             )
         }
         AppUiTheme.CRIMSON_POSTER -> crimsonPosterColorScheme(crimsonPalette)
+        AppUiTheme.LIQUID_GLASS -> liquidGlassColorScheme(ThemeState.liquidGlassBackdrop)
     }
 
     val shapes = when (uiTheme) {
         AppUiTheme.ORIGINAL -> MaterialTheme.shapes
         AppUiTheme.CRIMSON_POSTER -> CrimsonBrutalistShapes
+        AppUiTheme.LIQUID_GLASS -> LiquidGlassShapes
     }
 
     MaterialTheme(
