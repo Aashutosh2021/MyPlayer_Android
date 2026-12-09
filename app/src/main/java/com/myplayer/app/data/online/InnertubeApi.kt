@@ -425,29 +425,12 @@ class InnertubeApi(
         try {
             val root = JSONObject(json)
 
-            // Try to extract continuation token
-            continuationToken = root
-                .optJSONObject("continuationContents")
-                ?.optJSONObject("musicShelfContinuation")
-                ?.optJSONArray("continuations")
-                ?.optJSONObject(0)
-                ?.optJSONObject("nextContinuationData")
-                ?.optString("continuation")
-                ?: root
-                    .optJSONObject("contents")
-                    ?.optJSONObject("tabbedSearchResultsRenderer")
-                    ?.optJSONArray("tabs")
-                    ?.optJSONObject(0)
-                    ?.optJSONObject("tabRenderer")
-                    ?.optJSONObject("content")
-                    ?.optJSONObject("sectionListRenderer")
-                    ?.optJSONArray("continuations")
-                    ?.optJSONObject(0)
-                    ?.optJSONObject("nextContinuationData")
-                    ?.optString("continuation")
+            // Find musicShelfRenderer contents + continuation token
+            val shelfObj = findMusicShelfObject(root)
+            val contents = shelfObj?.optJSONArray("contents") ?: return SearchPage(songs, null)
 
-            // Find musicShelfRenderer contents
-            val contents = findMusicShelfContents(root) ?: return SearchPage(songs, null)
+            // Extract continuation token from all YouTube Music Innertube locations
+            continuationToken = extractContinuationToken(root, shelfObj, contents)
 
             for (i in 0 until contents.length()) {
                 val item = contents.optJSONObject(i) ?: continue
@@ -463,7 +446,7 @@ class InnertubeApi(
         return SearchPage(songs, continuationToken?.takeIf { it.isNotBlank() })
     }
 
-    private fun findMusicShelfContents(root: JSONObject): JSONArray? {
+    private fun findMusicShelfObject(root: JSONObject): JSONObject? {
         // Normal search response path
         val tabs = root
             .optJSONObject("contents")
@@ -482,7 +465,7 @@ class InnertubeApi(
                         ?.optJSONObject("musicShelfRenderer") ?: continue
                     val shelfContents = shelf.optJSONArray("contents")
                     if (shelfContents != null && shelfContents.length() > 0) {
-                        return shelfContents
+                        return shelf
                     }
                 }
             }
@@ -492,7 +475,54 @@ class InnertubeApi(
         return root
             .optJSONObject("continuationContents")
             ?.optJSONObject("musicShelfContinuation")
-            ?.optJSONArray("contents")
+    }
+
+    private fun extractContinuationToken(
+        root: JSONObject,
+        shelfObj: JSONObject?,
+        contents: JSONArray
+    ): String? {
+        fun fromContinuationsArray(arr: JSONArray?): String? {
+            if (arr == null) return null
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val token = item.optJSONObject("nextContinuationData")?.optString("continuation")
+                    ?.takeIf { it.isNotBlank() }
+                    ?: item.optJSONObject("nextRadioContinuationData")?.optString("continuation")
+                        ?.takeIf { it.isNotBlank() }
+                if (token != null) return token
+            }
+            return null
+        }
+
+        // 1. Direct musicShelfRenderer / musicShelfContinuation continuations
+        fromContinuationsArray(shelfObj?.optJSONArray("continuations"))?.let { return it }
+
+        // 2. continuationItemRenderer inside shelf contents (modern Innertube format)
+        for (i in contents.length() - 1 downTo 0) {
+            val item = contents.optJSONObject(i) ?: continue
+            val token = item.optJSONObject("continuationItemRenderer")
+                ?.optJSONObject("continuationEndpoint")
+                ?.optJSONObject("continuationCommand")
+                ?.optString("token")
+                ?.takeIf { it.isNotBlank() }
+            if (token != null) return token
+        }
+
+        // 3. Fallback: sectionListRenderer continuations
+        val tabs = root.optJSONObject("contents")
+            ?.optJSONObject("tabbedSearchResultsRenderer")
+            ?.optJSONArray("tabs")
+        if (tabs != null) {
+            for (i in 0 until tabs.length()) {
+                val sectionList = tabs.optJSONObject(i)
+                    ?.optJSONObject("tabRenderer")
+                    ?.optJSONObject("content")
+                    ?.optJSONObject("sectionListRenderer") ?: continue
+                fromContinuationsArray(sectionList.optJSONArray("continuations"))?.let { return it }
+            }
+        }
+        return null
     }
 
     private fun parseMusicItem(renderer: JSONObject): OnlineSong? {

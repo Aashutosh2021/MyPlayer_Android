@@ -76,13 +76,13 @@ fun SignalPathInspectorDialog(
         titleContentColor = Color.White,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.GraphicEq, contentDescription = null, tint = Color(0xFF00E676))
+                Icon(Icons.Default.GraphicEq, contentDescription = null, tint = com.myplayer.app.ui.theme.Primary)
                 Spacer(Modifier.width(10.dp))
                 Column {
                     Text("Audio Signal Path", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     Text(
                         text = if (usbStatus.bitPerfectActive) "Bit-Perfect Lossless Pipeline" else "High-Precision 64-Bit DSP Pipeline",
-                        color = Color(0xFF00E676),
+                        color = com.myplayer.app.ui.theme.Primary,
                         fontSize = 12.sp
                     )
                 }
@@ -166,10 +166,10 @@ fun SignalPathInspectorDialog(
                                         .clip(themeCircleOrSquare())
                                         .clickable { onSelectPhoneHiResSampleRate(option.hz) },
                                     shape = themeCircleOrSquare(),
-                                    color = if (isSelected) Color(0xFF00E676) else Color.White.copy(alpha = 0.08f),
+                                    color = if (isSelected) com.myplayer.app.ui.theme.Primary else Color.White.copy(alpha = 0.08f),
                                     border = BorderStroke(
                                         1.dp,
-                                        if (isSelected) Color(0xFF00E676) else Color.White.copy(alpha = 0.16f)
+                                        if (isSelected) com.myplayer.app.ui.theme.Primary else Color.White.copy(alpha = 0.16f)
                                     )
                                 ) {
                                     Text(
@@ -192,7 +192,7 @@ fun SignalPathInspectorDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close", color = Color(0xFF00E676))
+                Text("Close", color = com.myplayer.app.ui.theme.Primary)
             }
         }
     )
@@ -282,7 +282,7 @@ object LyricCardExporter {
         }
 
         val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF00E676.toInt()
+            color = android.graphics.Color.WHITE
             textSize = 30f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }

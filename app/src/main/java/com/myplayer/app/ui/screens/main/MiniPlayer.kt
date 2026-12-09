@@ -114,7 +114,7 @@ fun MiniPlayer(
 
     var swipeOffsetX by remember { mutableFloatStateOf(0f) }
     var showMultiOutputDialog by remember { mutableStateOf(false) }
-    if (showMultiOutputDialog) {
+    if (showMultiOutputDialog && com.myplayer.app.playback.AudioOutputRouterManager.MULTI_OUTPUT_ENABLED) {
         com.myplayer.app.ui.opentune.OpenTuneMultiOutputStudioDialog(
             onDismiss = { showMultiOutputDialog = false }
         )
@@ -282,7 +282,9 @@ fun MiniPlayer(
                     }
 
                     // Quick Audio Output Router / Separate Sound button when MiniPlayer is expanded (debug only)
-                    if (expandedContentAlpha > 0.01f && compactControlsAlpha <= 0.01f) {
+                    if (com.myplayer.app.playback.AudioOutputRouterManager.MULTI_OUTPUT_ENABLED &&
+                        expandedContentAlpha > 0.01f && compactControlsAlpha <= 0.01f
+                    ) {
                         Box(
                             modifier = Modifier
                                 .alpha(expandedContentAlpha)

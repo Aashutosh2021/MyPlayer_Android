@@ -649,7 +649,7 @@ fun MyPlayerOnboardingFlow(
 
 
 
-                                    colors = listOf(Color(0xFF1DB954).copy(alpha = 0.16f), Color.Transparent),
+                                    colors = listOf(MyPlayerAccentGreen.copy(alpha = 0.16f), Color.Transparent),
 
 
 

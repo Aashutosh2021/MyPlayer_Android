@@ -433,7 +433,13 @@ val MyPlayerTextPrimary: Color get() = if (ThemeState.isCrimsonTheme) {
 val MyPlayerTextSecondary: Color get() = if (ThemeState.isCrimsonTheme) {
     CrimsonDayMuted
 } else if (ThemeState.isDarkMode) Color(0xFF9A9AA6) else Color(0xFF6B6B76)
-val MyPlayerAccentGreen: Color get() = if (ThemeState.isCrimsonTheme) CrimsonHeroRed else MyPlayerAppearanceThemeBridge.accentOption.color
+val MyPlayerAccentGreen: Color get() = if (ThemeState.isCrimsonTheme) {
+    CrimsonHeroRed
+} else if (!ThemeState.isDarkMode && MyPlayerAppearanceThemeBridge.accentOption == MyPlayerAccentOption.PURE_EDITORIAL) {
+    Color(0xFF17171C)
+} else {
+    MyPlayerAppearanceThemeBridge.accentOption.color
+}
 val MyPlayerAccentPurple = Color(0xFF8B5CF6)
 
 

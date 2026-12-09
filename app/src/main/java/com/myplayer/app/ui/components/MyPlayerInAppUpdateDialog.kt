@@ -83,7 +83,7 @@ import com.myplayer.app.data.update.UpdateInfo
 private val SheetBg: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayBg else Color(0xFF121318)
 private val CardBg: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDaySurface else Color(0xFF1C1E26)
 private val CardBorder: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color(0xFF2B2E3B)
-private val AccentGreen: Color get() = if (ThemeState.isCrimsonTheme) CrimsonHeroRed else Color(0xFF9CF58A)
+private val AccentGreen: Color get() = if (ThemeState.isCrimsonTheme) CrimsonHeroRed else com.myplayer.app.ui.theme.Primary
 private val AccentBlue: Color get() = if (ThemeState.isCrimsonTheme) CrimsonRoyalBlue else Color(0xFF5E9EFF)
 
 /**

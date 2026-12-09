@@ -58,6 +58,14 @@ class SeparateSoundRoutingTest {
     }
 
     @Test
+    fun separateSound_featureFlagIsDisabledWithNoActiveRoutingOverride() {
+        assertFalse(AudioOutputRouterManager.MULTI_OUTPUT_ENABLED)
+        assertFalse(AudioOutputRouterManager.isSplitOutputPinActive)
+        assertFalse(AudioOutputRouterManager.isSplitBluetoothPinActive)
+        assertEquals(1.0f, AudioOutputRouterManager.currentIndependentVolumeMultiplier, 0.0f)
+    }
+
+    @Test
     fun usbDirectAudioSink_setPreferredDeviceNull_forwardsToDelegate() {
         val delegate = FakeRecordingAudioSink()
         val controller = allocateControllerWithoutAndroidContext()
@@ -343,6 +351,30 @@ class SeparateSoundRoutingTest {
 
         assertTrue(limiter.shouldAllowTransfer(routeId, nowMs = 8200L, userInitiated = true))
         assertNull(limiter.blockedRouteId)
+    }
+
+    @Test
+    fun isDestructiveLegacyDeviceRoute_distinguishesSamsungLegacyDeviceRouteFromModernBuiltinSpeaker() {
+        val router = allocateRouterWithoutAndroidContext()
+
+        assertTrue(
+            router.isDestructiveLegacyDeviceRoute(
+                "com.android.server.media/.SystemMediaRoute2Provider:DEVICE_ROUTE",
+                sdkInt = 34
+            )
+        )
+        assertTrue(
+            router.isDestructiveLegacyDeviceRoute(
+                "com.android.server.media/.SystemMediaRoute2Provider:DEVICE_ROUTE",
+                sdkInt = 36
+            )
+        )
+        assertFalse(
+            router.isDestructiveLegacyDeviceRoute(
+                "com.android.server.media/.SystemMediaRoute2Provider:ROUTE_ID_BUILTIN_SPEAKER",
+                sdkInt = 36
+            )
+        )
     }
 
     private fun allocateRouterWithoutAndroidContext(): AudioOutputRouterManager {

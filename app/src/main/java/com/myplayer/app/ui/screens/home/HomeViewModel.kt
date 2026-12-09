@@ -344,19 +344,27 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    private var homeRefreshJob: kotlinx.coroutines.Job? = null
+
     fun refreshHomeFeed() {
-        viewModelScope.launch(Dispatchers.IO) {
-            refreshAiRecommendations()
+        homeRefreshJob?.cancel()
+        homeRefreshJob = viewModelScope.launch(Dispatchers.IO) {
+            refreshAiRecommendations(forceRefresh = true)
+            if (_hotlistSongs.value.isEmpty()) {
+                refreshTrendingMusic()
+            }
         }
     }
 
-    private suspend fun refreshAiRecommendations() {
+    private suspend fun refreshAiRecommendations(forceRefresh: Boolean = false) {
         _isLoadingRecommendations.value = true
         try {
-            val list = aiModel.generateRecommendations(limit = 45)
+            val list = aiModel.generateRecommendations(limit = 45, forceRefresh = forceRefresh)
             if (list.isNotEmpty()) {
                 _aiRecommendations.value = list
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e("HomeViewModel", "Error in HomeViewModel", e)
         } finally {

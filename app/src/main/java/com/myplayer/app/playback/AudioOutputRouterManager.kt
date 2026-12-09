@@ -180,7 +180,8 @@ class AudioOutputRouterManager @Inject constructor(
         private const val KEY_OTHER_APPS_CATEGORY = "other_apps_category"
         private const val KEY_OTHER_APPS_NAME = "other_apps_name"
         private const val NO_DEVICE_ID = -999
-        private const val MULTI_OUTPUT_ENABLED = true
+        // Separate Sound disabled for now; set true to re-enable UI and audio routing hooks.
+        const val MULTI_OUTPUT_ENABLED = false
 
         private val MAC_REGEX = Regex("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}")
         internal const val AUTO_TRANSFER_COOLDOWN_MS = 6000L
@@ -341,11 +342,19 @@ class AudioOutputRouterManager @Inject constructor(
     private var mr2TransferCallbackObj: Any? = null
     private var mr2BoundWithBtPermission: Boolean = false
 
-    // Legacy android.media.MediaRouter neutralizer state: prevents system_server MediaRouterService
-    // from firing restoreRoute(uid) -> restoreBluetoothA2dp(true) every 500ms while Reels plays.
+    // Legacy android.media.MediaRouter state:
+    // - On Android 15+ (AudioManagerBluetoothRouteController / ROUTE_ID_BUILTIN_SPEAKER), selects a
+    //   ROUTE_TYPE_USER route to neutralize MediaRouterService.restoreRoute(uid) 500ms reverts.
+    // - On Android 11–14 & Samsung One UI (LegacyBluetoothRouteController / DEVICE_ROUTE, where
+    //   MediaRouter2.transferTo(DEVICE_ROUTE) disconnects Bluetooth A2DP via removeActiveDevice),
+    //   pulses ROUTE_TYPE_LIVE_AUDIO defaultRoute while MyPlayer plays to set FOR_MEDIA=FORCE_NO_BT_A2DP
+    //   without disconnecting A2DP, routing Reels/YouTube to Built-in Speaker while MyPlayer stays on BT.
     private var legacyMediaRouterObj: Any? = null
     private var legacyNeutralCategoryObj: Any? = null
     private var legacyNeutralUserRouteObj: Any? = null
+    @Volatile
+    private var legacyForceNoBtModeActive: Boolean = false
+    private var wasLegacyForceNoBtApplied: Boolean = false
 
     private val _state = MutableStateFlow(loadInitialState())
     val state: StateFlow<AudioOutputRouterState> = _state.asStateFlow()
@@ -372,16 +381,46 @@ class AudioOutputRouterManager @Inject constructor(
         reassertMyPlayerHardwarePinOnly()
     }
 
+    private val legacyForceNoBtSnapRunnable = Runnable {
+        if (legacyForceNoBtModeActive && isMyPlayerAudioActive()) {
+            @Suppress("DEPRECATION")
+            val a2dpGlobalDefault = runCatching { audioManager.isBluetoothA2dpOn }.getOrDefault(false)
+            if (a2dpGlobalDefault) {
+                pulseLegacyForceNoBtA2dp()
+            }
+        }
+    }
+
+    private val audioPlaybackCallback = object : AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: MutableList<android.media.AudioPlaybackConfiguration>?) {
+            if (!legacyForceNoBtModeActive || !isMyPlayerAudioActive()) return
+            mainHandler.removeCallbacks(legacyForceNoBtSnapRunnable)
+            mainHandler.postDelayed(legacyForceNoBtSnapRunnable, 90L)
+            mainHandler.postDelayed(legacyForceNoBtSnapRunnable, 580L)
+        }
+    }
+
     /**
      * Route Guardian: While Separate Sound is active, verifies periodically that:
      * 1. MyPlayer's target hardware sink port ID has not changed (e.g. BT reconnect).
-     * 2. Legacy MediaRouter auto-restore stays neutralized so OS never yanks Reels every 500ms.
+     * 2. Legacy MediaRouter state stays aligned (FORCE_NO_BT_A2DP on LegacyBluetoothRouteController,
+     *    or ROUTE_TYPE_USER neutralizer on Android 15+ AudioManagerBluetoothRouteController).
      */
     private val routeGuardianRunnable = object : Runnable {
         override fun run() {
             val s = _state.value
             if (isSplitRoutingActive) {
-                ensureLegacyMediaRouterNeutralized()
+                if (legacyForceNoBtModeActive) {
+                    if (isMyPlayerAudioActive()) {
+                        @Suppress("DEPRECATION")
+                        val a2dpGlobalDefault = runCatching { audioManager.isBluetoothA2dpOn }.getOrDefault(false)
+                        if (a2dpGlobalDefault) {
+                            pulseLegacyForceNoBtA2dp()
+                        }
+                    }
+                } else {
+                    ensureLegacyMediaRouterNeutralized()
+                }
                 val rawSinks = getRawOutputSinks()
                 val targetInfo = resolveTargetAudioDeviceInfo(
                     rawSinks = rawSinks,
@@ -425,7 +464,13 @@ class AudioOutputRouterManager @Inject constructor(
     private val playerPlaybackListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying && isSplitRoutingActive) {
-                ensureLegacyMediaRouterNeutralized()
+                if (legacyForceNoBtModeActive) {
+                    mainHandler.removeCallbacks(legacyForceNoBtSnapRunnable)
+                    mainHandler.postDelayed({ if (legacyForceNoBtModeActive) pulseLegacyForceNoBtA2dp() }, 150L)
+                    mainHandler.postDelayed(legacyForceNoBtSnapRunnable, 580L)
+                } else {
+                    ensureLegacyMediaRouterNeutralized()
+                }
                 refreshConnectedDevicesAndApplyRouting(
                     forceReapply = false,
                     attemptSystemTransfer = false,
@@ -443,11 +488,11 @@ class AudioOutputRouterManager @Inject constructor(
             runCatching {
                 audioManager.registerAudioDeviceCallback(deviceCallback, mainHandler)
             }
+            runCatching {
+                audioManager.registerAudioPlaybackCallback(audioPlaybackCallback, mainHandler)
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 initOrRebindMediaRouter2IfNeeded()
-            }
-            if (isSplitRoutingActive) {
-                ensureLegacyMediaRouterNeutralized()
             }
             refreshConnectedDevicesAndApplyRouting(forceReapply = false, attemptSystemTransfer = isSplitRoutingActive)
             scheduleRouteGuardianIfNeeded()
@@ -455,6 +500,96 @@ class AudioOutputRouterManager @Inject constructor(
             currentIndependentVolumeMultiplier = 1.0f
             isSplitOutputPinActive = false
             isSplitBluetoothPinActive = false
+        }
+    }
+
+    private fun isMyPlayerAudioActive(): Boolean =
+        attachedPlayer?.isPlaying == true ||
+            auxiliaryPlayers.any { runCatching { it.isPlaying }.getOrDefault(false) } ||
+            synchronized(auxiliaryAudioTracks) {
+                auxiliaryAudioTracks.any { runCatching { it.playState == AudioTrack.PLAYSTATE_PLAYING }.getOrDefault(false) }
+            }
+
+    internal fun isDestructiveLegacyDeviceRoute(
+        routeId: String,
+        sdkInt: Int = Build.VERSION.SDK_INT
+    ): Boolean {
+        if (routeId.contains("BUILTIN_SPEAKER", ignoreCase = true)) return false
+        return sdkInt <= 34 ||
+            routeId.endsWith("DEVICE_ROUTE", ignoreCase = true) ||
+            routeId.equals("DEFAULT_ROUTE", ignoreCase = true)
+    }
+
+    private fun getOrInitLegacyUserRoute(mr: MediaRouter): MediaRouter.UserRouteInfo {
+        val cat = (legacyNeutralCategoryObj as? MediaRouter.RouteCategory)
+            ?: mr.createRouteCategory("MyPlayerSeparateSound", false).also {
+                legacyNeutralCategoryObj = it
+            }
+        val userRoute = (legacyNeutralUserRouteObj as? MediaRouter.UserRouteInfo)
+            ?: mr.createUserRoute(cat).apply {
+                name = "MyPlayer Separate Sound Pin"
+            }.also { created ->
+                mr.addUserRoute(created)
+                legacyNeutralUserRouteObj = created
+            }
+        var registered = false
+        for (i in 0 until mr.routeCount) {
+            if (mr.getRouteAt(i) === userRoute) {
+                registered = true
+                break
+            }
+        }
+        if (!registered) {
+            mr.addUserRoute(userRoute)
+        }
+        return userRoute
+    }
+
+    /**
+     * On Android 11–14 & Samsung One UI (`LegacyBluetoothRouteController`), sets
+     * `FOR_MEDIA = FORCE_NO_BT_A2DP` via `MediaRouterService.setBluetoothA2dpOn(client, false)`
+     * without disconnecting Bluetooth A2DP, so `ExoPlayer.setPreferredAudioDevice(btSink)` keeps
+     * playing on Bluetooth while Reels / YouTube / Chrome route to the Built-in Speaker.
+     */
+    private fun pulseLegacyForceNoBtA2dp() {
+        runOnMainImmediate {
+            runCatching {
+                val mr = (legacyMediaRouterObj as? MediaRouter)
+                    ?: (appContext.getSystemService(Context.MEDIA_ROUTER_SERVICE) as? MediaRouter)?.also {
+                        legacyMediaRouterObj = it
+                    } ?: return@runCatching
+                val defaultRoute = mr.defaultRoute ?: return@runCatching
+                val userRoute = getOrInitLegacyUserRoute(mr)
+                // Toggle via ROUTE_TYPE_USER first so selectRouteStatic sees oldRoute != defaultRoute
+                // and invokes IMediaRouterService.setBluetoothA2dpOn(mClient, false) over Binder.
+                mr.selectRoute(MediaRouter.ROUTE_TYPE_USER, userRoute)
+                mr.selectRoute(MediaRouter.ROUTE_TYPE_LIVE_AUDIO, defaultRoute)
+                wasLegacyForceNoBtApplied = true
+                Log.d(TAG, "Pulsed legacy FORCE_NO_BT_A2DP for Other Apps -> Built-in Speaker")
+            }.onFailure { e ->
+                Log.w(TAG, "pulseLegacyForceNoBtA2dp skipped: ${e.message}")
+            }
+        }
+    }
+
+    private fun clearLegacyForceNoBtA2dpIfNeeded() {
+        if (!wasLegacyForceNoBtApplied) return
+        wasLegacyForceNoBtApplied = false
+        runOnMainImmediate {
+            runCatching {
+                val mr = (legacyMediaRouterObj as? MediaRouter)
+                    ?: (appContext.getSystemService(Context.MEDIA_ROUTER_SERVICE) as? MediaRouter)?.also {
+                        legacyMediaRouterObj = it
+                    } ?: return@runCatching
+                for (i in 0 until mr.routeCount) {
+                    val r = mr.getRouteAt(i)
+                    if (r !== mr.defaultRoute && (r.supportedTypes and MediaRouter.ROUTE_TYPE_LIVE_AUDIO) != 0) {
+                        mr.selectRoute(MediaRouter.ROUTE_TYPE_LIVE_AUDIO, r)
+                        Log.d(TAG, "Cleared legacy FORCE_NO_BT_A2DP back to Bluetooth route ${r.name}")
+                        break
+                    }
+                }
+            }
         }
     }
 
@@ -471,33 +606,15 @@ class AudioOutputRouterManager @Inject constructor(
      * makes `MediaRouter.Client.onRestoreRoute()` a permanent no-op.
      */
     private fun ensureLegacyMediaRouterNeutralized() {
+        if (legacyForceNoBtModeActive) return
+        clearLegacyForceNoBtA2dpIfNeeded()
         runOnMainImmediate {
             runCatching {
                 val mr = (legacyMediaRouterObj as? MediaRouter)
                     ?: (appContext.getSystemService(Context.MEDIA_ROUTER_SERVICE) as? MediaRouter)?.also {
                         legacyMediaRouterObj = it
                     } ?: return@runCatching
-                val cat = (legacyNeutralCategoryObj as? MediaRouter.RouteCategory)
-                    ?: mr.createRouteCategory("MyPlayerSeparateSound", false).also {
-                        legacyNeutralCategoryObj = it
-                    }
-                val userRoute = (legacyNeutralUserRouteObj as? MediaRouter.UserRouteInfo)
-                    ?: mr.createUserRoute(cat).apply {
-                        name = "MyPlayer Separate Sound Pin"
-                    }.also { created ->
-                        mr.addUserRoute(created)
-                        legacyNeutralUserRouteObj = created
-                    }
-                var registered = false
-                for (i in 0 until mr.routeCount) {
-                    if (mr.getRouteAt(i) === userRoute) {
-                        registered = true
-                        break
-                    }
-                }
-                if (!registered) {
-                    mr.addUserRoute(userRoute)
-                }
+                val userRoute = getOrInitLegacyUserRoute(mr)
                 if (mr.getSelectedRoute(MediaRouter.ROUTE_TYPE_USER) !== userRoute) {
                     mr.selectRoute(MediaRouter.ROUTE_TYPE_USER, userRoute)
                     Log.d(TAG, "Neutralized legacy MediaRouter auto-restore via ROUTE_TYPE_USER")
@@ -509,6 +626,8 @@ class AudioOutputRouterManager @Inject constructor(
     }
 
     private fun restoreLegacyMediaRouterIfNeeded() {
+        legacyForceNoBtModeActive = false
+        clearLegacyForceNoBtA2dpIfNeeded()
         runOnMainImmediate {
             runCatching {
                 val mr = (legacyMediaRouterObj as? MediaRouter) ?: return@runCatching
@@ -569,6 +688,7 @@ class AudioOutputRouterManager @Inject constructor(
     }
 
     fun onBluetoothPermissionsResult() {
+        if (!MULTI_OUTPUT_ENABLED) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             initOrRebindMediaRouter2IfNeeded(forceRebind = true)
         }
@@ -630,7 +750,7 @@ class AudioOutputRouterManager @Inject constructor(
 
             val pref = RouteDiscoveryPreference.Builder(
                 listOf(MediaRoute2Info.FEATURE_LIVE_AUDIO),
-                false
+                true
             ).build()
             val mainExec = ContextCompat.getMainExecutor(appContext)
             mr2.registerRouteCallback(mainExec, routeCb, pref)
@@ -682,6 +802,8 @@ class AudioOutputRouterManager @Inject constructor(
     }
 
     fun attachExoPlayer(player: ExoPlayer, attributes: AudioAttributes) {
+        if (!MULTI_OUTPUT_ENABLED) return
+        auxiliaryPlayers.remove(player)
         this.attachedPlayer?.removeListener(playerPlaybackListener)
         this.attachedPlayer = player
         this.baseAudioAttributes = attributes
@@ -699,6 +821,7 @@ class AudioOutputRouterManager @Inject constructor(
     }
 
     fun applyCurrentRouteToAuxiliaryPlayer(auxPlayer: ExoPlayer) {
+        if (!MULTI_OUTPUT_ENABLED) return
         if (!auxiliaryPlayers.contains(auxPlayer)) {
             auxiliaryPlayers.add(auxPlayer)
         }
@@ -731,6 +854,7 @@ class AudioOutputRouterManager @Inject constructor(
     }
 
     fun registerAuxiliaryAudioTrack(track: AudioTrack) {
+        if (!MULTI_OUTPUT_ENABLED) return
         auxiliaryAudioTracks.add(track)
         if (!isSplitRoutingActive || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
         val current = _state.value
@@ -832,11 +956,10 @@ class AudioOutputRouterManager @Inject constructor(
 
         if (scenario == MultiOutputScenario.DEFAULT_SYSTEM) {
             isSplitBluetoothPinActive = false
+            legacyForceNoBtModeActive = false
             transferLimiter.reset()
             restoreLegacyMediaRouterIfNeeded()
             restoreDefaultSystemMediaRouteIfNeeded()
-        } else {
-            ensureLegacyMediaRouterNeutralized()
         }
 
         refreshConnectedDevicesAndApplyRouting(
@@ -872,7 +995,6 @@ class AudioOutputRouterManager @Inject constructor(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             initOrRebindMediaRouter2IfNeeded()
         }
-        ensureLegacyMediaRouterNeutralized()
 
         val current = _state.value
         val hasExplicitMyPlayerPin = current.pinnedDeviceId != null || current.pinnedCategory != null
@@ -884,7 +1006,11 @@ class AudioOutputRouterManager @Inject constructor(
                     dev.category != OutputDeviceCategory.PHONE_SPEAKER &&
                     dev.category != OutputDeviceCategory.EARPIECE
             } ?: availableDevices.firstOrNull { dev ->
-                dev.id >= 0 && !areSamePhysicalOutput(dev, route)
+                !areSamePhysicalOutput(dev, route) &&
+                    dev.category != OutputDeviceCategory.PHONE_SPEAKER &&
+                    dev.category != OutputDeviceCategory.EARPIECE
+            } ?: availableDevices.firstOrNull { dev ->
+                !areSamePhysicalOutput(dev, route)
             }
         } else null
 
@@ -935,16 +1061,29 @@ class AudioOutputRouterManager @Inject constructor(
             )
         }
 
+        val activatedStandby = if (!hasExplicitMyPlayerPin &&
+            autoComplementMyPlayer != null &&
+            autoComplementMyPlayer.id < 0 &&
+            autoComplementMyPlayer.address.isNotBlank() &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+        ) {
+            activateStandbyBluetoothSinkIfNeeded(autoComplementMyPlayer.address)
+        } else false
+
         refreshConnectedDevicesAndApplyRouting(
             forceReapply = autoComplementMyPlayer != null,
-            attemptSystemTransfer = true,
+            attemptSystemTransfer = !activatedStandby,
             userInitiated = true
         )
         scheduleRouteGuardianIfNeeded()
 
         mainHandler.postDelayed({
-            refreshConnectedDevicesAndApplyRouting(forceReapply = false, attemptSystemTransfer = false)
-        }, 500L)
+            refreshConnectedDevicesAndApplyRouting(
+                forceReapply = activatedStandby,
+                attemptSystemTransfer = activatedStandby,
+                userInitiated = activatedStandby
+            )
+        }, 550L)
     }
 
     /**
@@ -964,7 +1103,6 @@ class AudioOutputRouterManager @Inject constructor(
             applyScenario(MultiOutputScenario.DEFAULT_SYSTEM)
             return
         }
-        ensureLegacyMediaRouterNeutralized()
 
         val current = _state.value
         val rawSinks = getRawOutputSinks()
@@ -1081,7 +1219,6 @@ class AudioOutputRouterManager @Inject constructor(
             currentOtherRoute = currentOtherRoute
         ) ?: return
 
-        ensureLegacyMediaRouterNeutralized()
         val nextScenario = deriveScenarioForSelections(
             myPlayerCategory = newMyPlayerDev.category,
             otherAppsCategory = newOtherRoute.category
@@ -1220,14 +1357,15 @@ class AudioOutputRouterManager @Inject constructor(
             !current.otherAppsTargetRouteId.isNullOrBlank() ||
             current.otherAppsTargetCategory != null
         val resolvedCat = resolvedRawInfo?.let { categorizeDevice(it.type) }
-        isSplitOutputPinActive = resolvedRawInfo != null
+        val wantsMyPlayerPin = current.activeScenario != MultiOutputScenario.DEFAULT_SYSTEM ||
+            current.pinnedDeviceId != null ||
+            current.pinnedCategory != null
+        isSplitOutputPinActive = resolvedRawInfo != null || (splitActive && wantsMyPlayerPin)
         isSplitBluetoothPinActive = resolvedCat == OutputDeviceCategory.BLUETOOTH_A2DP ||
             resolvedCat == OutputDeviceCategory.BLUETOOTH_LE
         val targetDeviceId = resolvedRawInfo?.id ?: -1
 
-        if (splitActive) {
-            ensureLegacyMediaRouterNeutralized()
-        } else {
+        if (!splitActive) {
             restoreLegacyMediaRouterIfNeeded()
         }
 
@@ -1242,6 +1380,9 @@ class AudioOutputRouterManager @Inject constructor(
                     runCatching {
                         player.setAudioAttributes(baseAudioAttributes, /* handleAudioFocus = */ !current.ignoreAudioFocus)
                         player.setHandleAudioBecomingNoisy(!current.ignoreAudioFocus)
+                        for (aux in auxiliaryPlayers) {
+                            runCatching { aux.setHandleAudioBecomingNoisy(!current.ignoreAudioFocus) }
+                        }
                         lastAppliedIgnoreFocus = current.ignoreAudioFocus
                         Log.d(TAG, "Applied handleAudioFocus=${!current.ignoreAudioFocus}")
                     }.onFailure { e ->
@@ -1257,10 +1398,10 @@ class AudioOutputRouterManager @Inject constructor(
                                 for (aux in auxiliaryPlayers) {
                                     runCatching { aux.setPreferredAudioDevice(resolvedRawInfo) }
                                 }
-                            }
-                            synchronized(auxiliaryAudioTracks) {
-                                for (track in auxiliaryAudioTracks) {
-                                    runCatching { track.setPreferredDevice(resolvedRawInfo) }
+                                synchronized(auxiliaryAudioTracks) {
+                                    for (track in auxiliaryAudioTracks) {
+                                        runCatching { track.setPreferredDevice(resolvedRawInfo) }
+                                    }
                                 }
                             }
                             lastAppliedDeviceId = targetDeviceId
@@ -1320,13 +1461,58 @@ class AudioOutputRouterManager @Inject constructor(
             -1
         }
 
-        val systemRoutes: List<SystemRouteOption> = rawSystemRoutes.mapIndexed { index, opt ->
+        val systemRoutesRaw: List<SystemRouteOption> = rawSystemRoutes.mapIndexed { index, opt ->
             val selectedForOther = if (matchedExplicitIndex >= 0) {
                 index == matchedExplicitIndex
             } else {
                 opt.isSystemActiveRoute
             }
             opt.copy(isSelectedForOtherApps = selectedForOther)
+        }
+
+        val prelimSelectedOther = systemRoutesRaw.firstOrNull { it.isSelectedForOtherApps }
+        val myPlayerWantsBt = pinnedDeviceObj?.category == OutputDeviceCategory.BLUETOOTH_A2DP ||
+            pinnedDeviceObj?.category == OutputDeviceCategory.BLUETOOTH_LE ||
+            current.pinnedCategory == OutputDeviceCategory.BLUETOOTH_A2DP ||
+            current.pinnedCategory == OutputDeviceCategory.BLUETOOTH_LE ||
+            current.activeScenario == MultiOutputScenario.SCENARIO_1_MYPLAYER_BT_REELS_PHONE
+        val otherWantsSpeaker = prelimSelectedOther?.category == OutputDeviceCategory.PHONE_SPEAKER ||
+            current.otherAppsTargetCategory == OutputDeviceCategory.PHONE_SPEAKER ||
+            (prelimSelectedOther == null && current.activeScenario == MultiOutputScenario.SCENARIO_1_MYPLAYER_BT_REELS_PHONE)
+        val phoneRouteIdSample = systemRoutesRaw.firstOrNull { it.category == OutputDeviceCategory.PHONE_SPEAKER }?.routeId.orEmpty()
+        val usesLegacyForceNoBtSplit = splitActive &&
+            myPlayerWantsBt &&
+            otherWantsSpeaker &&
+            isDestructiveLegacyDeviceRoute(phoneRouteIdSample)
+
+        if (splitActive) {
+            if (usesLegacyForceNoBtSplit) {
+                legacyForceNoBtModeActive = true
+                if (isMyPlayerAudioActive()) {
+                    @Suppress("DEPRECATION")
+                    val a2dpGlobalDefault = runCatching { audioManager.isBluetoothA2dpOn }.getOrDefault(false)
+                    if (a2dpGlobalDefault || userInitiated) {
+                        mainHandler.postDelayed({
+                            if (legacyForceNoBtModeActive && isMyPlayerAudioActive()) pulseLegacyForceNoBtA2dp()
+                        }, 80L)
+                    }
+                }
+            } else {
+                legacyForceNoBtModeActive = false
+                ensureLegacyMediaRouterNeutralized()
+            }
+        }
+
+        // On LegacyBluetoothRouteController (Android 11–14 / Samsung One UI), SystemMR2Provider
+        // intentionally remains on Bluetooth so A2DP stays connected while FORCE_NO_BT_A2DP routes
+        // Reels/YouTube to Built-in Speaker whenever MyPlayer plays.
+        val systemRoutes: List<SystemRouteOption> = if (usesLegacyForceNoBtSplit && resolvedRawInfo != null) {
+            systemRoutesRaw.map { opt ->
+                val activeForOtherApps = opt.category == OutputDeviceCategory.PHONE_SPEAKER
+                opt.copy(isSystemActiveRoute = activeForOtherApps)
+            }
+        } else {
+            systemRoutesRaw
         }
 
         val selectedOtherRoute = systemRoutes.firstOrNull { it.isSelectedForOtherApps }
@@ -1342,11 +1528,13 @@ class AudioOutputRouterManager @Inject constructor(
 
         val trueDualSplit = splitActive &&
             pinnedDeviceObj != null &&
+            resolvedRawInfo != null &&
             activeSystemOtherRoute != null &&
             !areSamePhysicalOutput(pinnedDeviceObj, activeSystemOtherRoute) &&
             (selectedOtherRoute == null || selectedOtherRoute.isSystemActiveRoute)
 
         val needsManualSwitch = splitActive &&
+            !usesLegacyForceNoBtSplit &&
             pinnedDeviceObj != null &&
             !userPickedSameDevice &&
             (
@@ -1381,8 +1569,19 @@ class AudioOutputRouterManager @Inject constructor(
             hasBtPermission = hasBtPerm
         )
 
+        val promotedId = if (resolvedRawInfo != null &&
+            current.pinnedDeviceId != null &&
+            current.pinnedDeviceId < 0
+        ) {
+            prefs.edit().putInt(KEY_PINNED_DEVICE_ID, resolvedRawInfo.id).apply()
+            resolvedRawInfo.id
+        } else {
+            current.pinnedDeviceId
+        }
+
         _state.update {
             it.copy(
+                pinnedDeviceId = promotedId,
                 connectedDevices = updatedDevices,
                 systemOutputRoutes = systemRoutes,
                 activeMyPlayerOutputName = myPlayerOutputLabel,
@@ -1438,15 +1637,18 @@ class AudioOutputRouterManager @Inject constructor(
         val mr2 = (mediaRouter2Obj as? MediaRouter2) ?: MediaRouter2.getInstance(appContext).also {
             mediaRouter2Obj = it
         }
-        val sysCtrl = mr2.systemController
-        val selected = runCatching { sysCtrl.selectedRoutes }.getOrDefault(emptyList())
-        val transferable = runCatching { sysCtrl.transferableRoutes }.getOrDefault(emptyList())
+        val sysCtrl = runCatching { mr2.systemController }.getOrNull()
+            ?: runCatching { mr2.controllers.firstOrNull() }.getOrNull()
+        val selected = runCatching { sysCtrl?.selectedRoutes.orEmpty() }.getOrDefault(emptyList())
+        val transferable = runCatching { sysCtrl?.transferableRoutes.orEmpty() }.getOrDefault(emptyList())
+        val selectable = runCatching { sysCtrl?.selectableRoutes.orEmpty() }.getOrDefault(emptyList())
         val discovered = runCatching { mr2.routes }.getOrDefault(emptyList())
 
         val byId = LinkedHashMap<String, MediaRoute2Info>()
-        for (r in selected + transferable + discovered) {
+        for (r in selected + transferable + selectable + discovered) {
             if (!r.isSystemRoute && !r.id.contains("SystemMediaRoute2Provider", ignoreCase = true) &&
                 !r.id.contains("BUILTIN_SPEAKER", ignoreCase = true) &&
+                !r.id.contains("DEVICE_ROUTE", ignoreCase = true) &&
                 !r.id.contains("DEFAULT_ROUTE", ignoreCase = true) &&
                 MAC_REGEX.find(r.id) == null
             ) {
@@ -1619,18 +1821,63 @@ class AudioOutputRouterManager @Inject constructor(
                     MultiOutputScenario.DEFAULT_SYSTEM -> null
                 }
 
-            if (targetRoute != null && !isMediaRouteAlreadySelected(targetRoute, routes, selectedIds)) {
-                val now = SystemClock.elapsedRealtime()
-                if (!transferLimiter.shouldAllowTransfer(targetRoute.id, now, userInitiated)) {
-                    Log.d(TAG, "Skipped auto transferTo(${targetRoute.name}) by cooldown/breaker")
+            if (targetRoute != null) {
+                val targetCat = categorizeMediaRoute2Info(targetRoute)
+                val myPlayerWantsBluetooth = myPlayerDevice?.category == OutputDeviceCategory.BLUETOOTH_A2DP ||
+                    myPlayerDevice?.category == OutputDeviceCategory.BLUETOOTH_LE ||
+                    _state.value.pinnedCategory == OutputDeviceCategory.BLUETOOTH_A2DP ||
+                    _state.value.pinnedCategory == OutputDeviceCategory.BLUETOOTH_LE ||
+                    scenario == MultiOutputScenario.SCENARIO_1_MYPLAYER_BT_REELS_PHONE
+
+                // CRITICAL (Samsung One UI & Android 11–14 LegacyBluetoothRouteController):
+                // Never call MediaRouter2.transferTo(DEVICE_ROUTE) when MyPlayer wants Bluetooth,
+                // because LegacyBluetoothRouteController calls BluetoothAdapter.removeActiveDevice(),
+                // disconnecting AUDIO_DEVICE_OUT_BLUETOOTH_A2DP globally!
+                // Instead, ensure MyPlayer's Bluetooth A2DP sink IS active in MR2, and route Other Apps
+                // to Built-in Speaker via FORCE_NO_BT_A2DP (pulseLegacyForceNoBtA2dp).
+                if (targetCat == OutputDeviceCategory.PHONE_SPEAKER &&
+                    myPlayerWantsBluetooth &&
+                    isDestructiveLegacyDeviceRoute(targetRoute.id)
+                ) {
+                    legacyForceNoBtModeActive = true
+                    val desiredBtMac = myPlayerDevice?.address?.ifBlank { savedPinnedAddress } ?: savedPinnedAddress
+                    val reconnectBtRoute = routes.firstOrNull { r ->
+                        val c = categorizeMediaRoute2Info(r)
+                        (c == OutputDeviceCategory.BLUETOOTH_A2DP || c == OutputDeviceCategory.BLUETOOTH_LE) &&
+                            (desiredBtMac.isBlank() || r.id.contains(desiredBtMac, ignoreCase = true))
+                    }
+                    if (reconnectBtRoute != null && !isMediaRouteAlreadySelected(reconnectBtRoute, routes, selectedIds)) {
+                        val now = SystemClock.elapsedRealtime()
+                        transferInFlightUntilMs = now + 900L
+                        Log.d(TAG, "Re-activating Bluetooth A2DP sink ${reconnectBtRoute.id} for MyPlayer before FORCE_NO_BT_A2DP split")
+                        mr2.transferTo(reconnectBtRoute)
+                        mainHandler.removeCallbacks(postTransferPinReassertRunnable)
+                        mainHandler.postDelayed(postTransferPinReassertRunnable, 450L)
+                    }
+                    if (isMyPlayerAudioActive()) {
+                        mainHandler.postDelayed({
+                            if (legacyForceNoBtModeActive && isMyPlayerAudioActive()) pulseLegacyForceNoBtA2dp()
+                        }, 80L)
+                    }
                     return
                 }
-                transferInFlightUntilMs = now + 900L
-                Log.d(TAG, "Transferring SYSTEM_SESSION (Other Apps, user=$userInitiated) to route=${targetRoute.id} (${targetRoute.name})")
-                mr2.transferTo(targetRoute)
-                systemRouteMovedByMyPlayer = true
-                mainHandler.removeCallbacks(postTransferPinReassertRunnable)
-                mainHandler.postDelayed(postTransferPinReassertRunnable, 350L)
+
+                legacyForceNoBtModeActive = false
+                clearLegacyForceNoBtA2dpIfNeeded()
+
+                if (!isMediaRouteAlreadySelected(targetRoute, routes, selectedIds)) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (!transferLimiter.shouldAllowTransfer(targetRoute.id, now, userInitiated)) {
+                        Log.d(TAG, "Skipped auto transferTo(${targetRoute.name}) by cooldown/breaker")
+                        return
+                    }
+                    transferInFlightUntilMs = now + 900L
+                    Log.d(TAG, "Transferring SYSTEM_SESSION (Other Apps, user=$userInitiated) to route=${targetRoute.id} (${targetRoute.name})")
+                    mr2.transferTo(targetRoute)
+                    systemRouteMovedByMyPlayer = true
+                    mainHandler.removeCallbacks(postTransferPinReassertRunnable)
+                    mainHandler.postDelayed(postTransferPinReassertRunnable, 350L)
+                }
             }
         }.onFailure { e ->
             Log.w(TAG, "MediaRouter2 transferTo skipped: ${e.message}")
@@ -1754,10 +2001,15 @@ class AudioOutputRouterManager @Inject constructor(
         val nameLower = route.name?.toString()?.lowercase().orEmpty()
         return when {
             idUpper.contains("BUILTIN_SPEAKER") ||
+                idUpper.contains("DEVICE_ROUTE") ||
                 idUpper.contains("DEFAULT_ROUTE") ||
                 nameLower == "phone" ||
+                nameLower == "tablet" ||
                 nameLower.contains("phone speaker") ||
-                nameLower.contains("this phone") -> OutputDeviceCategory.PHONE_SPEAKER
+                nameLower.contains("tablet speaker") ||
+                nameLower.contains("built-in speaker") ||
+                nameLower.contains("this phone") ||
+                nameLower.contains("this tablet") -> OutputDeviceCategory.PHONE_SPEAKER
             idUpper.contains("WIRED") || idUpper.contains("HEADPHONE") -> OutputDeviceCategory.WIRED_AUX_HEADPHONES
             idUpper.contains("USB") -> OutputDeviceCategory.USB_DAC_SPEAKER
             idUpper.contains("BLE") -> OutputDeviceCategory.BLUETOOTH_LE
@@ -2044,7 +2296,10 @@ class AudioOutputRouterManager @Inject constructor(
 
         // 1. Exact hardware device ID match if still connected (positive OS AudioDeviceInfo IDs)
         if (pinnedId != null && pinnedId >= 0) {
-            rawSinks.firstOrNull { it.id == pinnedId }?.let { return it }
+            rawSinks.firstOrNull {
+                it.id == pinnedId &&
+                    (pinnedCategory == null || categorizeDevice(it.type) == pinnedCategory)
+            }?.let { return it }
         }
 
         // 2. Reconnected Bluetooth MAC address match (survives disconnect/reconnect port ID change)
@@ -2309,6 +2564,10 @@ class AudioOutputRouterManager @Inject constructor(
     fun openOemSeparateAppSoundSettings(activityOrContext: Context) {
         if (!MULTI_OUTPUT_ENABLED) return
         val oemIntents = listOf(
+            Intent().setClassName(
+                "com.samsung.android.setting.multisound",
+                "com.samsung.android.setting.multisound.MultiSoundSettingsActivity"
+            ),
             Intent().setClassName(
                 "com.android.settings",
                 "com.android.settings.Settings\$SeparateAppSoundSettingsActivity"

@@ -88,6 +88,54 @@ class MusicController @Inject constructor(
     // Online playback recovery & bounded retry state
     private val onlineRetryCount = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private var activeRecoveryJob: Job? = null
+    private var bufferingWatchdogJob: Job? = null
+
+    private fun cancelBufferingStallWatchdog() {
+        bufferingWatchdogJob?.cancel()
+        bufferingWatchdogJob = null
+    }
+
+    private fun scheduleBufferingStallWatchdog() {
+        bufferingWatchdogJob?.cancel()
+        bufferingWatchdogJob = scope.launch {
+            delay(9_000L)
+            withContext(Dispatchers.Main) {
+                val ctrl = mediaController ?: return@withContext
+                if (ctrl.playbackState != Player.STATE_BUFFERING || !ctrl.playWhenReady || ctrl.isPlaying) {
+                    return@withContext
+                }
+                if (activeRecoveryJob?.isActive == true) return@withContext
+                val currentItem = ctrl.currentMediaItem ?: return@withContext
+                val mediaId = currentItem.mediaId
+                val uriStr = currentItem.localConfiguration?.uri?.toString()
+                if (!isOnlineTrack(mediaId, uriStr)) return@withContext
+                val videoId = extractVideoId(mediaId, uriStr) ?: return@withContext
+                val resumePos = ctrl.currentPosition.coerceAtLeast(playbackStateManager.currentPosition.value).coerceAtLeast(0L)
+                Log.w("MusicController", "[BUFFERING_STALL_RECOVERY] Online track $videoId stalled in BUFFERING >9s at ${resumePos}ms; refreshing stream URL")
+                playbackStateManager.updateMachineState(PlaybackMachineState.RECOVERING)
+                val freshUrl = withContext(Dispatchers.IO) {
+                    runCatching { playbackSourceResolver.resolveFreshStreamUrl(videoId) }.getOrNull()
+                }
+                if (!freshUrl.isNullOrBlank()) {
+                    val activeCtrl = mediaController ?: return@withContext
+                    if (activeCtrl.currentMediaItem?.mediaId != mediaId) return@withContext
+                    val meta = activeCtrl.currentMediaItem?.mediaMetadata
+                    val freshItem = mediaItemFactory.createMediaItem(
+                        songId = mediaId.ifBlank { videoId },
+                        path = freshUrl,
+                        title = meta?.title?.toString() ?: "Online Song",
+                        artist = meta?.artist?.toString() ?: "",
+                        albumArt = meta?.artworkUri?.toString() ?: "https://img.youtube.com/vi/$videoId/hqdefault.jpg"
+                    )
+                    activeCtrl.setMediaItem(freshItem, resumePos)
+                    activeCtrl.prepare()
+                    activeCtrl.play()
+                    playbackStateManager.updatePlayingState(true)
+                    playbackErrorHandler.clearPlaybackError()
+                }
+            }
+        }
+    }
     private var currentRecoveryToken: Long = 0L
     private var isCurrentTrackAutoplayRecommendation: Boolean = false
 
@@ -377,6 +425,11 @@ class MusicController @Inject constructor(
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_BUFFERING) {
+                    scheduleBufferingStallWatchdog()
+                } else {
+                    cancelBufferingStallWatchdog()
+                }
                 if (playbackState == Player.STATE_READY) {
                     val dur = mediaController?.duration ?: 0L
                     if (dur > 0L) {
@@ -1247,6 +1300,8 @@ class MusicController @Inject constructor(
         runOnApplicationThread { controller ->
             val needsRecovery = controller.playerError != null ||
                 controller.playbackState == Player.STATE_IDLE ||
+                controller.playbackState == Player.STATE_ENDED ||
+                (controller.playbackState == Player.STATE_BUFFERING && !controller.isPlaying) ||
                 controller.mediaItemCount == 0 ||
                 playbackStateManager.playbackMachineState.value == PlaybackMachineState.FAILED
 

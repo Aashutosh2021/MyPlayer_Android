@@ -107,6 +107,8 @@ data class AudioPlaybackState(
     val eqEnabled: Boolean = false,
     val eqPreset: Eq15Preset = Eq15Preset.DEFAULT,
     val eqBandGains: List<Float> = Eq15Preset.DEFAULT.gainsDb.toList(),
+    val customEqPresets: List<Pair<String, List<Float>>> = emptyList(),
+    val activeCustomEqPresetName: String? = null,
     val systemAudioEffects: Boolean = false,
     val studioMasterClarity: Boolean = true,
     val clarityOutputPreset: ClarityOutputPreset = ClarityOutputPreset.REFERENCE,
@@ -192,6 +194,9 @@ class AudioPlaybackStore @Inject constructor(
         val EQ_ENABLED = booleanPreferencesKey("eq_enabled")
         val EQ_PRESET = stringPreferencesKey("eq_preset")
         val EQ_BANDS_CSV = stringPreferencesKey("eq_bands_csv")
+        val EQ_CUSTOM_PRESETS = stringPreferencesKey("eq_custom_presets_v1")
+        val EQ_ACTIVE_CUSTOM_PRESET = stringPreferencesKey("eq_active_custom_preset_v1")
+        val LYRICS_SCRIPT_MODE = stringPreferencesKey("lyrics_script_mode_v1")
         val SYSTEM_FX = booleanPreferencesKey("system_fx")
         val STUDIO_CLARITY = booleanPreferencesKey("studio_clarity")
         val CLARITY_PRESET = stringPreferencesKey("clarity_preset")
@@ -213,6 +218,16 @@ class AudioPlaybackStore @Inject constructor(
         val preset = runCatching { Eq15Preset.valueOf(prefs[Keys.EQ_PRESET] ?: "DEFAULT") }.getOrDefault(Eq15Preset.DEFAULT)
         val savedBands = prefs[Keys.EQ_BANDS_CSV]?.split(",")?.mapNotNull { it.toFloatOrNull() }
             ?.takeIf { it.size == 15 } ?: preset.gainsDb.toList()
+        val savedCustomPresets = prefs[Keys.EQ_CUSTOM_PRESETS]
+            ?.split(";")
+            ?.mapNotNull { entry ->
+                val parts = entry.split("|")
+                if (parts.size != 2) return@mapNotNull null
+                val pName = parts[0].trim()
+                val pBands = parts[1].split(",").mapNotNull { it.toFloatOrNull() }
+                if (pName.isNotBlank() && pBands.size == 15) pName to pBands else null
+            } ?: emptyList()
+        val activeCustomName = prefs[Keys.EQ_ACTIVE_CUSTOM_PRESET]?.takeIf { it.isNotBlank() }
 
         AudioPlaybackState(
             streamingQuality = runCatching { AudioQualityTier.valueOf(prefs[Keys.STREAM_QUALITY] ?: "DOLBY_ATMOS") }.getOrDefault(AudioQualityTier.DOLBY_ATMOS),
@@ -229,6 +244,8 @@ class AudioPlaybackStore @Inject constructor(
             eqEnabled = prefs[Keys.EQ_ENABLED] ?: false,
             eqPreset = preset,
             eqBandGains = savedBands,
+            customEqPresets = savedCustomPresets,
+            activeCustomEqPresetName = activeCustomName,
             systemAudioEffects = prefs[Keys.SYSTEM_FX] ?: false,
             studioMasterClarity = prefs[Keys.STUDIO_CLARITY] ?: true,
             clarityOutputPreset = runCatching { ClarityOutputPreset.valueOf(prefs[Keys.CLARITY_PRESET] ?: "REFERENCE") }.getOrDefault(ClarityOutputPreset.REFERENCE),
@@ -278,8 +295,67 @@ class AudioPlaybackStore @Inject constructor(
     suspend fun setEqPreset(preset: Eq15Preset) = update {
         it[Keys.EQ_PRESET] = preset.name
         it[Keys.EQ_BANDS_CSV] = preset.gainsDb.joinToString(",")
+        it.remove(Keys.EQ_ACTIVE_CUSTOM_PRESET)
         // Picking a preset must audibly apply it, even if the EQ switch was off before.
         it[Keys.EQ_ENABLED] = true
+    }
+
+    suspend fun saveCustomEqPreset(name: String, bands: List<Float>) = update { prefs ->
+        val clean = name.trim().replace("|", "").replace(";", "").take(28)
+        if (clean.isBlank()) return@update
+        val safeBands = if (bands.size == 15) {
+            bands.map { it.coerceIn(-12f, 12f) }
+        } else {
+            val stored = prefs[Keys.EQ_BANDS_CSV]?.split(",")?.mapNotNull { it.toFloatOrNull() }
+                ?.takeIf { it.size == 15 }
+            stored ?: List(15) { 0f }
+        }
+        val existing = prefs[Keys.EQ_CUSTOM_PRESETS]
+            ?.split(";")
+            ?.mapNotNull { entry ->
+                val parts = entry.split("|")
+                if (parts.size != 2) return@mapNotNull null
+                val pName = parts[0].trim()
+                val pBands = parts[1].split(",").mapNotNull { it.toFloatOrNull() }
+                if (pName.isNotBlank() && pBands.size == 15) pName to pBands else null
+            } ?: emptyList()
+        val updated = existing.filterNot { it.first.equals(clean, ignoreCase = true) } + (clean to safeBands)
+        prefs[Keys.EQ_CUSTOM_PRESETS] = updated.joinToString(";") { (n, b) -> "$n|${b.joinToString(",")}" }
+        prefs[Keys.EQ_ACTIVE_CUSTOM_PRESET] = clean
+        prefs[Keys.EQ_BANDS_CSV] = safeBands.joinToString(",")
+        prefs[Keys.EQ_ENABLED] = true
+    }
+
+    suspend fun selectCustomEqPreset(name: String, bands: List<Float>) = update { prefs ->
+        if (bands.size != 15) return@update
+        prefs[Keys.EQ_ACTIVE_CUSTOM_PRESET] = name
+        prefs[Keys.EQ_BANDS_CSV] = bands.joinToString(",")
+        prefs[Keys.EQ_ENABLED] = true
+    }
+
+    suspend fun deleteCustomEqPreset(name: String) = update { prefs ->
+        val existing = prefs[Keys.EQ_CUSTOM_PRESETS]
+            ?.split(";")
+            ?.mapNotNull { entry ->
+                val parts = entry.split("|")
+                if (parts.size != 2) return@mapNotNull null
+                val pName = parts[0].trim()
+                val pBands = parts[1].split(",").mapNotNull { it.toFloatOrNull() }
+                if (pName.isNotBlank() && pBands.size == 15) pName to pBands else null
+            } ?: emptyList()
+        val updated = existing.filterNot { it.first.equals(name, ignoreCase = true) }
+        prefs[Keys.EQ_CUSTOM_PRESETS] = updated.joinToString(";") { (n, b) -> "$n|${b.joinToString(",")}" }
+        if (prefs[Keys.EQ_ACTIVE_CUSTOM_PRESET].equals(name, ignoreCase = true)) {
+            prefs.remove(Keys.EQ_ACTIVE_CUSTOM_PRESET)
+        }
+    }
+
+    val lyricsScriptModeFlow: Flow<String> = context.audioPlaybackDataStore.data.map { prefs ->
+        prefs[Keys.LYRICS_SCRIPT_MODE] ?: "ORIGINAL"
+    }
+
+    suspend fun setLyricsScriptMode(modeName: String) = update {
+        it[Keys.LYRICS_SCRIPT_MODE] = modeName
     }
     suspend fun setEqBandGain(index: Int, gainDb: Float, currentBands: List<Float>) = update {
         if (index !in 0..14) return@update

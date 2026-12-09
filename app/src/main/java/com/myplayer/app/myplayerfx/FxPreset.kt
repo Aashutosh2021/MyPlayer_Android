@@ -64,7 +64,7 @@ data class SpatialSettings(
     val amount: Float = 1f,
     val mono: Boolean = false,
     val surround: Boolean = false,
-    val atmosModeId: String = DolbyAtmosMode.APPLE_VOCAL_360.id,
+    val atmosModeId: String = DolbyAtmosMode.STUDIO_7_1_4.id,
     val atmosObjectSeparation: Float = 0.82f,
     val atmosDomeImmersion: Float = 0.85f,
 ) {

@@ -67,7 +67,7 @@ private val StudioSurface: Color get() = if (ThemeState.isCrimsonTheme) CrimsonD
 private val StudioPlot: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDaySurfaceLow else Color(0xFF1B1D26)
 private val OutgoingAmber = Color(0xFFF5A623)
 private val IncomingCyan = Color(0xFF3FD5EB)
-private val PlayheadMint = Color(0xFF42E58B)
+private val PlayheadMint: Color get() = com.myplayer.app.ui.theme.Primary
 
 /**
  * Morphing Now Playing pill that transitions smoothly between the normal Audio Quality badge

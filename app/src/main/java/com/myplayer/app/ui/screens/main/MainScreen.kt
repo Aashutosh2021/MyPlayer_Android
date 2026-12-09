@@ -172,7 +172,7 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
         return
     }
 
-    if (showSeparateSoundDialog) {
+    if (showSeparateSoundDialog && com.myplayer.app.playback.AudioOutputRouterManager.MULTI_OUTPUT_ENABLED) {
         com.myplayer.app.ui.opentune.OpenTuneMultiOutputStudioDialog(
             onDismiss = { showSeparateSoundDialog = false }
         )
@@ -242,7 +242,11 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                 onOpenStylePicker = { showStylePicker = true },
                 onReplayTour = { showDualUiTour = true },
                 onOpenWhatsNew = { showWhatsNew = true },
-                onOpenSeparateSound = { showSeparateSoundDialog = true }
+                onOpenSeparateSound = {
+                    if (com.myplayer.app.playback.AudioOutputRouterManager.MULTI_OUTPUT_ENABLED) {
+                        showSeparateSoundDialog = true
+                    }
+                }
             )
         }
     }

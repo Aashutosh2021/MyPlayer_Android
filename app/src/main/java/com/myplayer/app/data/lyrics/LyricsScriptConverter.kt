@@ -128,9 +128,31 @@ class LyricsScriptConverter @Inject constructor(private val client: OkHttpClient
     }
 
     // ---- Tamil / Telugu / Kannada / Malayalam / Bengali / Punjabi / CJK / Cyrillic -> English Letters ----
+    private val anyToRawLatin by lazy { Transliterator.getInstance("Any-Latin") }
+
     private fun anyScriptToRomanized(line: String): String {
-        val raw = anyToLatin.transliterate(line)
-        return raw
+        val raw = runCatching { anyToRawLatin.transliterate(line) }
+            .getOrElse { runCatching { anyToLatin.transliterate(line) }.getOrDefault(line) }
+        // Convert ISO-15919 Tamil/Dravidian/Indic diacritics into readable English letters (e.g. ḻ -> zh)
+        val phonetic = raw
+            .replace("ḻ", "zh").replace("Ḻ", "Zh")
+            .replace("ṅ", "ng").replace("Ṅ", "Ng")
+            .replace("ñ", "nj").replace("Ñ", "Nj")
+            .replace("ṇ", "n").replace("Ṇ", "N")
+            .replace("ṉ", "n").replace("Ṉ", "N")
+            .replace("ṭ", "t").replace("Ṭ", "T")
+            .replace("ḍ", "d").replace("Ḍ", "D")
+            .replace("ṟ", "r").replace("Ṟ", "R")
+            .replace("ṛ", "ri").replace("Ṛ", "Ri")
+            .replace("ś", "sh").replace("Ś", "Sh")
+            .replace("ṣ", "sh").replace("Ṣ", "Sh")
+            .replace("ā", "aa").replace("Ā", "Aa")
+            .replace("ī", "ee").replace("Ī", "Ee")
+            .replace("ū", "oo").replace("Ū", "Oo")
+            .replace("ē", "e").replace("Ē", "E")
+            .replace("ō", "o").replace("Ō", "O")
+            .replace("ṁ", "m").replace("ṃ", "m").replace("ḥ", "h")
+        return runCatching { latinAscii.transliterate(phonetic) }.getOrDefault(phonetic)
             .replace("'", "")
             .replace("`", "")
             .replace(Regex("\\s{2,}"), " ")

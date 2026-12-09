@@ -424,19 +424,21 @@ object MyPlayerDeepLinkRouter {
 
             // -- 4. Multi-Device, Social, Support & Dual-UI Tour --
             "dualbud", "splitbuds" -> navTo(Screen.DualBud.route)
-            "separatesound", "multioutput", "outputrouter" -> {
-                val router = AudioOutputRouterManager.getInstance(context)
-                when (seg1) {
-                    "bt", "bluetooth", "scenario1" ->
-                        router.applyScenario(MultiOutputScenario.SCENARIO_1_MYPLAYER_BT_REELS_PHONE)
-                    "speaker", "phone", "scenario2" ->
-                        router.applyScenario(MultiOutputScenario.SCENARIO_2_MYPLAYER_SPEAKER_REELS_EARBUDS)
-                    "dual", "split", "scenario3" ->
-                        router.applyScenario(MultiOutputScenario.SCENARIO_3_DUAL_EXTERNAL_SINKS)
-                    "default", "off", "reset" ->
-                        router.applyScenario(MultiOutputScenario.DEFAULT_SYSTEM)
+            "separatesound", "separate-sound", "multioutput", "multi-output", "outputrouter", "output-router" -> {
+                if (AudioOutputRouterManager.MULTI_OUTPUT_ENABLED) {
+                    val router = AudioOutputRouterManager.getInstance(context)
+                    when (seg1) {
+                        "bt", "bluetooth", "scenario1" ->
+                            router.applyScenario(MultiOutputScenario.SCENARIO_1_MYPLAYER_BT_REELS_PHONE)
+                        "speaker", "phone", "scenario2" ->
+                            router.applyScenario(MultiOutputScenario.SCENARIO_2_MYPLAYER_SPEAKER_REELS_EARBUDS)
+                        "dual", "split", "scenario3" ->
+                            router.applyScenario(MultiOutputScenario.SCENARIO_3_DUAL_EXTERNAL_SINKS)
+                        "default", "off", "reset" ->
+                            router.applyScenario(MultiOutputScenario.DEFAULT_SYSTEM)
+                    }
+                    onOpenSeparateSound()
                 }
-                onOpenSeparateSound()
             }
             "syncplay", "jam", "party", "meld" -> {
                 val queryCode = uri.getQueryParameter("code")?.trim()?.uppercase()?.take(8).orEmpty()

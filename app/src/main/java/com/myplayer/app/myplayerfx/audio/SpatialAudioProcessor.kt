@@ -34,20 +34,20 @@ enum class SpatialMode { Crossfeed, Speakers }
  * - [CONCERT_HALL]: Wide 7.1.4 concert dome with cross-coupled acoustic hall reflections and height air.
  */
 enum class DolbyAtmosMode(val id: String, val label: String, val subtitle: String) {
-    APPLE_VOCAL_360(
-        id = "apple_vocal_360",
-        label = "Apple Spatial 360°",
-        subtitle = "Lead vocal locked at 0° front while backing vocals & harmonies revolve 360° around & behind you"
-    ),
     STUDIO_7_1_4(
         id = "studio_7_1_4",
-        label = "Studio 7.1.4",
-        subtitle = "Fixed 7.1.4 Dolby Atmos studio speaker bed + overhead height dome without continuous rotation"
+        label = "Dolby 7.1.4",
+        subtitle = "Lead vocals stay centered in crisp stereo while instruments spread across fixed 7.1.4 surround & height speakers (no revolving)"
     ),
     CONCERT_HALL(
         id = "concert_hall",
         label = "Concert Dome",
         subtitle = "Expansive 7.1.4 hall envelopment with deep rear reflections and elevated overhead air"
+    ),
+    APPLE_VOCAL_360(
+        id = "apple_vocal_360",
+        label = "Spatial 360° Orbit",
+        subtitle = "Lead vocal locked at 0° front while backing vocals & harmonies revolve 360° around & behind you"
     );
 
     companion object {
@@ -698,13 +698,17 @@ class SpatialAudioProcessor(private val service: AudioFxService) : AudioProcesso
             val airMid = (airL + airR) * 0.5f
             val airSide = (airL - airR) * 0.5f
 
-            // Lead Vocal Stem: high-coherence phantom center locked at 0° in front of listener
+            // Lead Vocal Stem: high-coherence phantom center locked dead-center in crisp stereo
             val leadCenterDry = coreMid * smoothLeadMask + airMid * (smoothLeadMask * 0.85f)
             val leadFront = leadConcha.process(leadCenterDry)
             frontRing[frontWrite] = leadFront
             val frontEarly = frontRing[(frontWrite - tapFrontCenter) and (FRONT_RING_SIZE - 1)]
             frontWrite = (frontWrite + 1) and (FRONT_RING_SIZE - 1)
-            val anchoredLead = leadFront * 0.94f + frontEarly * (0.11f * immersion)
+            val anchoredLead = if (mode == DolbyAtmosMode.STUDIO_7_1_4) {
+                leadFront * 0.98f + frontEarly * (0.06f * immersion)
+            } else {
+                leadFront * 0.94f + frontEarly * (0.11f * immersion)
+            }
 
             // Secondary / Backing-Vocal Object Stem (off-center vocal residual + stereo backing harmonies)
             // Quadrature all-pass makes the object orthogonal to direct L/R so energy never cancels on either side

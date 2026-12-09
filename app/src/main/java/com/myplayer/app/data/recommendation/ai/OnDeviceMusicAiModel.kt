@@ -12,6 +12,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Calendar
 import java.util.Locale
 import javax.inject.Inject
@@ -322,7 +323,7 @@ class OnDeviceMusicAiModel @Inject constructor(
         val topSpotifyTracks = rankedEntries
             .filter { !it.videoId.matches(youtubeIdRegex) && it.title.isNotBlank() }
             .distinctBy { "${it.title.lowercase().trim()}_${it.artist.lowercase().trim()}" }
-            .take(6)
+            .take(3)
 
         val artistScores = mutableMapOf<String, Double>()
         // Give user's explicitly selected artists the highest base affinity!
@@ -339,9 +340,9 @@ class OnDeviceMusicAiModel @Inject constructor(
         }
 
         // Mix user-selected artists (shuffled for fresh variety every refresh) + learned top artists
-        val queryArtists = (chosenArtists.shuffled().take(4) + artistScores.entries.sortedByDescending { it.value }.map { it.key })
+        val queryArtists = (chosenArtists.shuffled().take(3) + artistScores.entries.sortedByDescending { it.value }.map { it.key })
             .distinct()
-            .take(5)
+            .take(4)
 
         // Build Language + Genre discovery queries from user's explicit selection
         val tasteDiscoveryQueries = buildList {
@@ -360,7 +361,7 @@ class OnDeviceMusicAiModel @Inject constructor(
                     add("Top $genre songs hits")
                 }
             }
-        }.take(4)
+        }.take(2)
 
         val candidatePool = java.util.concurrent.ConcurrentHashMap<String, OnlineSong>()
         val graphBonusMap = java.util.concurrent.ConcurrentHashMap<String, Float>()
@@ -380,57 +381,65 @@ class OnDeviceMusicAiModel @Inject constructor(
 
         coroutineScope {
             val jobs = buildList {
-                // 1. User-Selected Artists + Learned Artists
+                // 1. User-Selected Artists + Learned Artists (bounded with 4.5s timeout so Home refresh never stalls)
                 queryArtists.forEachIndexed { idx, artist ->
                     add(async {
-                        try {
-                            val isChosen = chosenArtists.any { it.equals(artist, ignoreCase = true) }
-                            val langHint = chosenLanguages.firstOrNull() ?: ""
-                            val q = if (isChosen) "$artist best songs" else "$artist $langHint songs".trim()
-                            val tracks = innertubeApi.search(q, filtered = true).songs
-                            val baseWeight = if (isChosen) 11.5f else (6.0f / (idx + 1))
-                            tracks.take(8).forEachIndexed { rankIdx, track ->
-                                registerCandidate(track, baseWeight * (1.0f - rankIdx * 0.06f))
-                            }
-                        } catch (_: Exception) {}
+                        withTimeoutOrNull(4_500L) {
+                            try {
+                                val isChosen = chosenArtists.any { it.equals(artist, ignoreCase = true) }
+                                val langHint = chosenLanguages.firstOrNull() ?: ""
+                                val q = if (isChosen) "$artist best songs" else "$artist $langHint songs".trim()
+                                val tracks = innertubeApi.search(q, filtered = true).songs
+                                val baseWeight = if (isChosen) 11.5f else (6.0f / (idx + 1))
+                                tracks.take(8).forEachIndexed { rankIdx, track ->
+                                    registerCandidate(track, baseWeight * (1.0f - rankIdx * 0.06f))
+                                }
+                            } catch (_: Exception) {}
+                        }
                     })
                 }
 
                 // 2. User-Selected Language + Genre mixes
                 tasteDiscoveryQueries.forEachIndexed { idx, query ->
                     add(async {
-                        try {
-                            val tracks = innertubeApi.search(query, filtered = true).songs
-                            tracks.take(10).forEachIndexed { rankIdx, track ->
-                                registerCandidate(track, (9.0f - idx) * (1.0f - rankIdx * 0.05f))
-                            }
-                        } catch (_: Exception) {}
+                        withTimeoutOrNull(4_500L) {
+                            try {
+                                val tracks = innertubeApi.search(query, filtered = true).songs
+                                tracks.take(10).forEachIndexed { rankIdx, track ->
+                                    registerCandidate(track, (9.0f - idx) * (1.0f - rankIdx * 0.05f))
+                                }
+                            } catch (_: Exception) {}
+                        }
                     })
                 }
 
                 // 3. Spotify-seeded tracks
                 topSpotifyTracks.forEachIndexed { idx, spEntry ->
                     add(async {
-                        try {
-                            val query = "${spEntry.title} ${spEntry.artist}".trim()
-                            val matchedSong = innertubeApi.search(query, filtered = true).songs.firstOrNull()
-                            if (matchedSong != null) {
-                                registerCandidate(matchedSong, (12.0f - idx).coerceAtLeast(5.0f))
-                            }
-                        } catch (_: Exception) {}
+                        withTimeoutOrNull(4_500L) {
+                            try {
+                                val query = "${spEntry.title} ${spEntry.artist}".trim()
+                                val matchedSong = innertubeApi.search(query, filtered = true).songs.firstOrNull()
+                                if (matchedSong != null) {
+                                    registerCandidate(matchedSong, (12.0f - idx).coerceAtLeast(5.0f))
+                                }
+                            } catch (_: Exception) {}
+                        }
                     })
                 }
 
                 // 4. Collaborative Radio on top played seeds
                 topSeeds.forEachIndexed { idx, seedId ->
                     add(async {
-                        try {
-                            val radio = innertubeApi.getUpNext(seedId)
-                            val seedWeight = 6.5f / (idx + 1)
-                            radio.take(12).forEachIndexed { rankIdx, track ->
-                                registerCandidate(track, seedWeight * (1.0f - rankIdx / 16.0f))
-                            }
-                        } catch (_: Exception) {}
+                        withTimeoutOrNull(4_500L) {
+                            try {
+                                val radio = innertubeApi.getUpNext(seedId)
+                                val seedWeight = 6.5f / (idx + 1)
+                                radio.take(12).forEachIndexed { rankIdx, track ->
+                                    registerCandidate(track, seedWeight * (1.0f - rankIdx / 16.0f))
+                                }
+                            } catch (_: Exception) {}
+                        }
                     })
                 }
             }

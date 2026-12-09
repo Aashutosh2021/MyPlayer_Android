@@ -356,18 +356,23 @@ class MasterAudioDspProcessor @Inject constructor() : BaseAudioProcessor() {
         // Overlapping low-frequency biquads (25Hz, 40Hz, 63Hz, 100Hz, 160Hz) sum by +2..4 dB
         // beyond any single slider peak. Compensate headroom on BOTH Kotlin and Native C++ engines
         // so boosting bass > +5 dB stays punchy and clean without digital clipping or vocal ducking!
+        val bassPeak = if (kotlinActive) (0..4).maxOfOrNull { kotlinGains[it] } ?: 0f else 0f
         val bassBandOverlapDb = if (kotlinActive) {
-            val boostedBassCount = (0..4).count { kotlinGains[it] > 3.5f }
-            val bassPeak = (0..4).maxOfOrNull { kotlinGains[it] } ?: 0f
+            val boostedBassCount = (0..4).count { kotlinGains[it] > 3.0f }
+            val clarityBassStackDb = if (effectiveClarity && bassPeak > 4.0f) 2.2f else 0f
             when {
-                bassPeak > 5.0f && boostedBassCount >= 2 -> ((bassPeak - 4.0f) * 0.45f).coerceIn(0f, 3.5f)
-                bassPeak > 5.0f -> ((bassPeak - 5.0f) * 0.35f).coerceIn(0f, 2.5f)
+                bassPeak > 4.5f && boostedBassCount >= 2 ->
+                    (((bassPeak - 3.5f) * 0.55f) + clarityBassStackDb).coerceIn(0f, 5.5f)
+                bassPeak > 4.5f ->
+                    (((bassPeak - 4.5f) * 0.45f) + clarityBassStackDb).coerceIn(0f, 4.0f)
                 else -> 0f
             }
         } else 0f
         val autoHeadroomDb = when {
             kotlinActive && audioLabAutoPreamp -> -(maxBoost + bassBandOverlapDb)
-            // Even when manual preamp is selected, protect against extreme > +5 dB bass clipping
+            // Even when manual preamp or 15-band EQ is used, pull back full bass boost > +5 dB
+            // before the biquad & limiter stages so heavy bass stays clean and punchy with zero clipping!
+            kotlinActive && bassPeak > 5.0f -> -(bassPeak + bassBandOverlapDb)
             kotlinActive && bassBandOverlapDb > 0f -> -bassBandOverlapDb
             else -> 0f
         }

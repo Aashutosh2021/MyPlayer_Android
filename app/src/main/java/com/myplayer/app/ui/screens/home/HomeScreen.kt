@@ -1468,7 +1468,7 @@ private fun JumpBackInCard(
                     modifier = Modifier
                         .size(6.dp)
                         .clip(themeCircleOrSquare())
-                        .background(block?.badgeFg ?: Color(0xFF34D399))
+                        .background(block?.badgeFg ?: MaterialTheme.colorScheme.primary)
                 )
                 Text(
                     text = "Recent",

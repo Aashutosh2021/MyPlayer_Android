@@ -453,7 +453,7 @@ fun OpenTuneNavRow(
                             .padding(end = 8.dp)
                             .size(8.dp)
                             .clip(themeCircleOrSquare())
-                            .background(Color(0xFF34D399))
+                            .background(MaterialTheme.colorScheme.primary)
                     )
                 }
                 if (value != null) {
@@ -898,7 +898,7 @@ fun OpenTuneDaylistHeroCard(
     val badgeAccent = if (isCrimson) {
         com.myplayer.app.ui.theme.CrimsonGold
     } else {
-        Color(0xFFD2F83A)
+        MaterialTheme.colorScheme.primary
     }
 
     val covers = songs.take(4)
@@ -2529,7 +2529,7 @@ fun OpenTuneReplayDialog(
                                 text = selectedRange.uppercase() + " REPLAY",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFFD2F83A),
+                                color = MaterialTheme.colorScheme.primary,
                                 letterSpacing = 1.sp
                             )
                             Spacer(Modifier.height(8.dp))
@@ -2764,7 +2764,7 @@ fun OpenTuneMultiOutputStudioDialog(
                     // Active Dual-Stream Status Card + Permission & Quick Actions
                     item {
                         val indicatorColor = when {
-                            state.isTrueDualSplitActive -> Color(0xFF10B981)
+                            state.isTrueDualSplitActive -> MaterialTheme.colorScheme.primary
                             state.needsManualSystemRouteSwitch -> Color(0xFFF59E0B)
                             else -> MaterialTheme.colorScheme.primary
                         }
@@ -2796,7 +2796,9 @@ fun OpenTuneMultiOutputStudioDialog(
                                         modifier = Modifier.weight(1f)
                                     )
                                     if (state.pinnedDeviceId != null ||
+                                        state.pinnedCategory != null ||
                                         !state.otherAppsTargetRouteId.isNullOrBlank() ||
+                                        state.otherAppsTargetCategory != null ||
                                         state.activeScenario != com.myplayer.app.playback.MultiOutputScenario.DEFAULT_SYSTEM
                                     ) {
                                         Spacer(Modifier.width(8.dp))
@@ -2864,7 +2866,7 @@ fun OpenTuneMultiOutputStudioDialog(
                                                 text = state.activeOtherAppsOutputName,
                                                 style = MaterialTheme.typography.labelLarge,
                                                 fontWeight = FontWeight.Bold,
-                                                color = if (state.isTrueDualSplitActive) Color(0xFF10B981)
+                                                color = if (state.isTrueDualSplitActive) MaterialTheme.colorScheme.primary
                                                 else MaterialTheme.colorScheme.onSurface,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis

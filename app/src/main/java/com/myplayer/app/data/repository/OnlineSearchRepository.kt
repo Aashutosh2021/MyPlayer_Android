@@ -20,7 +20,7 @@ class OnlineSearchRepository @Inject constructor(
 ) {
     fun search(query: String, broadSearch: Boolean = false): Flow<PagingData<OnlineSong>> {
         return Pager(
-            config = PagingConfig(pageSize = 20, enablePlaceholders = false),
+            config = PagingConfig(pageSize = 20, prefetchDistance = 5, initialLoadSize = 20, enablePlaceholders = false),
             pagingSourceFactory = { InnertubeSearchPagingSource(innertubeApi, query, broadSearch) }
         ).flow
     }

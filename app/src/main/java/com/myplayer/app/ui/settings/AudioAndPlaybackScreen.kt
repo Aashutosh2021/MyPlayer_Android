@@ -123,6 +123,9 @@ fun AudioAndPlaybackScreen(
                 state = state,
                 onToggleEq = { scope.launch { store.setEqEnabled(it) } },
                 onSelectPreset = { scope.launch { store.setEqPreset(it) } },
+                onSaveCustomPreset = { name, bands -> scope.launch { store.saveCustomEqPreset(name, bands) } },
+                onSelectCustomPreset = { name, bands -> scope.launch { store.selectCustomEqPreset(name, bands) } },
+                onDeleteCustomPreset = { name -> scope.launch { store.deleteCustomEqPreset(name) } },
                 onBandChange = { idx, db -> scope.launch { store.setEqBandGain(idx, db, state.eqBandGains) } },
                 onReset = { scope.launch { store.setEqPreset(Eq15Preset.DEFAULT) } },
                 onBack = { currentSubScreen = SubScreen.MAIN }
@@ -867,10 +870,15 @@ private fun Equalizer15BandScreen(
     state: AudioPlaybackState,
     onToggleEq: (Boolean) -> Unit,
     onSelectPreset: (Eq15Preset) -> Unit,
+    onSaveCustomPreset: (String, List<Float>) -> Unit,
+    onSelectCustomPreset: (String, List<Float>) -> Unit,
+    onDeleteCustomPreset: (String) -> Unit,
     onBandChange: (Int, Float) -> Unit,
     onReset: () -> Unit,
     onBack: () -> Unit
 ) {
+    var showSaveCustomDialog by remember { mutableStateOf(false) }
+    var customPresetDraftName by remember { mutableStateOf("") }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -1026,21 +1034,78 @@ private fun Equalizer15BandScreen(
                 }
             }
 
-            // Presets FlowRow
+            // Presets FlowRow + Save Custom Preset
             item {
-                Text(
-                    "Presets",
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Presets",
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    TextButton(
+                        onClick = {
+                            customPresetDraftName = state.activeCustomEqPresetName ?: ""
+                            showSaveCustomDialog = true
+                        }
+                    ) {
+                        Text(
+                            "+ Save Custom",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                if (state.customEqPresets.isNotEmpty()) {
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(bottom = 10.dp)
+                    ) {
+                        state.customEqPresets.forEach { (presetName, presetBands) ->
+                            val isCustomSelected = state.activeCustomEqPresetName.equals(presetName, ignoreCase = true)
+                            FilterChip(
+                                selected = isCustomSelected,
+                                onClick = { onSelectCustomPreset(presetName, presetBands) },
+                                label = { Text("★ $presetName") },
+                                trailingIcon = {
+                                    Text(
+                                        text = "×",
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .clickable { onDeleteCustomPreset(presetName) }
+                                            .padding(horizontal = 4.dp)
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = isCustomSelected,
+                                    borderColor = MaterialTheme.colorScheme.outlineVariant,
+                                    selectedBorderColor = MaterialTheme.colorScheme.primary
+                                )
+                            )
+                        }
+                    }
+                }
+
                 @OptIn(ExperimentalLayoutApi::class)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Eq15Preset.entries.forEach { preset ->
-                        val isSelected = state.eqPreset == preset
+                        val isSelected = state.activeCustomEqPresetName == null && state.eqPreset == preset
                         FilterChip(
                             selected = isSelected,
                             onClick = { onSelectPreset(preset) },
@@ -1059,6 +1124,46 @@ private fun Equalizer15BandScreen(
                             )
                         )
                     }
+                }
+
+                if (showSaveCustomDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showSaveCustomDialog = false },
+                        title = { Text("Save Custom EQ Preset", fontWeight = FontWeight.Bold) },
+                        text = {
+                            Column {
+                                Text(
+                                    "Save your current 15-band equalizer curve so you can reuse it anytime.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                OutlinedTextField(
+                                    value = customPresetDraftName,
+                                    onValueChange = { if (it.length <= 28) customPresetDraftName = it },
+                                    singleLine = true,
+                                    placeholder = { Text("e.g. Deep Bass Night") },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(
+                                enabled = customPresetDraftName.trim().isNotEmpty(),
+                                onClick = {
+                                    onSaveCustomPreset(customPresetDraftName.trim(), state.eqBandGains)
+                                    showSaveCustomDialog = false
+                                }
+                            ) {
+                                Text("Save", fontWeight = FontWeight.Bold)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showSaveCustomDialog = false }) {
+                                Text("Cancel")
+                            }
+                        }
+                    )
                 }
             }
 

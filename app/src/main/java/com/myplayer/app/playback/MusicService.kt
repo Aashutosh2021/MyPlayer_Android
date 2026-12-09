@@ -514,48 +514,63 @@ class MusicService : MediaSessionService() {
                     @Suppress("DEPRECATION")
                     intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT)
                 }
-                if (keyEvent != null &&
-                    keyEvent.action == android.view.KeyEvent.ACTION_DOWN &&
-                    keyEvent.repeatCount == 0
-                ) {
-                    when (keyEvent.keyCode) {
+                if (keyEvent != null) {
+                    val isMultiTapKey = when (keyEvent.keyCode) {
                         android.view.KeyEvent.KEYCODE_HEADSETHOOK,
-                        android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                            headsetTapCount++
-                            headsetTapRunnable?.let { headsetTapHandler.removeCallbacks(it) }
-                            val activePlayer = session.player
-                            val dispatch = Runnable {
-                                val taps = headsetTapCount
-                                headsetTapCount = 0
-                                when {
-                                    taps == 1 -> {
-                                        if (activePlayer.isPlaying) activePlayer.pause() else activePlayer.play()
+                        android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                        android.view.KeyEvent.KEYCODE_MEDIA_PLAY,
+                        android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> true
+                        else -> false
+                    }
+                    val isSkipKey = keyEvent.keyCode == android.view.KeyEvent.KEYCODE_MEDIA_NEXT ||
+                        keyEvent.keyCode == android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS
+
+                    if (isMultiTapKey || isSkipKey) {
+                        // Consume ACTION_UP too so Media3's default handler doesn't double-fire or cancel taps
+                        if (keyEvent.action == android.view.KeyEvent.ACTION_UP) {
+                            return true
+                        }
+                        if (keyEvent.action == android.view.KeyEvent.ACTION_DOWN && keyEvent.repeatCount == 0) {
+                            when {
+                                isMultiTapKey -> {
+                                    headsetTapCount++
+                                    headsetTapRunnable?.let { headsetTapHandler.removeCallbacks(it) }
+                                    val activePlayer = session.player
+                                    val dispatch = Runnable {
+                                        val taps = headsetTapCount
+                                        headsetTapCount = 0
+                                        when {
+                                            taps == 1 -> {
+                                                if (activePlayer.isPlaying) activePlayer.pause() else activePlayer.play()
+                                            }
+                                            taps == 2 -> {
+                                                activePlayer.seekToNext()
+                                            }
+                                            taps >= 3 -> {
+                                                activePlayer.seekToPrevious()
+                                            }
+                                        }
                                     }
-                                    taps == 2 -> {
-                                        activePlayer.seekToNext()
-                                    }
-                                    taps >= 3 -> {
-                                        activePlayer.seekToPrevious()
-                                    }
+                                    headsetTapRunnable = dispatch
+                                    // 500ms window reliably captures Bluetooth AVRCP & wired double/triple taps
+                                    headsetTapHandler.postDelayed(dispatch, 500L)
+                                    return true
+                                }
+                                keyEvent.keyCode == android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                                    headsetTapRunnable?.let { headsetTapHandler.removeCallbacks(it) }
+                                    headsetTapCount = 0
+                                    session.player.seekToNext()
+                                    return true
+                                }
+                                keyEvent.keyCode == android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                                    headsetTapRunnable?.let { headsetTapHandler.removeCallbacks(it) }
+                                    headsetTapCount = 0
+                                    session.player.seekToPrevious()
+                                    return true
                                 }
                             }
-                            headsetTapRunnable = dispatch
-                            // Wait 360ms to distinguish single tap (play/pause) vs double tap (next) vs triple tap (prev)
-                            headsetTapHandler.postDelayed(dispatch, 360L)
-                            return true
                         }
-                        android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> {
-                            headsetTapRunnable?.let { headsetTapHandler.removeCallbacks(it) }
-                            headsetTapCount = 0
-                            session.player.seekToNext()
-                            return true
-                        }
-                        android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
-                            headsetTapRunnable?.let { headsetTapHandler.removeCallbacks(it) }
-                            headsetTapCount = 0
-                            session.player.seekToPrevious()
-                            return true
-                        }
+                        return true
                     }
                 }
                 return super.onMediaButtonEvent(session, controllerInfo, intent)
@@ -633,6 +648,20 @@ class MusicService : MediaSessionService() {
         serviceScope.launch {
             mixerStore.state.collect {
                 applyBitPerfectAndFxPolicy(currentAudioPlaybackState, bitPerfectUsbController.status.value.connected)
+            }
+        }
+        serviceScope.launch {
+            var lastSplitRouting: Boolean? = null
+            audioOutputRouterManager.state.collect {
+                val nowSplit = audioOutputRouterManager.isSplitRoutingActive
+                if (lastSplitRouting != nowSplit) {
+                    lastSplitRouting = nowSplit
+                    applyBitPerfectAndFxPolicy(
+                        currentAudioPlaybackState,
+                        bitPerfectUsbController.status.value.connected,
+                        currentAudioConfig
+                    )
+                }
             }
         }
         com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.onUpdateCrossfadeConfig = { enabled, seconds ->

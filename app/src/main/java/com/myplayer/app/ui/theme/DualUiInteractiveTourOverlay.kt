@@ -688,7 +688,7 @@ fun DualUiInteractiveTourOverlay(
                                 Icon(
                                     imageVector = Icons.Filled.CheckCircle,
                                     contentDescription = null,
-                                    tint = if (isCrimson) CrimsonEmerald else Color(0xFF4ADE80),
+                                    tint = if (isCrimson) CrimsonEmerald else Primary,
                                     modifier = Modifier.size(52.dp)
                                 )
                                 Text(

@@ -48,7 +48,23 @@ class LyricsViewModel @Inject constructor(
     private val _converting = MutableStateFlow(false)
     val converting: StateFlow<Boolean> = _converting.asStateFlow()
 
-    fun setScriptMode(mode: LyricsScript) { _scriptMode.value = mode }
+    init {
+        viewModelScope.launch {
+            audioPlaybackStore.lyricsScriptModeFlow.collect { saved ->
+                val parsed = runCatching { LyricsScript.valueOf(saved) }.getOrDefault(LyricsScript.ORIGINAL)
+                if (_scriptMode.value != parsed) {
+                    _scriptMode.value = parsed
+                }
+            }
+        }
+    }
+
+    fun setScriptMode(mode: LyricsScript) {
+        _scriptMode.value = mode
+        viewModelScope.launch {
+            audioPlaybackStore.setLyricsScriptMode(mode.name)
+        }
+    }
 
     val lyricsState: StateFlow<LyricsUiState> = combine(rawState, _scriptMode) { raw, mode -> raw to mode }
         .mapLatest { (raw, mode) -> applyScript(raw, mode) }

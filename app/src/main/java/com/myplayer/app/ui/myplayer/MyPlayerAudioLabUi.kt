@@ -3768,7 +3768,7 @@ fun MyPlayerAudioFxScreen(
                         subtitle = if (myplayerState.dolbyAtmosSurround) {
                             dolbyAtmosMode.subtitle
                         } else {
-                            "Apple-style 7.1.4 & 360° binaural engine: locks lead vocals at 0° front while backing vocals & harmonies revolve around & behind your head."
+                            "Fixed 7.1.4 Dolby Atmos binaural engine: keeps lead vocals centered in stereo while placing instruments across virtual surround & overhead speakers."
                         },
 
 
