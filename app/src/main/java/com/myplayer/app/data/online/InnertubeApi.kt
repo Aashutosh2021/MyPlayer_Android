@@ -132,8 +132,15 @@ class InnertubeApi(
                 }
             }
 
+            val searchUrl = if (continuationToken != null) {
+                val encodedToken = java.net.URLEncoder.encode(continuationToken, "UTF-8")
+                "$BASE_URL/search?key=$API_KEY&prettyPrint=false&ctoken=$encodedToken&continuation=$encodedToken"
+            } else {
+                "$BASE_URL/search?key=$API_KEY&prettyPrint=false"
+            }
+
             val request = Request.Builder()
-                .url("$BASE_URL/search?key=$API_KEY&prettyPrint=false")
+                .url(searchUrl)
                 .post(bodyJson.toString().toRequestBody(MEDIA_TYPE_JSON))
                 .addHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
                 .addHeader("Content-Type", "application/json")
@@ -471,10 +478,35 @@ class InnertubeApi(
             }
         }
 
-        // Continuation response path
-        return root
-            .optJSONObject("continuationContents")
-            ?.optJSONObject("musicShelfContinuation")
+        // Continuation response path (musicShelfContinuation or sectionListContinuation)
+        val continuationContents = root.optJSONObject("continuationContents")
+        continuationContents?.optJSONObject("musicShelfContinuation")?.let { return it }
+
+        val sectionCont = continuationContents
+            ?.optJSONObject("sectionListContinuation")
+            ?.optJSONArray("contents")
+        if (sectionCont != null) {
+            for (i in 0 until sectionCont.length()) {
+                val shelf = sectionCont.optJSONObject(i)?.optJSONObject("musicShelfRenderer")
+                if (shelf != null && (shelf.optJSONArray("contents")?.length() ?: 0) > 0) {
+                    return shelf
+                }
+            }
+        }
+
+        // Modern Innertube appendContinuationItemsAction path
+        val actions = root.optJSONArray("onResponseReceivedActions")
+            ?: root.optJSONArray("onResponseReceivedCommands")
+        if (actions != null) {
+            for (i in 0 until actions.length()) {
+                val append = actions.optJSONObject(i)?.optJSONObject("appendContinuationItemsAction") ?: continue
+                val items = append.optJSONArray("continuationItems") ?: continue
+                if (items.length() > 0) {
+                    return JSONObject().put("contents", items)
+                }
+            }
+        }
+        return null
     }
 
     private fun extractContinuationToken(
@@ -509,7 +541,14 @@ class InnertubeApi(
             if (token != null) return token
         }
 
-        // 3. Fallback: sectionListRenderer continuations
+        // 3. Fallback: continuationContents.sectionListContinuation continuations
+        fromContinuationsArray(
+            root.optJSONObject("continuationContents")
+                ?.optJSONObject("sectionListContinuation")
+                ?.optJSONArray("continuations")
+        )?.let { return it }
+
+        // 4. Fallback: sectionListRenderer continuations
         val tabs = root.optJSONObject("contents")
             ?.optJSONObject("tabbedSearchResultsRenderer")
             ?.optJSONArray("tabs")

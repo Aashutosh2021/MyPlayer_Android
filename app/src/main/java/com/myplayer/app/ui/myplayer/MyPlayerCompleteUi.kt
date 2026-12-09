@@ -811,15 +811,22 @@ class MyPlayerUiStateHolder(context: Context) {
 
     var activeCustomEqPresetName by mutableStateOf<String?>(null)
 
-    fun saveCustomEqPreset(name: String, bands: List<Float>) {
+    fun saveCustomEqPreset(name: String, bands: List<Float>): Boolean {
         val clean = name.trim().replace("|", "").replace(";", "").take(28)
-        if (clean.isBlank() || bands.size != 10) return
-        val updated = customEqPresets.filterNot { it.first.equals(clean, ignoreCase = true) } + (clean to bands.toList())
+        if (clean.isBlank()) return false
+        val normalizedBands = if (bands.size == 10) {
+            bands.map { it.coerceIn(-12f, 12f) }
+        } else {
+            List(10) { idx -> bands.getOrElse(idx) { eqBands.getOrElse(idx) { 0f } }.coerceIn(-12f, 12f) }
+        }
+        val updated = customEqPresets.filterNot { it.first.equals(clean, ignoreCase = true) } + (clean to normalizedBands)
         customEqPresets = updated
         activeCustomEqPresetName = clean
         eqPreset = MyPlayerEqPreset.CUSTOM
-        eqBands = bands.toList()
+        eqBands = normalizedBands
+        eqEnabled = true
         saveAudioLabToPrefs()
+        return true
     }
 
     fun deleteCustomEqPreset(name: String) {

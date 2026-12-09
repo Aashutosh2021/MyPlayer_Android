@@ -73,6 +73,14 @@ fun SyncPlayScreen(
         mutableIntStateOf(if (state.role != SyncRole.NONE) 1 else 0)
     }
 
+    val pendingSyncTab = com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.pendingSyncPlayTab
+    LaunchedEffect(pendingSyncTab) {
+        val targetTab = com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.consumeSyncPlayTab()
+        if (targetTab != null) {
+            selectedTab = targetTab
+        }
+    }
+
     // Automatically switch tab if a session is active in one of the modes
     var lastSyncRole by remember { mutableStateOf(state.role) }
     var lastLtRole by remember { mutableStateOf(ltState.role) }

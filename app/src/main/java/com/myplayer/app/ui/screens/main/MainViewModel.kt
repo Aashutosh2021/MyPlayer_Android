@@ -61,6 +61,19 @@ class MainViewModel @Inject constructor(
 
     fun playSong(song: com.myplayer.app.data.repository.PlayableSong) = musicController.playSong(song)
     fun playPlaylist(songs: List<com.myplayer.app.data.repository.PlayableSong>, startIndex: Int) = musicController.playPlaylist(songs, startIndex)
+    fun playOnlineTrackById(videoId: String, title: String? = null, artist: String? = null) {
+        val cleanId = videoId.trim()
+        if (cleanId.isBlank()) return
+        val track = OnlineSong(
+            videoId = cleanId,
+            title = title?.takeIf { it.isNotBlank() } ?: "Track",
+            artist = artist?.takeIf { it.isNotBlank() } ?: "YouTube Music",
+            thumbnailUrl = "https://img.youtube.com/vi/$cleanId/hqdefault.jpg",
+            durationMs = 0L,
+            streamUrl = "online://$cleanId"
+        )
+        musicController.playOnlineSongs(listOf(track), 0)
+    }
     fun playQueueIndex(index: Int) = musicController.playQueueIndex(index)
     fun removeFromQueue(index: Int) = musicController.removeFromQueue(index)
     fun moveQueueItem(fromIndex: Int, toIndex: Int) = musicController.moveQueueItem(fromIndex, toIndex)

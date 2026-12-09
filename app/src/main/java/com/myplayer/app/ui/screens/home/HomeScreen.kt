@@ -62,7 +62,10 @@ import androidx.compose.material.icons.filled.Nightlight
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
@@ -131,6 +134,7 @@ import com.myplayer.app.ui.theme.bouncyPopClick
 import com.myplayer.app.ui.theme.carouselSlidePop
 import com.myplayer.app.ui.theme.slidePopIn
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     onNavigateToNowPlaying: () -> Unit,
@@ -167,6 +171,18 @@ fun HomeScreen(
     var showSpeedDialAll by remember { mutableStateOf(false) }
     var showRecentsSheet by remember { mutableStateOf(false) }
     var showRecognizeDialog by remember { mutableStateOf(false) }
+
+    val pendingHomeAction = com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.pendingHomeAction
+    LaunchedEffect(pendingHomeAction) {
+        when (com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.consumeHomeAction()) {
+            "REFRESH" -> viewModel.refreshHomeFeed()
+            "TASTE" -> viewModel.openTasteSelector()
+            "SPEEDDIAL" -> showSpeedDialAll = true
+            "RECENTS" -> showRecentsSheet = true
+            "EDITNAME" -> showEditNameDialog = true
+            "RECOGNIZE" -> showRecognizeDialog = true
+        }
+    }
 
     if (showTasteOnboarding) {
         TasteOnboardingDialog(
@@ -338,11 +354,16 @@ fun HomeScreen(
         (recentSongs.ifEmpty { popularPool.ifEmpty { allSongs } }).take(8)
     }
 
-    LazyColumn(
+    PullToRefreshBox(
+        isRefreshing = isLoadingRecommendations,
+        onRefresh = { viewModel.refreshHomeFeed() },
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding(),
+            .statusBarsPadding()
+    ) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = bottomPadding + 28.dp)
     ) {
         // ── OpenTune + MyPlayer Merged Greeting & Top Action Bar ─────────────
@@ -410,6 +431,32 @@ fun HomeScreen(
                         }
                     }
                     
+                    // 2. Refresh Home Feed button
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
+                            .clickable(enabled = !isLoadingRecommendations) { viewModel.refreshHomeFeed() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isLoadingRecommendations) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.Refresh,
+                                contentDescription = "Refresh Home Feed",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
                     // 3. Day / Night Theme Switcher (Original UI only — Crimson UI is Light Mode only)
                     if (!ThemeState.isCrimsonTheme) {
                         Box(
@@ -1048,6 +1095,7 @@ fun HomeScreen(
         if (allSongs.isEmpty() && recentSongs.isEmpty() && recommendations.isEmpty()) {
             item { DarkEmptyState() }
         }
+    }
     }
 }
 

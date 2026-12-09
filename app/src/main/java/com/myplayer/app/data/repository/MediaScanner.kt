@@ -64,13 +64,17 @@ class MediaScanner @Inject constructor(
         for (song in songs) {
             if (!seenIds.add(song.id)) continue
             val normFile = extractNormalizedFileName(song.path)
-            if (normFile.contains('.') && !seenFiles.add(normFile)) continue
             val normTitle = song.title.trim().lowercase()
             val normArtist = song.artist.trim().lowercase()
             val durBucket = song.duration / 2000L
+            // Include duration bucket with filename so distinct tracks sharing a generic filename
+            // across different sub-folders (e.g. Track01.mp3 in Album A vs Album B) aren't dropped,
+            // while MediaStore + SAF duplicates of the exact same file are still collapsed cleanly.
+            val fileKey = if (song.duration > 0L) "$normFile#$durBucket" else "$normFile#${song.album.trim().lowercase()}"
+            if (normFile.contains('.') && !seenFiles.add(fileKey)) continue
             val metaKey = Triple(normTitle, normArtist, song.duration / 1000L)
             if (!seenMeta.add(metaKey)) continue
-            if (normTitle.isNotBlank() && song.duration > 0L && !seenTitleDur.add(normTitle to durBucket)) continue
+            if (normTitle.isNotBlank() && song.duration > 0L && !seenTitleDur.add("$normTitle|$normArtist" to durBucket)) continue
             result.add(song)
         }
         return result
@@ -87,9 +91,8 @@ class MediaScanner @Inject constructor(
 
             val discovered = mutableListOf<SongEntity>()
             if (folders.isNotEmpty()) {
-                // Strict folder mode: when the user has selected one or more folders,
-                // scan ONLY direct audio files inside those exact selected folders
-                // (never parent folders, sub-folders, or unrelated device recordings).
+                // Selected folder mode: scan audio files inside selected folders AND their nested sub-folders
+                // (while still excluding unrelated device recordings outside selected folders).
                 for (folder in folders) {
                     scanFolderInternal(folder, discovered)
                 }
@@ -178,20 +181,26 @@ class MediaScanner @Inject constructor(
         dir: DocumentFile,
         albumFallback: String,
         out: MutableList<SongEntity>,
-        skipFileNames: MutableSet<String> = mutableSetOf()
+        skipFileNames: MutableSet<String> = mutableSetOf(),
+        depth: Int = 0
     ) {
-        // Strictly direct audio files inside the selected folder only (skip all sub-folders & duplicates).
+        if (depth > 8) return
+        // Recursively scan audio files inside the selected folder and its nested sub-folders.
         for (doc in dir.listFiles()) {
             val name = doc.name ?: continue
             if (name.startsWith(".")) continue
-            if (doc.isDirectory || !doc.isFile) continue
-            val normName = name.trim().lowercase()
-            if (normName in skipFileNames) continue
+            if (doc.isDirectory) {
+                scanDocumentFolderDirect(doc, name.ifBlank { albumFallback }, out, skipFileNames, depth + 1)
+                continue
+            }
+            if (!doc.isFile) continue
+            val normKey = "${doc.uri.toString().lowercase()}|${name.trim().lowercase()}"
+            if (normKey in skipFileNames) continue
             val ext = name.substringAfterLast('.', "").lowercase()
             val mime = doc.type ?: ""
             if (ext in supportedExtensions || mime.startsWith("audio/")) {
                 parseDocumentAudioFile(doc, albumFallback)?.let {
-                    skipFileNames.add(normName)
+                    skipFileNames.add(normKey)
                     out.add(it)
                 }
             }
@@ -251,19 +260,28 @@ class MediaScanner @Inject constructor(
     private fun scanFileDirectoryDirect(
         dir: File,
         out: MutableList<SongEntity>,
-        skipFileNames: MutableSet<String> = mutableSetOf()
+        skipFileNames: MutableSet<String> = mutableSetOf(),
+        depth: Int = 0,
+        visitedDirs: MutableSet<String> = mutableSetOf()
     ) {
-        // Strictly direct audio files inside the selected folder only (skip all sub-folders & duplicates).
+        if (depth > 8) return
+        val canonicalDir = runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath)
+        if (!visitedDirs.add(canonicalDir)) return
+        // Recursively scan audio files inside the selected folder and its nested sub-folders.
         val files = dir.listFiles() ?: return
         for (f in files) {
             val name = f.name
             if (name.startsWith(".")) continue
-            if (f.isDirectory || !f.isFile) continue
-            val normName = name.trim().lowercase()
-            if (normName in skipFileNames) continue
+            if (f.isDirectory) {
+                scanFileDirectoryDirect(f, out, skipFileNames, depth + 1, visitedDirs)
+                continue
+            }
+            if (!f.isFile) continue
+            val normKey = f.absolutePath.trim().lowercase()
+            if (normKey in skipFileNames) continue
             if (f.extension.lowercase() in supportedExtensions) {
                 parseFilesystemAudioFile(f)?.let {
-                    skipFileNames.add(normName)
+                    skipFileNames.add(normKey)
                     out.add(it)
                 }
             }
@@ -383,9 +401,7 @@ class MediaScanner @Inject constructor(
                         val normalizedFile = filePath.replace('\\', '/')
                         val normalizedPrefix = "${normalizedFilter.replace('\\', '/').trimEnd('/')}/"
                         if (!normalizedFile.startsWith(normalizedPrefix, ignoreCase = true)) continue
-                        // Strictly direct child of normalizedFilter only — exclude nested sub-folders!
-                        val relativeRemainder = normalizedFile.substring(normalizedPrefix.length)
-                        if (relativeRemainder.contains('/')) continue
+                        // Include audio files inside selected folder AND its nested sub-folders.
                     } else if (filePath.isNotBlank()) {
                         // Skip system ringtones, notifications, WhatsApp voice notes & call recordings on full scan
                         val lowerPath = filePath.replace('\\', '/').lowercase()

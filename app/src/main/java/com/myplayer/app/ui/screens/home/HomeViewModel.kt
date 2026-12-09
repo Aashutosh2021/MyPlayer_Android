@@ -16,6 +16,7 @@ import com.myplayer.app.data.repository.DownloadRepository
 import com.myplayer.app.data.repository.MusicRepository
 import com.myplayer.app.data.repository.RecentHistoryRepository
 import com.myplayer.app.playback.MusicController
+import com.myplayer.app.ui.screens.search.SearchQueueComposer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -345,13 +346,36 @@ class HomeViewModel @Inject constructor(
     }
 
     private var homeRefreshJob: kotlinx.coroutines.Job? = null
+    private var homeRadioExtendJob: kotlinx.coroutines.Job? = null
 
     fun refreshHomeFeed() {
         homeRefreshJob?.cancel()
         homeRefreshJob = viewModelScope.launch(Dispatchers.IO) {
-            refreshAiRecommendations(forceRefresh = true)
-            if (_hotlistSongs.value.isEmpty()) {
-                refreshTrendingMusic()
+            _isLoadingRecommendations.value = true
+            try {
+                // Clear cached mood/category lists so every section refreshes cleanly
+                _categoryRecommendations.value = emptyMap()
+                val aiJob = launch { refreshAiRecommendations(forceRefresh = true) }
+                val hotlistJob = launch {
+                    _isLoadingHotlist.value = true
+                    try {
+                        val worldTrending = aiModel.generateWorldTrendingHotlist(limit = 50)
+                        if (worldTrending.isNotEmpty()) {
+                            _hotlistSongs.value = worldTrending
+                            innertubeApi.prefetchVisibleStreams(worldTrending.take(2).map { it.videoId })
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.e("HomeViewModel", "Error refreshing hotlist", e)
+                    } finally {
+                        _isLoadingHotlist.value = false
+                    }
+                }
+                aiJob.join()
+                hotlistJob.join()
+            } finally {
+                _isLoadingRecommendations.value = false
             }
         }
     }
@@ -467,13 +491,7 @@ class HomeViewModel @Inject constructor(
                 streamUrl = "online://${song.videoId}"
             )
         }
-        musicController.playOnlineSongs(onlineSongs, clampedIndex)
-        val selected = songs.getOrNull(clampedIndex)
-        if (selected != null) {
-            viewModelScope.launch(Dispatchers.IO) {
-                repository.addRecentHistory(selected.videoId)
-            }
-        }
+        playOnlineSongs(onlineSongs, clampedIndex)
     }
 
     fun playOnlineSongs(songs: List<OnlineSong>, startIndex: Int = 0) {
@@ -486,11 +504,36 @@ class HomeViewModel @Inject constructor(
                 song
             }
         }
-        musicController.playOnlineSongs(mapped, clampedIndex)
-        val selected = mapped.getOrNull(clampedIndex)
-        if (selected != null) {
-            viewModelScope.launch(Dispatchers.IO) {
-                repository.addRecentHistory(selected.videoId)
+        val selected = mapped[clampedIndex]
+        // Filter the Home feed to vibe/language-compatible tracks so English/Pop sessions
+        // (e.g. Ed Sheeran / The Weeknd) never jump into unrelated Hindi 90s tracks.
+        val (composedQueue, composedStart) = SearchQueueComposer.compose(selected, mapped)
+        musicController.playOnlineSongs(composedQueue, composedStart)
+        extendHomeQueueWithRadio(selected, composedQueue.drop(1))
+
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.addRecentHistory(selected.videoId)
+        }
+    }
+
+    private fun extendHomeQueueWithRadio(selected: OnlineSong, vettedBackup: List<OnlineSong>) {
+        homeRadioExtendJob?.cancel()
+        homeRadioExtendJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val radio = innertubeApi.getNextRadioTracks(selected.videoId)
+                if (radio.isEmpty()) return@launch
+                val tail = SearchQueueComposer.composeRadioTail(
+                    selected = selected,
+                    radio = radio,
+                    vettedSearch = vettedBackup
+                )
+                if (tail.isNotEmpty()) {
+                    musicController.replaceUpcomingOnlineQueue(selected.videoId, tail)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("HomeViewModel", "Home radio extension failed for ${selected.videoId}", e)
             }
         }
     }

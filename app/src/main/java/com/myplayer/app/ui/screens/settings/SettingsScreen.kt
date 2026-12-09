@@ -344,6 +344,14 @@ fun SettingsScreen(
     var showSongHistoryDialog by remember { mutableStateOf(false) }
     var showRecognizeDialog by remember { mutableStateOf(false) }
 
+    val pendingCategory = com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.pendingSettingsCategory
+    LaunchedEffect(pendingCategory) {
+        val category = com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.consumeSettingsCategory()
+        if (!category.isNullOrBlank()) {
+            openCategoryKey = category
+        }
+    }
+
     BackHandler(enabled = openCategoryKey != null) {
         openCategoryKey = null
     }
@@ -582,6 +590,45 @@ fun SettingsScreen(
             viewModel.rescanLocalMusic()
         } else {
             Toast.makeText(context, "Audio permission is required to scan local songs", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val pendingSettingsAction = com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.pendingSettingsAction
+    LaunchedEffect(pendingSettingsAction) {
+        when (com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.consumeSettingsAction()) {
+            "YOUTUBE_LOGIN" -> {
+                youtubeDialogInitialTab = 0
+                showYouTubeDialog = true
+            }
+            "YOUTUBE_IMPORT" -> {
+                youtubeDialogInitialTab = 1
+                showYouTubeDialog = true
+            }
+            "SPOTIFY_LOGIN" -> showSpotifyDialog = true
+            "CAST" -> showCastDialog = true
+            "HISTORY" -> showSongHistoryDialog = true
+            "REPLAY" -> showReplayDialog = true
+            "RECOGNIZE" -> showRecognizeDialog = true
+            "SPONSORBLOCK" -> showSponsorBlockDialog = true
+            "AUTOEQ_DIALOG" -> showAutoEqDialog = true
+            "AUDIO_QUICK_DIALOG" -> showAudioSettingsDialog = true
+            "MANUAL" -> showUserManualDialog = true
+            "FEATURE_TOUR" -> showInteractiveTour = true
+            "DONATE" -> showDonateDialog = true
+            "UPDATE" -> viewModel.checkForUpdates()
+            "SCAN" -> if (!isScanningLocal) {
+                val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    android.Manifest.permission.READ_MEDIA_AUDIO
+                } else {
+                    android.Manifest.permission.READ_EXTERNAL_STORAGE
+                }
+                audioPermissionLauncher.launch(perm)
+            }
+            "MANUAL_FOLDER" -> showManualFolderDialog = true
+            "EDIT_NAME" -> {
+                editNameInput = userName
+                showNameDialog = true
+            }
         }
     }
 

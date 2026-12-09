@@ -112,12 +112,15 @@ class RenewingDataSource(
                 bytesReadInCurrentOpen += read
             }
             return read
-        } catch (e: HttpDataSource.HttpDataSourceException) {
-            if (e is HttpDataSource.CleartextNotPermittedException || e.cause is InterruptedIOException) {
+        } catch (e: java.io.IOException) {
+            if (e is HttpDataSource.CleartextNotPermittedException ||
+                e is InterruptedIOException ||
+                e.cause is InterruptedIOException
+            ) {
                 throw e
             }
             val spec = currentDataSpec ?: throw e
-            if (midStreamRenewAttempts >= 2) throw e
+            if (midStreamRenewAttempts >= 3) throw e
             midStreamRenewAttempts++
             val resumePosition = spec.position + bytesReadInCurrentOpen
             val url = (activeUri ?: spec.uri).toString()

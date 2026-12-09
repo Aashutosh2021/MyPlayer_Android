@@ -20,7 +20,7 @@ class OnlineSearchRepository @Inject constructor(
 ) {
     fun search(query: String, broadSearch: Boolean = false): Flow<PagingData<OnlineSong>> {
         return Pager(
-            config = PagingConfig(pageSize = 20, prefetchDistance = 5, initialLoadSize = 20, enablePlaceholders = false),
+            config = PagingConfig(pageSize = 20, prefetchDistance = 8, initialLoadSize = 20, enablePlaceholders = false),
             pagingSourceFactory = { InnertubeSearchPagingSource(innertubeApi, query, broadSearch) }
         ).flow
     }
@@ -45,6 +45,7 @@ class InnertubeSearchPagingSource(
 ) : PagingSource<String, OnlineSong>() {
 
     private val seenVideoIds = mutableSetOf<String>()
+    private var broadenedFallbackUsed = broadSearch
 
     override fun getRefreshKey(state: PagingState<String, OnlineSong>): String? = null
 
@@ -73,8 +74,11 @@ class InnertubeSearchPagingSource(
                     val filteredPage = innertubeApi.search(query, continuationToken = null, filtered = true)
                     val filteredDistinct = filteredPage.songs.filter { seenVideoIds.add(it.videoId) }
 
-                    // If filtered search returns fewer than 8 items, broaden search to surface older/alternate versions
+                    // If filtered search returns fewer than 8 items, broaden immediately;
+                    // otherwise if filtered search has no continuation token, queue a broadened next page
+                    // so scrolling past 20 songs seamlessly loads more results instead of stopping at 20.
                     if (filteredDistinct.size < 8) {
+                        broadenedFallbackUsed = true
                         val broadenedPage = innertubeApi.search(query, continuationToken = null, filtered = false)
                         val broadenedDistinct = broadenedPage.songs.filter { seenVideoIds.add(it.videoId) }
                         val combined = filteredDistinct + broadenedDistinct
@@ -82,7 +86,9 @@ class InnertubeSearchPagingSource(
                             ?: filteredPage.continuationToken?.let { "filtered:$it" }
                         combined to next
                     } else {
-                        filteredDistinct to filteredPage.continuationToken?.let { "filtered:$it" }
+                        val next = filteredPage.continuationToken?.let { "filtered:$it" }
+                            ?: if (!broadenedFallbackUsed) "broadened_init" else null
+                        filteredDistinct to next
                     }
                 }
 
@@ -97,18 +103,37 @@ class InnertubeSearchPagingSource(
                     prevKey = null,
                     nextKey = nextKey
                 )
+            } else if (key == "broadened_init") {
+                broadenedFallbackUsed = true
+                val page = innertubeApi.search(query, continuationToken = null, filtered = false)
+                val distinct = page.songs.filter { seenVideoIds.add(it.videoId) }
+                LoadResult.Page(
+                    data = distinct,
+                    prevKey = null,
+                    nextKey = page.continuationToken?.let { "broadened:$it" }
+                )
             } else {
                 // Subsequent page loads:
                 val isBroad = key.startsWith("broadened:") || broadSearch
                 val cleanToken = key.removePrefix("broadened:").removePrefix("filtered:")
                 val page = innertubeApi.search(query, continuationToken = cleanToken, filtered = !isBroad)
-                val distinct = page.songs.filter { seenVideoIds.add(it.videoId) }
+                var distinct = page.songs.filter { seenVideoIds.add(it.videoId) }
                 val nextPrefix = if (isBroad) "broadened:" else "filtered:"
+                var nextKey = page.continuationToken?.let { "$nextPrefix$it" }
+
+                // If filtered continuation ended or yielded 0 new songs, seamlessly transition to broadened search
+                if (!isBroad && !broadenedFallbackUsed && (distinct.isEmpty() || nextKey == null)) {
+                    broadenedFallbackUsed = true
+                    val broadenedPage = innertubeApi.search(query, continuationToken = null, filtered = false)
+                    val extra = broadenedPage.songs.filter { seenVideoIds.add(it.videoId) }
+                    distinct = distinct + extra
+                    nextKey = broadenedPage.continuationToken?.let { "broadened:$it" }
+                }
 
                 LoadResult.Page(
                     data = distinct,
                     prevKey = null,
-                    nextKey = page.continuationToken?.let { "$nextPrefix$it" }
+                    nextKey = nextKey
                 )
             }
         } catch (e: Exception) {

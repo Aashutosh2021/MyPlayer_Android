@@ -98,7 +98,7 @@ class MusicController @Inject constructor(
     private fun scheduleBufferingStallWatchdog() {
         bufferingWatchdogJob?.cancel()
         bufferingWatchdogJob = scope.launch {
-            delay(9_000L)
+            delay(8_000L)
             withContext(Dispatchers.Main) {
                 val ctrl = mediaController ?: return@withContext
                 if (ctrl.playbackState != Player.STATE_BUFFERING || !ctrl.playWhenReady || ctrl.isPlaying) {
@@ -111,14 +111,21 @@ class MusicController @Inject constructor(
                 if (!isOnlineTrack(mediaId, uriStr)) return@withContext
                 val videoId = extractVideoId(mediaId, uriStr) ?: return@withContext
                 val resumePos = ctrl.currentPosition.coerceAtLeast(playbackStateManager.currentPosition.value).coerceAtLeast(0L)
-                Log.w("MusicController", "[BUFFERING_STALL_RECOVERY] Online track $videoId stalled in BUFFERING >9s at ${resumePos}ms; refreshing stream URL")
+                Log.w("MusicController", "[BUFFERING_STALL_RECOVERY] Online track $videoId stalled in BUFFERING >8s at ${resumePos}ms; refreshing stream URL")
                 playbackStateManager.updateMachineState(PlaybackMachineState.RECOVERING)
-                val freshUrl = withContext(Dispatchers.IO) {
-                    runCatching { playbackSourceResolver.resolveFreshStreamUrl(videoId) }.getOrNull()
+
+                var freshUrl: String? = null
+                for (attempt in 1..2) {
+                    freshUrl = withContext(Dispatchers.IO) {
+                        runCatching { playbackSourceResolver.resolveFreshStreamUrl(videoId) }.getOrNull()
+                    }
+                    if (!freshUrl.isNullOrBlank()) break
+                    if (attempt == 1) delay(1_200L)
                 }
+
+                val activeCtrl = mediaController ?: return@withContext
+                if (activeCtrl.currentMediaItem?.mediaId != mediaId) return@withContext
                 if (!freshUrl.isNullOrBlank()) {
-                    val activeCtrl = mediaController ?: return@withContext
-                    if (activeCtrl.currentMediaItem?.mediaId != mediaId) return@withContext
                     val meta = activeCtrl.currentMediaItem?.mediaMetadata
                     val freshItem = mediaItemFactory.createMediaItem(
                         songId = mediaId.ifBlank { videoId },
@@ -132,6 +139,10 @@ class MusicController @Inject constructor(
                     activeCtrl.play()
                     playbackStateManager.updatePlayingState(true)
                     playbackErrorHandler.clearPlaybackError()
+                } else {
+                    // Never leave playback stuck permanently in RECOVERING; surface clean retryable state
+                    playbackStateManager.updateMachineState(PlaybackMachineState.FAILED)
+                    playbackStateManager.updatePlayingState(false)
                 }
             }
         }
@@ -223,7 +234,7 @@ class MusicController @Inject constructor(
                     val isEnded = mediaController?.playbackState == Player.STATE_ENDED
                     val isDuplicateForSameTrack = !isEnded && !activeMediaId.isNullOrBlank() &&
                         activeMediaId == lastSkipToNextMediaId &&
-                        (nowMs - lastSkipToNextEventMs) < 2_500L
+                        (nowMs - lastSkipToNextEventMs) < 600L
                     if (isDuplicateForSameTrack || audioFeatureManagers.isCrossfading) {
                         Log.d("MusicController", "Ignoring duplicate/in-progress SkipToNextRequested for $activeMediaId")
                     } else {

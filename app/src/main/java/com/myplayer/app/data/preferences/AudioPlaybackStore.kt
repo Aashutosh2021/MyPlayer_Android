@@ -303,12 +303,16 @@ class AudioPlaybackStore @Inject constructor(
     suspend fun saveCustomEqPreset(name: String, bands: List<Float>) = update { prefs ->
         val clean = name.trim().replace("|", "").replace(";", "").take(28)
         if (clean.isBlank()) return@update
-        val safeBands = if (bands.size == 15) {
-            bands.map { it.coerceIn(-12f, 12f) }
-        } else {
-            val stored = prefs[Keys.EQ_BANDS_CSV]?.split(",")?.mapNotNull { it.toFloatOrNull() }
-                ?.takeIf { it.size == 15 }
-            stored ?: List(15) { 0f }
+        val safeBands = when {
+            bands.size == 15 -> bands.map { it.coerceIn(-12f, 12f) }
+            bands.size == 10 -> com.myplayer.app.playback.dsp.MasterAudioDspProcessor
+                .map10BandsTo15Bands(bands.toFloatArray())
+                .map { it.coerceIn(-12f, 12f) }
+            else -> {
+                val stored = prefs[Keys.EQ_BANDS_CSV]?.split(",")?.mapNotNull { it.toFloatOrNull() }
+                    ?.takeIf { it.size == 15 }
+                stored ?: List(15) { 0f }
+            }
         }
         val existing = prefs[Keys.EQ_CUSTOM_PRESETS]
             ?.split(";")
@@ -366,6 +370,8 @@ class AudioPlaybackStore @Inject constructor(
         val base = stored ?: currentBands.takeIf { l -> l.size == 15 } ?: List(15) { 0f }
         val updated = base.toMutableList().apply { this[index] = gainDb.coerceIn(-12f, 12f) }
         it[Keys.EQ_BANDS_CSV] = updated.joinToString(",")
+        it[Keys.EQ_ENABLED] = true
+        it.remove(Keys.EQ_ACTIVE_CUSTOM_PRESET)
     }
     suspend fun setSystemAudioEffects(enabled: Boolean) = update { it[Keys.SYSTEM_FX] = enabled }
     suspend fun setStudioMasterClarity(enabled: Boolean) = update { it[Keys.STUDIO_CLARITY] = enabled }

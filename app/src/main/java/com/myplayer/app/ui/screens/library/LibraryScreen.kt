@@ -151,6 +151,17 @@ fun LibraryScreen(
     var songToAddToPlaylist by remember { mutableStateOf<PlayableSong?>(null) }
     var songToRemoveDownload by remember { mutableStateOf<PlayableSong?>(null) }
 
+    val pendingLibrarySection = com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.pendingLibrarySection
+    LaunchedEffect(pendingLibrarySection) {
+        when (com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.consumeLibrarySection()) {
+            "LIKED" -> selectedSection = LibrarySubPage.LIKED
+            "DOWNLOADS" -> selectedSection = LibrarySubPage.DOWNLOADS
+            "LOCAL" -> selectedSection = LibrarySubPage.LOCAL
+            "PLAYLISTS" -> selectedSection = LibrarySubPage.PLAYLISTS
+            "REPLAY" -> showReplayDialog = true
+        }
+    }
+
     BackHandler(enabled = selectedSection != null) {
         selectedSection = null
     }

@@ -78,6 +78,15 @@ fun AudioAndPlaybackScreen(
 
     var currentSubScreen by remember { mutableStateOf(SubScreen.MAIN) }
     var showClarityPresetDialog by remember { mutableStateOf(false) }
+
+    val pendingSubScreen = com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.pendingAudioPlaybackSubScreen
+    LaunchedEffect(pendingSubScreen) {
+        when (com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.consumeAudioPlaybackSubScreen()) {
+            "STREAMING_QUALITY" -> currentSubScreen = SubScreen.STREAMING_QUALITY
+            "DOWNLOAD_QUALITY" -> currentSubScreen = SubScreen.DOWNLOAD_QUALITY
+            "EQUALIZER_15" -> currentSubScreen = SubScreen.EQUALIZER_15
+        }
+    }
     val usbStatus by com.myplayer.app.playback.BitPerfectUsbController.liveStatus.collectAsState()
     var isBatteryUnrestricted by remember { mutableStateOf(featureManagers.isBatteryUnrestricted()) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -877,6 +886,7 @@ private fun Equalizer15BandScreen(
     onReset: () -> Unit,
     onBack: () -> Unit
 ) {
+    val eq15Context = LocalContext.current
     var showSaveCustomDialog by remember { mutableStateOf(false) }
     var customPresetDraftName by remember { mutableStateOf("") }
     Scaffold(
@@ -1151,7 +1161,13 @@ private fun Equalizer15BandScreen(
                             TextButton(
                                 enabled = customPresetDraftName.trim().isNotEmpty(),
                                 onClick = {
-                                    onSaveCustomPreset(customPresetDraftName.trim(), state.eqBandGains)
+                                    val presetName = customPresetDraftName.trim()
+                                    onSaveCustomPreset(presetName, state.eqBandGains)
+                                    android.widget.Toast.makeText(
+                                        eq15Context,
+                                        "Saved EQ preset: $presetName",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
                                     showSaveCustomDialog = false
                                 }
                             ) {

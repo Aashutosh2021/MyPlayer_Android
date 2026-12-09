@@ -125,6 +125,29 @@ fun NowPlayingScreen(
     val isTabletLayout = configuration.screenWidthDp >= 600 ||
         configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
 
+    val pendingNowPlayingAction = com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.pendingNowPlayingAction
+    val pendingLyricsScript = com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.pendingLyricsScript
+    LaunchedEffect(pendingNowPlayingAction, pendingLyricsScript) {
+        val scriptName = com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.consumeLyricsScript()
+        if (!scriptName.isNullOrBlank()) {
+            runCatching { com.myplayer.app.data.lyrics.LyricsScript.valueOf(scriptName) }
+                .getOrNull()
+                ?.let { lyricsViewModel.setScriptMode(it) }
+        }
+        when (com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.consumeNowPlayingAction()) {
+            "LYRICS" -> {
+                if (isTabletLayout && myplayerState.playerStyle == PlayerStyleMode.RADIAL_MYPLAYER) {
+                    showLyricsDialog = true
+                } else {
+                    overlayMode = NowPlayingOverlayMode.LYRICS
+                }
+            }
+            "QUEUE" -> overlayMode = NowPlayingOverlayMode.QUEUE
+            "SLEEPTIMER" -> showSleepTimer = true
+            "QUALITY" -> showQualityDetails = true
+        }
+    }
+
     if (showSleepTimer) {
         SleepTimerDialog(
             currentRemaining = sleepTimerRemaining,

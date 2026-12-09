@@ -61,6 +61,14 @@ fun SearchScreen(
         } catch (_: Exception) {}
     }
 
+    val pendingSearchQuery = com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.pendingSearchQuery
+    LaunchedEffect(pendingSearchQuery) {
+        val q = com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.consumeSearchQuery()
+        if (!q.isNullOrBlank()) {
+            onlineViewModel.onSearch(q)
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()

@@ -501,6 +501,7 @@ class MusicService : MediaSessionService() {
         val headsetTapHandler = android.os.Handler(android.os.Looper.getMainLooper())
         var headsetTapCount = 0
         var headsetTapRunnable: Runnable? = null
+        var lastHandledDownTime = -1L
 
         val callback = object : MediaSession.Callback {
             override fun onMediaButtonEvent(
@@ -526,11 +527,23 @@ class MusicService : MediaSessionService() {
                         keyEvent.keyCode == android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS
 
                     if (isMultiTapKey || isSkipKey) {
-                        // Consume ACTION_UP too so Media3's default handler doesn't double-fire or cancel taps
-                        if (keyEvent.action == android.view.KeyEvent.ACTION_UP) {
-                            return true
-                        }
-                        if (keyEvent.action == android.view.KeyEvent.ACTION_DOWN && keyEvent.repeatCount == 0) {
+                        if (keyEvent.repeatCount > 0) return true
+                        val action = keyEvent.action
+                        val downTime = keyEvent.downTime
+                        val keyCode = keyEvent.keyCode
+
+                        // Dispatch on main looper for thread-safety; handle both standard ACTION_DOWN+UP
+                        // and ACTION_UP-only Bluetooth AVRCP stacks (e.g. Samsung Android 16 earbuds).
+                        headsetTapHandler.post {
+                            if (action == android.view.KeyEvent.ACTION_UP) {
+                                // Skip if matching ACTION_DOWN was already handled; otherwise count UP-only tap
+                                if (downTime > 0L && downTime == lastHandledDownTime) return@post
+                            } else if (action == android.view.KeyEvent.ACTION_DOWN) {
+                                lastHandledDownTime = downTime
+                            } else {
+                                return@post
+                            }
+
                             when {
                                 isMultiTapKey -> {
                                     headsetTapCount++
@@ -552,21 +565,18 @@ class MusicService : MediaSessionService() {
                                         }
                                     }
                                     headsetTapRunnable = dispatch
-                                    // 500ms window reliably captures Bluetooth AVRCP & wired double/triple taps
-                                    headsetTapHandler.postDelayed(dispatch, 500L)
-                                    return true
+                                    // 550ms window reliably captures Bluetooth AVRCP & wired double/triple taps
+                                    headsetTapHandler.postDelayed(dispatch, 550L)
                                 }
-                                keyEvent.keyCode == android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                                keyCode == android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> {
                                     headsetTapRunnable?.let { headsetTapHandler.removeCallbacks(it) }
                                     headsetTapCount = 0
                                     session.player.seekToNext()
-                                    return true
                                 }
-                                keyEvent.keyCode == android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                                keyCode == android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
                                     headsetTapRunnable?.let { headsetTapHandler.removeCallbacks(it) }
                                     headsetTapCount = 0
                                     session.player.seekToPrevious()
-                                    return true
                                 }
                             }
                         }

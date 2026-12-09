@@ -251,6 +251,26 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
         }
     }
 
+    val pendingPlaybackAction = com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.pendingPlaybackAction
+    LaunchedEffect(pendingPlaybackAction) {
+        val action = com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.consumePlaybackAction()
+        if (!action.isNullOrBlank()) {
+            when {
+                action == "PLAYPAUSE" -> viewModel.playPause()
+                action == "NEXT" -> viewModel.skipToNext()
+                action == "PREV" -> viewModel.skipToPrevious()
+                action.startsWith("PLAY:") -> {
+                    val parts = action.removePrefix("PLAY:").split("|", limit = 3)
+                    viewModel.playOnlineTrackById(
+                        videoId = parts.getOrNull(0).orEmpty(),
+                        title = parts.getOrNull(1),
+                        artist = parts.getOrNull(2)
+                    )
+                }
+            }
+        }
+    }
+
     com.myplayer.app.ui.myplayer.MyPlayerRemoteNotificationManager.activeRemotePopup?.let { remoteNotif ->
         com.myplayer.app.ui.myplayer.MyPlayerRemoteNotificationPopupDialog(
             notification = remoteNotif,

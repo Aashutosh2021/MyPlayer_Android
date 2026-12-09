@@ -376,6 +376,14 @@ fun MyPlayerEqualizerScreen(
 
     var selectedTab by remember { mutableStateOf("Bands") } // Graph | Bands | AutoEQ
 
+    val pendingEqTab = com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.pendingEqualizerTab
+    LaunchedEffect(pendingEqTab) {
+        val tab = com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.consumeEqualizerTab()
+        if (!tab.isNullOrBlank()) {
+            selectedTab = tab
+        }
+    }
+
 
 
     var selectedNodeIdx by remember { mutableIntStateOf(0) }
@@ -847,21 +855,11 @@ fun MyPlayerEqualizerScreen(
 
 
                         modifier = Modifier.clickable {
-
-
-
                             myplayerState.eqPreset = MyPlayerEqPreset.FLAT
-
-
-
+                            myplayerState.activeCustomEqPresetName = null
                             myplayerState.eqBands = MyPlayerEqPreset.FLAT.gains.toList()
-
-
-
+                            myplayerState.saveAudioLabToPrefs()
                             onApplyGainsToEngine(myplayerState.eqEnabled, myplayerState.eqBands, myplayerState.preampDb)
-
-
-
                         }
 
 
@@ -870,6 +868,7 @@ fun MyPlayerEqualizerScreen(
 
 
 
+                    val eqContext = androidx.compose.ui.platform.LocalContext.current
                     var showSaveEqDialog by remember { mutableStateOf(false) }
                     var customPresetDraftName by remember { mutableStateOf("") }
 
@@ -913,9 +912,15 @@ fun MyPlayerEqualizerScreen(
                                     enabled = customPresetDraftName.trim().isNotEmpty(),
                                     onClick = {
                                         val savedName = customPresetDraftName.trim()
-                                        myplayerState.saveCustomEqPreset(savedName, myplayerState.eqBands)
-                                        myplayerState.eqEnabled = true
-                                        onApplyGainsToEngine(true, myplayerState.eqBands, myplayerState.preampDb)
+                                        val saved = myplayerState.saveCustomEqPreset(savedName, myplayerState.eqBands)
+                                        if (saved) {
+                                            onApplyGainsToEngine(true, myplayerState.eqBands, myplayerState.preampDb)
+                                            android.widget.Toast.makeText(
+                                                eqContext,
+                                                "Saved EQ preset: $savedName",
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
                                         showSaveEqDialog = false
                                     }
                                 ) {
@@ -993,7 +998,10 @@ fun MyPlayerEqualizerScreen(
                         modifier = Modifier.clickable {
                             myplayerState.eqPreset = preset
                             myplayerState.activeCustomEqPresetName = null
-                            myplayerState.eqBands = preset.gains.toList()
+                            // Preserve user's current sliders when tapping the Custom chip instead of resetting to Flat
+                            if (preset != MyPlayerEqPreset.CUSTOM) {
+                                myplayerState.eqBands = preset.gains.toList()
+                            }
                             myplayerState.eqEnabled = true
                             myplayerState.saveAudioLabToPrefs()
                             onApplyGainsToEngine(true, myplayerState.eqBands, myplayerState.preampDb)
@@ -1190,21 +1198,11 @@ fun MyPlayerEqualizerScreen(
 
 
                                 updated[idx] = newDb
-
-
-
                                 myplayerState.eqBands = updated
-
-
-
                                 myplayerState.eqPreset = MyPlayerEqPreset.CUSTOM
-
-
-
+                                myplayerState.activeCustomEqPresetName = null
                                 myplayerState.eqEnabled = true
-
-
-
+                                myplayerState.saveAudioLabToPrefs()
                                 onApplyGainsToEngine(true, updated, myplayerState.preampDb)
 
 
@@ -1314,21 +1312,11 @@ fun MyPlayerEqualizerScreen(
 
 
                             onBandsUpdated = { updated ->
-
-
-
                                 myplayerState.eqBands = updated
-
-
-
                                 myplayerState.eqPreset = MyPlayerEqPreset.CUSTOM
-
-
-
+                                myplayerState.activeCustomEqPresetName = null
                                 myplayerState.eqEnabled = true
-
-
-
+                                myplayerState.saveAudioLabToPrefs()
                                 onApplyGainsToEngine(true, updated, myplayerState.preampDb)
 
 

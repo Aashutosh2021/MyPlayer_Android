@@ -54,6 +54,54 @@ object MyPlayerDeepLinkRouter {
     var pendingSyncPlayAutoHost by mutableStateOf(false)
         private set
 
+    /** Pending SyncPlay tab (`0` Listen Together, `1` Local Wi-Fi Sync). */
+    var pendingSyncPlayTab by mutableStateOf<Int?>(null)
+        private set
+
+    /** Pending Library sub-page (`LIKED`, `DOWNLOADS`, `LOCAL`, `PLAYLISTS`, `REPLAY`). */
+    var pendingLibrarySection by mutableStateOf<String?>(null)
+        private set
+
+    /** Pending online search query from `myplayer://search?q=...`. */
+    var pendingSearchQuery by mutableStateOf<String?>(null)
+        private set
+
+    /** Pending Home screen action (`REFRESH`, `TASTE`, `SPEEDDIAL`, `RECENTS`, `EDITNAME`, `RECOGNIZE`). */
+    var pendingHomeAction by mutableStateOf<String?>(null)
+        private set
+
+    /** Pending Trending mood/genre filter or card title from `myplayer://trending/<mood>`. */
+    var pendingTrendingMood by mutableStateOf<String?>(null)
+        private set
+
+    /** Pending Now Playing overlay/dialog (`LYRICS`, `QUEUE`, `SLEEPTIMER`, `QUALITY`). */
+    var pendingNowPlayingAction by mutableStateOf<String?>(null)
+        private set
+
+    /** Pending Lyrics language/script (`ORIGINAL`, `ENGLISH`, `HINGLISH`, `HINDI`, `URDU`). */
+    var pendingLyricsScript by mutableStateOf<String?>(null)
+        private set
+
+    /** Pending global playback action (`PLAY:<videoId>|<title>|<artist>`, `PLAYPAUSE`, `NEXT`, `PREV`). */
+    var pendingPlaybackAction by mutableStateOf<String?>(null)
+        private set
+
+    /** Pending Equalizer 10-band tab (`Graph`, `Bands`, `AutoEQ`). */
+    var pendingEqualizerTab by mutableStateOf<String?>(null)
+        private set
+
+    /** Pending Audio & Playback sub-screen (`STREAMING_QUALITY`, `DOWNLOAD_QUALITY`, `EQUALIZER_15`). */
+    var pendingAudioPlaybackSubScreen by mutableStateOf<String?>(null)
+        private set
+
+    /** Pending Settings category key (`account`, `history`, `audio`, `playback`, `lyrics`, `look`, `player`, `motion`, `library`, `data`, `support`, `about`). */
+    var pendingSettingsCategory by mutableStateOf<String?>(null)
+        private set
+
+    /** Pending Settings dialog/action (`YOUTUBE_LOGIN`, `YOUTUBE_IMPORT`, `SPOTIFY_LOGIN`, `CAST`, `HISTORY`, `REPLAY`, `RECOGNIZE`, `SPONSORBLOCK`, `AUTOEQ_DIALOG`, `AUDIO_QUICK_DIALOG`, `MANUAL`, `FEATURE_TOUR`, `DONATE`, `UPDATE`, `SCAN`, `MANUAL_FOLDER`, `EDIT_NAME`). */
+    var pendingSettingsAction by mutableStateOf<String?>(null)
+        private set
+
     fun dispatch(rawUrl: String?) {
         val trimmed = rawUrl?.trim().orEmpty()
         if (trimmed.isBlank()) return
@@ -92,6 +140,62 @@ object MyPlayerDeepLinkRouter {
         return current
     }
 
+    fun consumeSyncPlayTab(): Int? = pendingSyncPlayTab.also { pendingSyncPlayTab = null }
+    fun consumeLibrarySection(): String? = pendingLibrarySection.also { pendingLibrarySection = null }
+    fun consumeSearchQuery(): String? = pendingSearchQuery.also { pendingSearchQuery = null }
+    fun consumeHomeAction(): String? = pendingHomeAction.also { pendingHomeAction = null }
+    fun consumeTrendingMood(): String? = pendingTrendingMood.also { pendingTrendingMood = null }
+    fun consumeNowPlayingAction(): String? = pendingNowPlayingAction.also { pendingNowPlayingAction = null }
+    fun consumeLyricsScript(): String? = pendingLyricsScript.also { pendingLyricsScript = null }
+    fun consumePlaybackAction(): String? = pendingPlaybackAction.also { pendingPlaybackAction = null }
+    fun consumeEqualizerTab(): String? = pendingEqualizerTab.also { pendingEqualizerTab = null }
+    fun consumeAudioPlaybackSubScreen(): String? = pendingAudioPlaybackSubScreen.also { pendingAudioPlaybackSubScreen = null }
+    fun consumeSettingsCategory(): String? = pendingSettingsCategory.also { pendingSettingsCategory = null }
+    fun consumeSettingsAction(): String? = pendingSettingsAction.also { pendingSettingsAction = null }
+
+    internal data class ParsedDeepLink(
+        val host: String,
+        val seg1: String,
+        val seg2: String,
+        val rawSeg1: String,
+        val rawSeg2: String,
+        val queryParams: Map<String, String>
+    ) {
+        fun query(key: String): String? = queryParams[key]
+    }
+
+    internal fun parseDeepLink(rawUrl: String): ParsedDeepLink? {
+        val trimmed = rawUrl.trim()
+        if (!trimmed.startsWith("myplayer://", ignoreCase = true)) return null
+        val uri = runCatching { java.net.URI(trimmed) }.getOrNull() ?: return null
+        val host = uri.host?.lowercase().orEmpty()
+        val segments = (uri.rawPath ?: "").split('/').filter { it.isNotBlank() }.map {
+            runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrDefault(it)
+        }
+        val params = LinkedHashMap<String, String>()
+        uri.rawQuery?.split('&')?.forEach { pair ->
+            if (pair.isBlank()) return@forEach
+            val idx = pair.indexOf('=')
+            val key = runCatching {
+                java.net.URLDecoder.decode(if (idx >= 0) pair.substring(0, idx) else pair, "UTF-8")
+            }.getOrDefault("")
+            val value = if (idx >= 0) {
+                runCatching { java.net.URLDecoder.decode(pair.substring(idx + 1), "UTF-8") }.getOrDefault("")
+            } else ""
+            if (key.isNotBlank()) params[key] = value
+        }
+        val rawSeg1 = segments.getOrNull(0).orEmpty()
+        val rawSeg2 = segments.getOrNull(1).orEmpty()
+        return ParsedDeepLink(
+            host = host,
+            seg1 = rawSeg1.lowercase(),
+            seg2 = rawSeg2.lowercase(),
+            rawSeg1 = rawSeg1,
+            rawSeg2 = rawSeg2,
+            queryParams = params
+        )
+    }
+
     fun isInternalDeepLink(url: String?): Boolean {
         return url?.trim()?.startsWith("myplayer://", ignoreCase = true) == true
     }
@@ -123,10 +227,13 @@ object MyPlayerDeepLinkRouter {
         }
         if (!trimmed.startsWith("myplayer://", ignoreCase = true)) return false
 
+        val parsed = parseDeepLink(trimmed)
         val uri = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return false
-        val host = uri.host?.lowercase().orEmpty()
-        val seg1 = uri.pathSegments.getOrNull(0)?.lowercase().orEmpty()
-        val seg2 = uri.pathSegments.getOrNull(1)?.lowercase().orEmpty()
+        val host = parsed?.host ?: uri.host?.lowercase().orEmpty()
+        val rawSeg1 = parsed?.rawSeg1 ?: uri.pathSegments.getOrNull(0).orEmpty()
+        val rawSeg2 = parsed?.rawSeg2 ?: uri.pathSegments.getOrNull(1).orEmpty()
+        val seg1 = rawSeg1.lowercase()
+        val seg2 = rawSeg2.lowercase()
 
         fun navTo(route: String) {
             navController.navigate(route) { launchSingleTop = true }
@@ -165,21 +272,205 @@ object MyPlayerDeepLinkRouter {
         }
 
         when (host) {
-            // -- 1. Main Bottom Tabs & Core Screens --
-            "home" -> navigateToBottomTab(Screen.Home.route)
-            "search" -> navigateToBottomTab(Screen.Search.route)
-            "library", "downloads", "liked", "playlists", "local" -> navigateToBottomTab(Screen.Library.route)
+            // -- 1. Main Bottom Tabs, Home Actions, Search, Library & Playback --
+            "home" -> {
+                pendingHomeAction = when (seg1) {
+                    "refresh", "reload" -> "REFRESH"
+                    "taste", "onboarding", "picks" -> "TASTE"
+                    "speeddial", "dial" -> "SPEEDDIAL"
+                    "recents", "recent" -> "RECENTS"
+                    "name", "profile" -> "EDITNAME"
+                    "recognize", "shazam" -> "RECOGNIZE"
+                    else -> null
+                }
+                navigateToBottomTab(Screen.Home.route)
+            }
+            "taste", "musictaste" -> {
+                pendingHomeAction = "TASTE"
+                navigateToBottomTab(Screen.Home.route)
+            }
+            "speeddial" -> {
+                pendingHomeAction = "SPEEDDIAL"
+                navigateToBottomTab(Screen.Home.route)
+            }
+            "recents" -> {
+                pendingHomeAction = "RECENTS"
+                navigateToBottomTab(Screen.Home.route)
+            }
+            "search" -> {
+                val query = (uri.getQueryParameter("q") ?: uri.getQueryParameter("query") ?: rawSeg1).trim()
+                if (query.isNotBlank()) pendingSearchQuery = query
+                navigateToBottomTab(Screen.Search.route)
+            }
+            "library" -> {
+                pendingLibrarySection = when (seg1) {
+                    "liked", "favorites", "fav" -> "LIKED"
+                    "downloads", "offline" -> "DOWNLOADS"
+                    "local", "phone" -> "LOCAL"
+                    "playlists", "playlist" -> "PLAYLISTS"
+                    "replay", "wrapped" -> "REPLAY"
+                    else -> null
+                }
+                navigateToBottomTab(Screen.Library.route)
+            }
+            "downloads", "offline" -> {
+                pendingLibrarySection = "DOWNLOADS"
+                navigateToBottomTab(Screen.Library.route)
+            }
+            "liked", "favorites" -> {
+                pendingLibrarySection = "LIKED"
+                navigateToBottomTab(Screen.Library.route)
+            }
+            "playlists" -> {
+                pendingLibrarySection = "PLAYLISTS"
+                navigateToBottomTab(Screen.Library.route)
+            }
+            "local" -> {
+                pendingLibrarySection = "LOCAL"
+                navigateToBottomTab(Screen.Library.route)
+            }
+            "replay", "wrapped" -> {
+                pendingLibrarySection = "REPLAY"
+                navigateToBottomTab(Screen.Library.route)
+            }
             "playlist" -> {
                 val playlistId = seg1.toLongOrNull() ?: uri.getQueryParameter("id")?.toLongOrNull()
                 if (playlistId != null && playlistId > 0L) {
                     navTo("playlist_detail/$playlistId")
                 } else {
+                    pendingLibrarySection = "PLAYLISTS"
                     navigateToBottomTab(Screen.Library.route)
                 }
             }
-            "trending", "hotlist", "explore", "genres" -> navigateToBottomTab(Screen.Trending.route)
+            "trending", "hotlist", "explore", "genres" -> {
+                val mood = (uri.getQueryParameter("mood") ?: uri.getQueryParameter("genre") ?: uri.getQueryParameter("title") ?: rawSeg1).trim()
+                if (mood.isNotBlank()) pendingTrendingMood = mood
+                navigateToBottomTab(Screen.Trending.route)
+            }
             "nowplaying", "player" -> navTo(Screen.NowPlaying.route)
-            "settings" -> navigateToBottomTab(Screen.Settings.route)
+            "play" -> {
+                val videoId = (uri.getQueryParameter("id") ?: uri.getQueryParameter("v") ?: rawSeg1).trim()
+                val title = uri.getQueryParameter("title").orEmpty().replace("|", " ").trim()
+                val artist = uri.getQueryParameter("artist").orEmpty().replace("|", " ").trim()
+                if (videoId.isNotBlank()) {
+                    pendingPlaybackAction = "PLAY:$videoId|$title|$artist"
+                }
+                navTo(Screen.NowPlaying.route)
+            }
+            "playpause", "toggle" -> {
+                pendingPlaybackAction = "PLAYPAUSE"
+            }
+            "next", "skip" -> {
+                pendingPlaybackAction = "NEXT"
+            }
+            "prev", "previous" -> {
+                pendingPlaybackAction = "PREV"
+            }
+            "lyrics" -> {
+                pendingLyricsScript = when (seg1) {
+                    "original", "orig" -> "ORIGINAL"
+                    "english", "en" -> "ENGLISH"
+                    "hinglish" -> "HINGLISH"
+                    "hindi", "hi" -> "HINDI"
+                    "urdu", "ur" -> "URDU"
+                    else -> null
+                }
+                pendingNowPlayingAction = "LYRICS"
+                navTo(Screen.NowPlaying.route)
+            }
+            "queue", "upnext" -> {
+                pendingNowPlayingAction = "QUEUE"
+                navTo(Screen.NowPlaying.route)
+            }
+            "sleeptimer", "timer" -> {
+                pendingNowPlayingAction = "SLEEPTIMER"
+                navTo(Screen.NowPlaying.route)
+            }
+            "quality", "signalpath" -> {
+                pendingNowPlayingAction = "QUALITY"
+                navTo(Screen.NowPlaying.route)
+            }
+            "settings" -> {
+                pendingSettingsCategory = when (seg1) {
+                    "account", "accounts", "integrations" -> "account"
+                    "history", "replay" -> "history"
+                    "audio", "sound" -> "audio"
+                    "playback", "sponsorblock" -> "playback"
+                    "lyrics" -> "lyrics"
+                    "look", "appearance" -> "look"
+                    "player", "navigation" -> "player"
+                    "motion", "feel", "animations" -> "motion"
+                    "library", "home" -> "library"
+                    "data", "downloads", "storage", "backup" -> "data"
+                    "support", "help" -> "support"
+                    "about", "updates" -> "about"
+                    else -> null
+                }
+                navigateToBottomTab(Screen.Settings.route)
+            }
+            "youtube" -> {
+                pendingSettingsCategory = "account"
+                pendingSettingsAction = if (seg1 == "import") "YOUTUBE_IMPORT" else "YOUTUBE_LOGIN"
+                navigateToBottomTab(Screen.Settings.route)
+            }
+            "spotify" -> {
+                pendingSettingsCategory = "account"
+                pendingSettingsAction = "SPOTIFY_LOGIN"
+                navigateToBottomTab(Screen.Settings.route)
+            }
+            "cast", "dlna" -> {
+                pendingSettingsCategory = "account"
+                pendingSettingsAction = "CAST"
+                navigateToBottomTab(Screen.Settings.route)
+            }
+            "history" -> {
+                pendingSettingsCategory = "history"
+                pendingSettingsAction = "HISTORY"
+                navigateToBottomTab(Screen.Settings.route)
+            }
+            "recognize", "shazam" -> {
+                pendingSettingsCategory = "history"
+                pendingSettingsAction = "RECOGNIZE"
+                navigateToBottomTab(Screen.Settings.route)
+            }
+            "sponsorblock" -> {
+                pendingSettingsCategory = "playback"
+                pendingSettingsAction = "SPONSORBLOCK"
+                navigateToBottomTab(Screen.Settings.route)
+            }
+            "lyricsstyle" -> {
+                pendingSettingsCategory = "lyrics"
+                navigateToBottomTab(Screen.Settings.route)
+            }
+            "scan", "rescan" -> {
+                pendingSettingsCategory = "data"
+                pendingSettingsAction = "SCAN"
+                navigateToBottomTab(Screen.Settings.route)
+            }
+            "folder", "localfolder" -> {
+                pendingSettingsCategory = "data"
+                pendingSettingsAction = "MANUAL_FOLDER"
+                navigateToBottomTab(Screen.Settings.route)
+            }
+            "backup", "restore" -> {
+                pendingSettingsCategory = "data"
+                navigateToBottomTab(Screen.Settings.route)
+            }
+            "manual", "help" -> {
+                pendingSettingsCategory = "support"
+                pendingSettingsAction = "MANUAL"
+                navigateToBottomTab(Screen.Settings.route)
+            }
+            "featuretour" -> {
+                pendingSettingsCategory = "support"
+                pendingSettingsAction = "FEATURE_TOUR"
+                navigateToBottomTab(Screen.Settings.route)
+            }
+            "update", "updates", "checkupdate" -> {
+                pendingSettingsCategory = "about"
+                pendingSettingsAction = "UPDATE"
+                navigateToBottomTab(Screen.Settings.route)
+            }
             "notifications", "inbox" -> navTo(Screen.RemoteNotifications.route)
             "whatsnew", "changelog" -> {
                 navigateToBottomTab(Screen.Home.route)
@@ -396,6 +687,12 @@ object MyPlayerDeepLinkRouter {
                     myplayerState.saveAudioLabToPrefs()
                     MyPlayerAudioFxDspBridge.setEq(true, myplayerState.eqBands, myplayerState.preampDb)
                 }
+                pendingEqualizerTab = when {
+                    host == "autoeq" || host == "headphones" || seg1 == "autoeq" -> "AutoEQ"
+                    seg1 == "graph" -> "Graph"
+                    seg1 == "bands" -> "Bands"
+                    else -> null
+                }
                 navTo(Screen.MyPlayerEqualizer.route)
             }
             "stems", "stemstudio" -> {
@@ -418,6 +715,24 @@ object MyPlayerDeepLinkRouter {
                 navTo(Screen.StemStudio.route)
             }
             "audioplayback", "playback", "hires", "usbdac", "dac", "dsd", "haptics", "automix" -> {
+                pendingAudioPlaybackSubScreen = when (seg1) {
+                    "streaming", "streamingquality" -> "STREAMING_QUALITY"
+                    "download", "downloadquality" -> "DOWNLOAD_QUALITY"
+                    "eq15", "15band", "equalizer" -> "EQUALIZER_15"
+                    else -> null
+                }
+                navTo(Screen.AudioPlayback.route)
+            }
+            "streamingquality" -> {
+                pendingAudioPlaybackSubScreen = "STREAMING_QUALITY"
+                navTo(Screen.AudioPlayback.route)
+            }
+            "downloadquality" -> {
+                pendingAudioPlaybackSubScreen = "DOWNLOAD_QUALITY"
+                navTo(Screen.AudioPlayback.route)
+            }
+            "eq15", "15band" -> {
+                pendingAudioPlaybackSubScreen = "EQUALIZER_15"
                 navTo(Screen.AudioPlayback.route)
             }
 
@@ -439,20 +754,26 @@ object MyPlayerDeepLinkRouter {
                     onOpenSeparateSound()
                 }
             }
-            "syncplay", "jam", "party", "meld" -> {
+            "syncplay", "jam", "party", "meld", "wifisync" -> {
                 val queryCode = uri.getQueryParameter("code")?.trim()?.uppercase()?.take(8).orEmpty()
-                when (seg1) {
-                    "join" -> {
+                when {
+                    host == "wifisync" || seg1 == "local" || seg1 == "wifi" -> {
+                        pendingSyncPlayTab = 1
+                    }
+                    seg1 == "join" -> {
+                        pendingSyncPlayTab = 0
                         val code = seg2.uppercase().take(8).ifBlank { queryCode }
                         if (code.isNotBlank()) {
                             pendingSyncPlayRoomCode = code
                         }
                     }
-                    "host", "create" -> {
+                    seg1 == "host" || seg1 == "create" -> {
+                        pendingSyncPlayTab = 0
                         pendingSyncPlayAutoHost = true
                     }
                     else -> {
                         if (queryCode.isNotBlank()) {
+                            pendingSyncPlayTab = 0
                             pendingSyncPlayRoomCode = queryCode
                         }
                     }
@@ -461,6 +782,8 @@ object MyPlayerDeepLinkRouter {
             }
             "donate", "coffee", "support" -> {
                 MyPlayerRemoteNotificationManager.highlightDonateSection = true
+                pendingSettingsCategory = "support"
+                pendingSettingsAction = "DONATE"
                 navigateToBottomTab(Screen.Settings.route)
             }
             "tour", "guide", "onboarding" -> {

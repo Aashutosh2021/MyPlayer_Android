@@ -379,12 +379,14 @@ class OnDeviceMusicAiModel @Inject constructor(
             registerCandidate(ytSong, bonus)
         }
 
+        withTimeoutOrNull(6_500L) {
         coroutineScope {
+            val perQueryTimeoutMs = if (forceRefresh) 2_800L else 3_500L
             val jobs = buildList {
-                // 1. User-Selected Artists + Learned Artists (bounded with 4.5s timeout so Home refresh never stalls)
+                // 1. User-Selected Artists + Learned Artists (bounded timeout so Home refresh stays snappy)
                 queryArtists.forEachIndexed { idx, artist ->
                     add(async {
-                        withTimeoutOrNull(4_500L) {
+                        withTimeoutOrNull(perQueryTimeoutMs) {
                             try {
                                 val isChosen = chosenArtists.any { it.equals(artist, ignoreCase = true) }
                                 val langHint = chosenLanguages.firstOrNull() ?: ""
@@ -402,7 +404,7 @@ class OnDeviceMusicAiModel @Inject constructor(
                 // 2. User-Selected Language + Genre mixes
                 tasteDiscoveryQueries.forEachIndexed { idx, query ->
                     add(async {
-                        withTimeoutOrNull(4_500L) {
+                        withTimeoutOrNull(perQueryTimeoutMs) {
                             try {
                                 val tracks = innertubeApi.search(query, filtered = true).songs
                                 tracks.take(10).forEachIndexed { rankIdx, track ->
@@ -416,7 +418,7 @@ class OnDeviceMusicAiModel @Inject constructor(
                 // 3. Spotify-seeded tracks
                 topSpotifyTracks.forEachIndexed { idx, spEntry ->
                     add(async {
-                        withTimeoutOrNull(4_500L) {
+                        withTimeoutOrNull(perQueryTimeoutMs) {
                             try {
                                 val query = "${spEntry.title} ${spEntry.artist}".trim()
                                 val matchedSong = innertubeApi.search(query, filtered = true).songs.firstOrNull()
@@ -431,7 +433,7 @@ class OnDeviceMusicAiModel @Inject constructor(
                 // 4. Collaborative Radio on top played seeds
                 topSeeds.forEachIndexed { idx, seedId ->
                     add(async {
-                        withTimeoutOrNull(4_500L) {
+                        withTimeoutOrNull(perQueryTimeoutMs) {
                             try {
                                 val radio = innertubeApi.getUpNext(seedId)
                                 val seedWeight = 6.5f / (idx + 1)
@@ -444,6 +446,7 @@ class OnDeviceMusicAiModel @Inject constructor(
                 }
             }
             jobs.awaitAll()
+        }
         }
 
         if (candidatePool.isEmpty()) {
@@ -483,6 +486,10 @@ class OnDeviceMusicAiModel @Inject constructor(
                 var totalScore = (neuralSim * 8.0f) + graphScore + chosenArtistBoost + learnedArtistBoost
                 if (cand.videoId in recentlyPlayedIds) {
                     totalScore *= 0.25f
+                }
+                if (forceRefresh) {
+                    // Add light freshness jitter on manual pull-to-refresh so the feed visibly rotates
+                    totalScore += kotlin.random.Random.nextFloat() * 3.5f
                 }
                 cand to totalScore
             }

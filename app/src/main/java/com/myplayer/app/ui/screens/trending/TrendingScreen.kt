@@ -291,6 +291,24 @@ fun TrendingScreen(
         out
     }
 
+    val pendingTrendingMood = com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.pendingTrendingMood
+    LaunchedEffect(pendingTrendingMood, mergedMoodsAndGenres) {
+        val targetMood = com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.consumeTrendingMood()
+        if (!targetMood.isNullOrBlank()) {
+            val matched = mergedMoodsAndGenres.firstOrNull {
+                it.title.equals(targetMood, ignoreCase = true) || it.title.contains(targetMood, ignoreCase = true)
+            }
+            activeMoodGenre = matched ?: ExploreBoardTile.MoodCard(
+                key = "deeplink_$targetMood",
+                title = targetMood.replaceFirstChar { it.uppercase() },
+                subtitle = "Trending Mix",
+                isGenre = false,
+                coverUrl = null,
+                heightDp = 180.dp
+            )
+        }
+    }
+
     // Build Artist Pills from user's selected artists + trending artists
     val artistPills = remember(selectedArtists, allPool) {
         val fromTracks = allPool.map { it.artist.substringBefore(",").substringBefore("&").trim() }
