@@ -79,7 +79,7 @@ class LyricsViewModel @Inject constructor(
         val lines = if (synced.isNotEmpty()) synced.map { it.second } else (raw.result.plainLyrics ?: "").lines()
         val from = scriptConverter.detect(lines)
         _detectedScript.value = from
-        if (mode == LyricsScript.ORIGINAL || !from.convertible) return raw
+        if (mode == LyricsScript.ORIGINAL || (mode != LyricsScript.ENGLISH && !from.convertible)) return raw
         _converting.value = true
         try {
             val out = scriptConverter.convert(lines, from, mode)

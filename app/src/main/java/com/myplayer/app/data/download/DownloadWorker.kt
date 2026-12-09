@@ -17,6 +17,8 @@ import com.myplayer.app.data.local.prefs.PreferencesManager
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -69,6 +71,17 @@ class DownloadWorker @AssistedInject constructor(
         const val KEY_ERROR = "error"
         private const val CHANNEL_ID = "download_channel"
         private const val NOTIF_ID = 1001
+        private val CLEN_PARAM_REGEX = Regex("(?:^|[?&])clen=(\\d+)")
+        private val MIME_PARAM_REGEX = Regex("(?:^|[?&])mime=([^&]+)")
+
+        internal fun extractQueryContentLength(url: String): Long {
+            return CLEN_PARAM_REGEX.find(url)?.groupValues?.getOrNull(1)?.toLongOrNull()
+                ?.takeIf { it > 0L } ?: -1L
+        }
+
+        internal fun hasQueryMimeHint(url: String): Boolean {
+            return MIME_PARAM_REGEX.containsMatchIn(url)
+        }
     }
 
     override suspend fun getForegroundInfo(): ForegroundInfo {
@@ -298,44 +311,52 @@ class DownloadWorker @AssistedInject constructor(
 
             var activeStreamUrl = streamUrl
             val userAgent = "com.google.android.youtube/19.29.37 (Linux; U; Android 14) gzip"
-            val CHUNK_SIZE = 512L * 1024L // 512 KB chunks for reliable download on slow internet
+            val CHUNK_SIZE = 4L * 1024L * 1024L // 4 MB chunks minimize HTTP round-trips on fast/normal networks
 
-            var totalSize = -1L
+            var totalSize = extractQueryContentLength(activeStreamUrl)
             var probeContentType: String? = null
             var probeRetriedAfterRenewal = false
-            while (true) {
-                try {
-                    val headReq = Request.Builder()
-                        .url(activeStreamUrl)
-                        .addHeader("User-Agent", userAgent)
-                        .addHeader("Range", "bytes=0-0")
-                        .build()
-                    val probeCode = alignedHttpClient.newCall(headReq).execute().use { response ->
-                        if ((response.code == 403 || response.code == 410) && !probeRetriedAfterRenewal) {
-                            return@use response.code
+            // Skip extra Range: bytes=0-0 RTT when clen & mime are already embedded in the stream URL.
+            if (totalSize <= 0L || !hasQueryMimeHint(activeStreamUrl)) {
+                while (true) {
+                    try {
+                        val headReq = Request.Builder()
+                            .url(activeStreamUrl)
+                            .addHeader("User-Agent", userAgent)
+                            .addHeader("Range", "bytes=0-0")
+                            .build()
+                        val probeCode = alignedHttpClient.newCall(headReq).execute().use { response ->
+                            if ((response.code == 403 || response.code == 410) && !probeRetriedAfterRenewal) {
+                                return@use response.code
+                            }
+                            probeContentType = response.header("Content-Type")
+                            val cr = response.header("Content-Range")
+                            val parsedFromRange = cr?.substringAfterLast('/')?.toLongOrNull()
+                            totalSize = when {
+                                parsedFromRange != null && parsedFromRange > 0L -> parsedFromRange
+                                response.code == 200 -> response.body?.contentLength()?.takeIf { it > 0L } ?: -1L
+                                else -> -1L
+                            }
+                            response.code
                         }
-                        probeContentType = response.header("Content-Type")
-                        val cr = response.header("Content-Range")
-                        val parsedFromRange = cr?.substringAfterLast('/')?.toLongOrNull()
-                        totalSize = when {
-                            parsedFromRange != null && parsedFromRange > 0L -> parsedFromRange
-                            response.code == 200 -> response.body?.contentLength()?.takeIf { it > 0L } ?: -1L
-                            else -> -1L
+                        if ((probeCode == 403 || probeCode == 410) && !probeRetriedAfterRenewal) {
+                            probeRetriedAfterRenewal = true
+                            val refreshed = innertubeApi.getStreamUrl(videoId, forceRefresh = true)
+                            if (!refreshed.isNullOrBlank()) {
+                                activeStreamUrl = refreshed
+                                val hintedLen = extractQueryContentLength(refreshed)
+                                if (hintedLen > 0L && hasQueryMimeHint(refreshed)) {
+                                    totalSize = hintedLen
+                                    break
+                                }
+                                continue
+                            }
                         }
-                        response.code
+                    } catch (e: Exception) {
+                        Log.e("DownloadWorker", "Failed to fetch file size", e)
                     }
-                    if ((probeCode == 403 || probeCode == 410) && !probeRetriedAfterRenewal) {
-                        probeRetriedAfterRenewal = true
-                        val refreshed = innertubeApi.getStreamUrl(videoId, forceRefresh = true)
-                        if (!refreshed.isNullOrBlank()) {
-                            activeStreamUrl = refreshed
-                            continue
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.e("DownloadWorker", "Failed to fetch file size", e)
+                    break
                 }
-                break
             }
 
             val (containerExt, containerMime) = detectContainerFormat(activeStreamUrl, probeContentType)
@@ -347,10 +368,12 @@ class DownloadWorker @AssistedInject constructor(
                 startOffset: Long,
                 onResetForFull200: (() -> java.io.OutputStream)? = null
             ): Long {
-                var out = initialOut
+                var out: java.io.OutputStream = java.io.BufferedOutputStream(initialOut, 65536)
                 var downloaded = startOffset
                 var serverIgnoredRange = false
                 var renewedDuringTransfer = false
+                var lastReportedPct = -1
+                var lastReportMs = 0L
                 try {
                     while (true) {
                         if (isStopped) throw IOException("Stopped by user")
@@ -381,22 +404,42 @@ class DownloadWorker @AssistedInject constructor(
                                             if (downloaded > 0L) {
                                                 if (onResetForFull200 != null) {
                                                     runCatching { out.close() }
-                                                    out = onResetForFull200()
+                                                    out = java.io.BufferedOutputStream(onResetForFull200(), 65536)
                                                     downloaded = 0L
                                                 } else {
                                                     throw IOException("Server returned HTTP 200 mid-stream ignoring Range")
                                                 }
                                             }
                                         }
+                                        if (totalSize <= 0L) {
+                                            val cr = response.header("Content-Range")
+                                            val fromRange = cr?.substringAfterLast('/')?.toLongOrNull()
+                                            if (fromRange != null && fromRange > 0L) {
+                                                totalSize = fromRange
+                                            } else if (response.code == 200) {
+                                                response.body?.contentLength()?.takeIf { it > 0L }?.let { totalSize = it }
+                                            }
+                                        }
                                         val body = response.body ?: throw IOException("Empty body")
                                         val stream = body.byteStream()
-                                        val buf = ByteArray(8192)
+                                        val buf = ByteArray(65536)
                                         var readThisChunk = 0L
                                         while (true) {
+                                            if (isStopped) throw IOException("Stopped by user")
                                             val r = stream.read(buf)
                                             if (r == -1) break
                                             out.write(buf, 0, r)
                                             readThisChunk += r
+                                            val totalSoFar = downloaded + readThisChunk
+                                            val now = android.os.SystemClock.elapsedRealtime()
+                                            if (totalSize > 0L && now - lastReportMs >= 250L) {
+                                                val pct = ((totalSoFar.toFloat() / totalSize) * 100f).toInt().coerceIn(0, 99)
+                                                if (pct >= lastReportedPct + 4) {
+                                                    lastReportedPct = pct
+                                                    lastReportMs = now
+                                                    setProgressAsync(workDataOf(KEY_PROGRESS to pct))
+                                                }
+                                            }
                                         }
                                         readThisChunk
                                     }
@@ -422,7 +465,7 @@ class DownloadWorker @AssistedInject constructor(
                                 break
                             } catch (e: Exception) {
                                 lastErr = e
-                                if (attempt < 4) kotlinx.coroutines.delay(500L * attempt)
+                                if (attempt < 4) kotlinx.coroutines.delay(250L * attempt)
                                 attempt++
                             }
                         }
@@ -431,8 +474,11 @@ class DownloadWorker @AssistedInject constructor(
                         if (bytesReadThisChunk <= 0L) break
                         downloaded += bytesReadThisChunk
                         if (totalSize > 0) {
-                            val prog = ((downloaded.toFloat() / totalSize) * 100).toInt()
-                            setProgress(workDataOf(KEY_PROGRESS to prog.coerceIn(0, 99)))
+                            val prog = ((downloaded.toFloat() / totalSize) * 100).toInt().coerceIn(0, 99)
+                            if (prog > lastReportedPct) {
+                                lastReportedPct = prog
+                                setProgress(workDataOf(KEY_PROGRESS to prog))
+                            }
                         } else {
                             setProgress(workDataOf(KEY_PROGRESS to 50))
                         }
@@ -506,19 +552,30 @@ class DownloadWorker @AssistedInject constructor(
                 return Result.failure(workDataOf(KEY_ERROR to "Downloaded file is empty or missing"))
             }
 
-            // Download & save poster locally for offline display!
-            val localThumbnailUri = downloadThumbnailLocally(
-                videoId = videoId,
-                remoteThumbnailUrl = thumbnailUrl,
-                audioSavedPath = savedPath
-            )
+            // Download poster & lyrics concurrently in parallel once audio file lands
+            val effectiveDurationMs = if (durationMs > 0L) durationMs else extractDurationMs(savedPath)
+            val localThumbnailUri = coroutineScope {
+                val thumbDeferred = async {
+                    downloadThumbnailLocally(
+                        videoId = videoId,
+                        remoteThumbnailUrl = thumbnailUrl,
+                        audioSavedPath = savedPath
+                    )
+                }
+                val lyricsDeferred = async {
+                    cacheOfflineLyrics(videoId, title, artist, effectiveDurationMs, savedPath)
+                }
+                val resolvedThumb = thumbDeferred.await()
+                lyricsDeferred.await()
+                resolvedThumb
+            }
 
             val entity = DownloadedSongEntity(
                 id = videoId,
                 title = title,
                 artist = artist,
                 thumbnailUrl = localThumbnailUri,
-                durationMs = durationMs,
+                durationMs = effectiveDurationMs,
                 localPath = savedPath,
                 fileSizeBytes = fileSize,
                 downloadedAt = System.currentTimeMillis()
@@ -540,7 +597,7 @@ class DownloadWorker @AssistedInject constructor(
                             title = title,
                             artist = artist,
                             album = "Downloads",
-                            duration = durationMs,
+                            duration = effectiveDurationMs,
                             path = "online://$videoId",
                             albumArt = localThumbnailUri,
                             dateAdded = System.currentTimeMillis(),
@@ -552,10 +609,6 @@ class DownloadWorker @AssistedInject constructor(
             } catch (e: Exception) {
                 Log.e("DownloadWorker", "Failed to synchronize song metadata in SongDao", e)
             }
-
-            // Automatically download & cache lyrics in Room + filesDir/lyrics/<videoId>.lrc + companion .lrc
-            val effectiveDurationMs = if (durationMs > 0L) durationMs else extractDurationMs(savedPath)
-            cacheOfflineLyrics(videoId, title, artist, effectiveDurationMs, savedPath)
 
             setProgress(workDataOf(KEY_PROGRESS to 100))
             isSuccess = true

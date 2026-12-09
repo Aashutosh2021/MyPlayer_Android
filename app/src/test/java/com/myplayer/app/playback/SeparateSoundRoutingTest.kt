@@ -79,6 +79,17 @@ class SeparateSoundRoutingTest {
     }
 
     @Test
+    fun downloadWorker_extractQueryContentLengthAndMime_skipsRedundantProbe() {
+        val ytUrl = "https://rr3---sn-gwpa-qxal.googlevideo.com/videoplayback?expire=1700000000&mime=audio%2Fwebm&clen=4829104&gir=yes"
+        assertEquals(4829104L, com.myplayer.app.data.download.DownloadWorker.extractQueryContentLength(ytUrl))
+        assertTrue(com.myplayer.app.data.download.DownloadWorker.hasQueryMimeHint(ytUrl))
+
+        val plainUrl = "https://example.com/audio.mp3"
+        assertEquals(-1L, com.myplayer.app.data.download.DownloadWorker.extractQueryContentLength(plainUrl))
+        assertFalse(com.myplayer.app.data.download.DownloadWorker.hasQueryMimeHint(plainUrl))
+    }
+
+    @Test
     fun usbDirectAudioSink_setPreferredDeviceNull_forwardsToDelegate() {
         val delegate = FakeRecordingAudioSink()
         val controller = allocateControllerWithoutAndroidContext()

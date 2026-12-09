@@ -57,7 +57,7 @@ import kotlin.math.min
 @OptIn(UnstableApi::class)
 class NineSecondChunkDataSource(
     private val upstream: DataSource,
-    private val chunkSizeBytes: Long = 2 * 1024 * 1024L // 2 MB chunks (~2 min Opus/AAC) to avoid YouTube 403 throttling on frequent Range requests
+    private val chunkSizeBytes: Long = 3 * 1024 * 1024L // 3 MB chunks cut Range re-opens while keeping YouTube URL renewal smooth
 ) : DataSource {
     private var currentDataSpec: DataSpec? = null
     private var currentPosition: Long = 0L
@@ -238,7 +238,7 @@ class NineSecondChunkDataSource(
 
             if (attempt < MAX_CHUNK_RETRIES) {
                 try {
-                    Thread.sleep(350L * attempt)
+                    Thread.sleep(120L * attempt)
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                     break
@@ -421,10 +421,10 @@ class MyPlayerDeckFactory @Inject constructor(
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 9_000,
-                /* maxBufferMs = */ 27_000,
-                /* bufferForPlaybackMs = */ if (isPrimary) 1_000 else 450,
-                /* bufferForPlaybackAfterRebufferMs = */ 2_000
+                /* minBufferMs = */ 10_000,
+                /* maxBufferMs = */ 30_000,
+                /* bufferForPlaybackMs = */ if (isPrimary) 300 else 250,
+                /* bufferForPlaybackAfterRebufferMs = */ 900
             )
             .setTargetBufferBytes(C.LENGTH_UNSET)
             .setPrioritizeTimeOverSizeThresholds(true)
@@ -768,8 +768,8 @@ object PlayerModule {
     ): CacheDataSource.Factory {
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(30_000)
-            .setReadTimeoutMs(30_000)
+            .setConnectTimeoutMs(12_000)
+            .setReadTimeoutMs(15_000)
             .setKeepPostFor302Redirects(true)
             .setDefaultRequestProperties(
                 mapOf("User-Agent" to "com.google.android.youtube/19.29.37 (Linux; U; Android 14) gzip")

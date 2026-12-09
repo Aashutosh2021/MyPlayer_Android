@@ -253,8 +253,8 @@ class PlaybackRouter @Inject constructor(
         }
         prefetchJob?.cancel()
         prefetchJob = scope.launch(Dispatchers.IO) {
-            // Wait 2.5s so current song finishes initial buffering at full speed
-            kotlinx.coroutines.delay(2500L)
+            // Brief settle delay so current song starts playback immediately before warming next queue items
+            kotlinx.coroutines.delay(800L)
             val upcoming = currentRequests.drop(lastIndex + 1).take(3)
             if (upcoming.isNotEmpty()) {
                 sourceResolver.prefetchSongs(upcoming)

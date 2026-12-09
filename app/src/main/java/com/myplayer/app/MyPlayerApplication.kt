@@ -16,6 +16,7 @@ import com.myplayer.app.data.artwork.ArtworkRepository
 import com.myplayer.app.data.backup.RedownloadQueueWorker
 import com.myplayer.app.data.artwork.coil.ArtworkFetcher
 import com.myplayer.app.data.update.UpdateCheckScheduler
+import kotlinx.coroutines.launch
 import javax.inject.Provider
 
 @HiltAndroidApp
@@ -28,12 +29,17 @@ class MyPlayerApplication : Application(), Configuration.Provider, ImageLoaderFa
 
     // Dedicated Artwork Engine repository provider for Coil
     @Inject lateinit var artworkRepositoryProvider: Provider<ArtworkRepository>
+    @Inject lateinit var okHttpClientProvider: Provider<okhttp3.OkHttpClient>
 
     // Eagerly attach Audio Lab DSP bridge at startup so MixerCard, 3D Stage, and FX controls
     // are immediately available even before MusicService / ExoPlayer starts playback.
     @Inject lateinit var audioFxService: com.myplayer.app.myplayerfx.AudioFxService
     @Inject lateinit var masterAudioDspProcessor: com.myplayer.app.playback.dsp.MasterAudioDspProcessor
     @Inject lateinit var mixerStore: com.myplayer.app.myplayerfx.mixer.MixerStore
+
+    private val appInitScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+    )
 
     override fun onCreate() {
         super.onCreate()
@@ -53,11 +59,11 @@ class MyPlayerApplication : Application(), Configuration.Provider, ImageLoaderFa
             context = this
         )
 
-        // Background update checking
-        UpdateCheckScheduler.schedulePeriodicCheck(this)
-
-        // Revive an interrupted sequential redownload queue (from a backup restore).
-        RedownloadQueueWorker.resumeIfPending(this)
+        // Defer WorkManager scheduling off the main thread so first frame renders without binder/SQLite stalls.
+        appInitScope.launch {
+            UpdateCheckScheduler.schedulePeriodicCheck(this@MyPlayerApplication)
+            RedownloadQueueWorker.resumeIfPending(this@MyPlayerApplication)
+        }
     }
 
     override val workManagerConfiguration: Configuration
@@ -68,6 +74,7 @@ class MyPlayerApplication : Application(), Configuration.Provider, ImageLoaderFa
 
     override fun newImageLoader(): ImageLoader {
         return ImageLoader.Builder(this)
+            .okHttpClient { okHttpClientProvider.get() }
             .components {
                 add(AudioAlbumArtFetcher.Factory(this@MyPlayerApplication))
                 add(ArtworkFetcher.Factory(artworkRepositoryProvider))

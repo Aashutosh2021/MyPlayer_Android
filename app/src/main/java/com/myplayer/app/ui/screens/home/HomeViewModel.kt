@@ -198,7 +198,7 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             launch {
                 refreshAiRecommendations()
-                val topIds = _aiRecommendations.value.take(2).map { it.videoId }
+                val topIds = _aiRecommendations.value.take(4).map { it.videoId }
                 if (topIds.isNotEmpty()) {
                     innertubeApi.prefetchVisibleStreams(topIds)
                 }

@@ -18,10 +18,10 @@ import javax.inject.Singleton
 
 /** What the user picks in the lyrics screen. */
 enum class LyricsScript(val label: String) {
-    ORIGINAL("Original"), HINGLISH("Hinglish"), HINDI("हिन्दी"), URDU("اردو")
+    ORIGINAL("Original"), ENGLISH("English"), HINGLISH("Hinglish"), HINDI("हिन्दी"), URDU("اردو")
 }
 
-/** What the lyrics are written in. English lyrics are never converted. */
+/** What the lyrics are written in. Script transliteration skips English; English translation works for any non-English language. */
 enum class DetectedScript { DEVANAGARI, URDU, HINGLISH, OTHER_NON_LATIN, ENGLISH, UNKNOWN;
     val convertible: Boolean get() = this == DEVANAGARI || this == URDU || this == HINGLISH || this == OTHER_NON_LATIN
 }
@@ -66,7 +66,9 @@ class LyricsScriptConverter @Inject constructor(private val client: OkHttpClient
 
     /** Same number of lines back; a line that fails to convert stays as it was. */
     suspend fun convert(lines: List<String>, from: DetectedScript, target: LyricsScript): List<String> {
-        if (target == LyricsScript.ORIGINAL || !from.convertible) return lines
+        if (target == LyricsScript.ORIGINAL) return lines
+        if (target == LyricsScript.ENGLISH) return translateToEnglish(lines, from)
+        if (!from.convertible) return lines
         val gate = Semaphore(6)
         return coroutineScope {
             lines.map { line -> async(Dispatchers.IO) { gate.withPermit { convertLine(line, from, target) } } }.awaitAll()
@@ -107,6 +109,122 @@ class LyricsScriptConverter @Inject constructor(private val client: OkHttpClient
         if (cache.size > 6000) cache.clear()
         cache[key] = out
         return out
+    }
+
+    // ---- Any language -> English (meaning translation, preserving synced line count & section tags) ----
+    private suspend fun translateToEnglish(lines: List<String>, from: DetectedScript): List<String> {
+        val out = lines.toMutableList()
+        val uncached = ArrayList<Int>()
+        for (i in lines.indices) {
+            val line = lines[i]
+            if (line.isBlank() || TAG.matches(line.trim())) continue
+            val cached = cache["$from|${LyricsScript.ENGLISH}|$line"]
+            if (cached != null) out[i] = cached else uncached += i
+        }
+        if (uncached.isEmpty()) return out
+
+        val chunks = buildTranslationChunks(lines, uncached)
+        val batchGate = Semaphore(4)
+        val lineGate = Semaphore(6)
+        coroutineScope {
+            chunks.map { chunk ->
+                async(Dispatchers.IO) {
+                    val batchInput = chunk.map { lines[it] }
+                    val batchTranslated = batchGate.withPermit { translateBatchToEnglish(batchInput, from) }
+                    if (batchTranslated != null) {
+                        chunk.forEachIndexed { pos, lineIdx ->
+                            storeEnglishCache(from, lines[lineIdx], batchTranslated[pos])
+                            out[lineIdx] = batchTranslated[pos]
+                        }
+                    } else {
+                        chunk.map { lineIdx ->
+                            async(Dispatchers.IO) {
+                                val translated = lineGate.withPermit { translateSingleLineToEnglish(lines[lineIdx], from) }
+                                if (translated != null) {
+                                    storeEnglishCache(from, lines[lineIdx], translated)
+                                    out[lineIdx] = translated
+                                }
+                            }
+                        }.awaitAll()
+                    }
+                }
+            }.awaitAll()
+        }
+        return out
+    }
+
+    private fun buildTranslationChunks(lines: List<String>, indices: List<Int>): List<List<Int>> {
+        val chunks = ArrayList<List<Int>>()
+        var current = ArrayList<Int>()
+        var charCount = 0
+        for (idx in indices) {
+            val len = lines[idx].length + 1
+            if (current.isNotEmpty() && (current.size >= 12 || charCount + len > 900)) {
+                chunks += current
+                current = ArrayList()
+                charCount = 0
+            }
+            current += idx
+            charCount += len
+        }
+        if (current.isNotEmpty()) chunks += current
+        return chunks
+    }
+
+    private fun storeEnglishCache(from: DetectedScript, srcLine: String, translated: String) {
+        if (cache.size > 6000) cache.clear()
+        cache["$from|${LyricsScript.ENGLISH}|$srcLine"] = translated
+    }
+
+    private fun translateBatchToEnglish(chunkLines: List<String>, from: DetectedScript): List<String>? {
+        val joined = chunkLines.joinToString("\n")
+        val (sl, queryText) = prepareEnglishQuery(joined, chunkLines.size, from)
+        val result = requestEnglishTranslation(queryText, sl, from) ?: return null
+        val parts = result.split('\n').let {
+            if (it.size == chunkLines.size + 1 && it.last().isEmpty()) it.dropLast(1) else it
+        }.map { it.trim() }
+        return parts.takeIf { it.size == chunkLines.size && it.none { part -> part.isBlank() } }
+    }
+
+    private fun translateSingleLineToEnglish(line: String, from: DetectedScript): String? {
+        val (sl, queryText) = prepareEnglishQuery(line, 1, from)
+        return requestEnglishTranslation(queryText, sl, from)
+            ?.replace('\n', ' ')
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+    }
+
+    private fun prepareEnglishQuery(text: String, expectedLines: Int, from: DetectedScript): Pair<String, String> {
+        if (from == DetectedScript.HINGLISH) {
+            val devanagari = toIndic(text, "hi")
+            if (devanagari != null && (expectedLines == 1 || devanagari.count { it == '\n' } + 1 == expectedLines)) {
+                return "hi" to devanagari
+            }
+        }
+        return "auto" to text
+    }
+
+    private fun requestEnglishTranslation(text: String, sourceLang: String, from: DetectedScript): String? {
+        val url = "https://translate.googleapis.com/translate_a/single?client=gtx" +
+            "&sl=$sourceLang&tl=en&dt=t&q=${URLEncoder.encode(text, "UTF-8")}"
+        return try {
+            client.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val root = JSONArray(resp.body?.string() ?: return@use null)
+                val detectedLang = root.optString(2)
+                if (detectedLang.equals("en", ignoreCase = true) && from == DetectedScript.ENGLISH) {
+                    return@use text
+                }
+                val segments = root.optJSONArray(0) ?: return@use null
+                val sb = StringBuilder()
+                for (i in 0 until segments.length()) {
+                    sb.append(segments.optJSONArray(i)?.optString(0).orEmpty())
+                }
+                sb.toString().takeIf { it.isNotBlank() }
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     // ---- Devanagari -> Hinglish ----

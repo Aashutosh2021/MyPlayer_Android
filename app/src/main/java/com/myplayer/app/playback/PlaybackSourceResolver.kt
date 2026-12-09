@@ -401,11 +401,15 @@ class PlaybackSourceResolver @Inject constructor(
         if (requests.isEmpty()) return
         activePrefetchJob?.cancel()
         activePrefetchJob = prefetchScope.launch {
-            for (req in requests.take(3)) {
-                if (!isActive) break
-                try {
-                    resolve(req, updateQualityState = false)
-                } catch (_: Exception) {}
+            kotlinx.coroutines.coroutineScope {
+                requests.take(3).forEach { req ->
+                    launch {
+                        if (!isActive) return@launch
+                        try {
+                            resolve(req, updateQualityState = false)
+                        } catch (_: Exception) {}
+                    }
+                }
             }
         }
     }

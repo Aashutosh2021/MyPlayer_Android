@@ -25,6 +25,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -125,10 +126,19 @@ class DownloadRepository @Inject constructor(
         if (batchJobs[playlistId]?.isActive == true) return
         val job = scope.launch {
             try {
+                var nextResolvedDeferred: kotlinx.coroutines.Deferred<OnlineSong?>? = null
                 songs.forEachIndexed { index, song ->
                     _playlistBatchStatus.update { it + (playlistId to (index + 1 to songs.size)) }
-                    val resolved = runCatching { resolveSong(song) }.getOrNull() ?: return@forEachIndexed
-                    if (isDownloaded(resolved.videoId)) return@forEachIndexed
+                    val resolved = if (nextResolvedDeferred != null) {
+                        nextResolvedDeferred!!.await()
+                    } else {
+                        runCatching { resolveSong(song) }.getOrNull()
+                    }
+                    // Pre-resolve the next track concurrently while current track downloads
+                    nextResolvedDeferred = songs.getOrNull(index + 1)?.let { upcoming ->
+                        async { runCatching { resolveSong(upcoming) }.getOrNull() }
+                    }
+                    if (resolved == null || isDownloaded(resolved.videoId)) return@forEachIndexed
                     if (!startDownload(resolved)) return@forEachIndexed
                     withTimeoutOrNull(1500L) {
                         downloadProgress.first { it.containsKey(resolved.videoId) }
@@ -493,29 +503,32 @@ class DownloadRepository @Inject constructor(
             .addInterceptor(com.myplayer.app.di.YouTubeUserAgentInterceptor())
             .build()
         val userAgent = "com.google.android.youtube/19.29.37 (Linux; U; Android 14) gzip"
-        val chunkSize = 512L * 1024L
+        val chunkSize = 4L * 1024L * 1024L
 
-        var totalSize = -1L
-        try {
-            val headReq = Request.Builder()
-                .url(streamUrl)
-                .addHeader("User-Agent", userAgent)
-                .addHeader("Range", "bytes=0-0")
-                .build()
-            alignedClient.newCall(headReq).execute().use { response ->
-                val cr = response.header("Content-Range")
-                val parsedFromRange = cr?.substringAfterLast('/')?.toLongOrNull()
-                totalSize = when {
-                    parsedFromRange != null && parsedFromRange > 0L -> parsedFromRange
-                    response.code == 200 -> response.body?.contentLength()?.takeIf { it > 0L } ?: -1L
-                    else -> -1L
+        var totalSize = DownloadWorker.extractQueryContentLength(streamUrl)
+        if (totalSize <= 0L) {
+            try {
+                val headReq = Request.Builder()
+                    .url(streamUrl)
+                    .addHeader("User-Agent", userAgent)
+                    .addHeader("Range", "bytes=0-0")
+                    .build()
+                alignedClient.newCall(headReq).execute().use { response ->
+                    val cr = response.header("Content-Range")
+                    val parsedFromRange = cr?.substringAfterLast('/')?.toLongOrNull()
+                    totalSize = when {
+                        parsedFromRange != null && parsedFromRange > 0L -> parsedFromRange
+                        response.code == 200 -> response.body?.contentLength()?.takeIf { it > 0L } ?: -1L
+                        else -> -1L
+                    }
                 }
-            }
-        } catch (_: Exception) {}
+            } catch (_: Exception) {}
+        }
 
-        FileOutputStream(targetFile).use { out ->
+        java.io.BufferedOutputStream(FileOutputStream(targetFile), 65536).use { out ->
             var downloaded = 0L
             var serverIgnoredRange = false
+            var lastReportedPct = 0
             while (true) {
                 val endOffset = if (totalSize > 0) minOf(downloaded + chunkSize - 1, totalSize - 1) else downloaded + chunkSize - 1
                 var bytesReadThisChunk = -1L
@@ -533,15 +546,31 @@ class DownloadRepository @Inject constructor(
                             if (response.code == 416) return@use -1L
                             if (!response.isSuccessful && response.code != 206) throw IOException("HTTP ${response.code}")
                             if (response.code == 200) serverIgnoredRange = true
+                            if (totalSize <= 0L) {
+                                val cr = response.header("Content-Range")
+                                val fromRange = cr?.substringAfterLast('/')?.toLongOrNull()
+                                if (fromRange != null && fromRange > 0L) {
+                                    totalSize = fromRange
+                                } else if (response.code == 200) {
+                                    response.body?.contentLength()?.takeIf { it > 0L }?.let { totalSize = it }
+                                }
+                            }
                             val body = response.body ?: throw IOException("Empty body")
                             val stream = body.byteStream()
-                            val buf = ByteArray(8192)
+                            val buf = ByteArray(65536)
                             var readChunk = 0L
                             while (true) {
                                 val r = stream.read(buf)
                                 if (r == -1) break
                                 out.write(buf, 0, r)
                                 readChunk += r
+                                if (totalSize > 0L) {
+                                    val pct = (((downloaded + readChunk).toFloat() / totalSize) * 100f).toInt().coerceIn(1, 99)
+                                    if (pct >= lastReportedPct + 4) {
+                                        lastReportedPct = pct
+                                        setDownloadProgress(videoId, pct)
+                                    }
+                                }
                             }
                             readChunk
                         }
@@ -549,7 +578,7 @@ class DownloadRepository @Inject constructor(
                         break
                     } catch (e: Exception) {
                         lastErr = e
-                        if (attempt < 4) delay(400L * attempt)
+                        if (attempt < 4) delay(250L * attempt)
                     }
                 }
                 if (lastErr != null) throw lastErr
@@ -558,7 +587,10 @@ class DownloadRepository @Inject constructor(
                 downloaded += bytesReadThisChunk
                 if (totalSize > 0) {
                     val prog = ((downloaded.toFloat() / totalSize) * 100).toInt().coerceIn(1, 99)
-                    setDownloadProgress(videoId, prog)
+                    if (prog > lastReportedPct) {
+                        lastReportedPct = prog
+                        setDownloadProgress(videoId, prog)
+                    }
                 } else {
                     setDownloadProgress(videoId, 50)
                 }

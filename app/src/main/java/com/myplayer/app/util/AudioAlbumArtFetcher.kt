@@ -77,16 +77,19 @@ class AudioAlbumArtFetcher(
                     ?.startsWith("image/", ignoreCase = true) == true
             if (isDirectImageUri) {
                 try {
-                    val bitmap = context.contentResolver.openInputStream(data)?.use { stream ->
-                        BitmapFactory.decodeStream(stream)
+                    val source = android.graphics.ImageDecoder.createSource(context.contentResolver, data)
+                    val bitmap = android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                        val w = info.size.width
+                        val h = info.size.height
+                        if (w > targetWidth || h > targetHeight) {
+                            decoder.setTargetSize(targetWidth, targetHeight)
+                        }
                     }
-                    if (bitmap != null) {
-                        return DrawableResult(
-                            drawable = BitmapDrawable(context.resources, bitmap),
-                            isSampled = false,
-                            dataSource = DataSource.DISK
-                        )
-                    }
+                    return DrawableResult(
+                        drawable = BitmapDrawable(context.resources, bitmap),
+                        isSampled = true,
+                        dataSource = DataSource.DISK
+                    )
                 } catch (_: Exception) {
                     // Fall through to loadThumbnail / MediaMetadataRetriever
                 }

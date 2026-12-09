@@ -237,19 +237,20 @@ class MainActivity : ComponentActivity() {
 
         LaunchedEffect(Unit) {
             launch {
-                badgeAlpha.animateTo(1f, tween(durationMillis = 260, easing = FastOutSlowInEasing))
+                badgeAlpha.animateTo(1f, tween(durationMillis = 120, easing = FastOutSlowInEasing))
             }
-            badgeScale.animateTo(1f, tween(durationMillis = 360, easing = FastOutSlowInEasing))
+            badgeScale.animateTo(1f, tween(durationMillis = 160, easing = FastOutSlowInEasing))
 
-            delay(40L)
             launch {
                 ringAlpha.snapTo(0.55f)
-                ringAlpha.animateTo(0f, tween(durationMillis = 620, easing = FastOutSlowInEasing))
+                ringAlpha.animateTo(0f, tween(durationMillis = 220, easing = FastOutSlowInEasing))
             }
-            ringScale.animateTo(2.15f, tween(durationMillis = 620, easing = FastOutSlowInEasing))
+            launch {
+                ringScale.animateTo(2.15f, tween(durationMillis = 220, easing = FastOutSlowInEasing))
+            }
 
-            delay(140L)
-            overlayAlpha.animateTo(0f, tween(durationMillis = 260, easing = FastOutSlowInEasing))
+            delay(40L)
+            overlayAlpha.animateTo(0f, tween(durationMillis = 140, easing = FastOutSlowInEasing))
             onFinished()
         }
 

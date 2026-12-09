@@ -807,7 +807,14 @@ class InnertubeApi(
         return kotlinx.coroutines.withTimeoutOrNull(35_000L) { // 35s timeout for slow mobile data
             Log.i(TAG, "getStreamUrl: Starting resolution for $videoId (quality=${targetQuality.name})")
 
-            // Tier 1: NewPipeExtractor (handles signature deciphering when available)
+            // Tier 1 (Fast Path): Direct ANDROID_VR /youtubei/v1/player (~150ms JSON POST, zero JS deciphering)
+            val vrUrl = resolveViaDirectInnertubePlayer(videoId, targetQuality, listOf(directPlayerProfiles.first()))
+            if (!vrUrl.isNullOrBlank()) {
+                cacheStreamUrl(videoId, vrUrl, targetQuality)
+                return@withTimeoutOrNull vrUrl
+            }
+
+            // Tier 2: NewPipeExtractor (handles signature deciphering & age/region edge cases)
             val newPipeUrl = runCatching {
                 val url = "https://www.youtube.com/watch?v=$videoId"
                 val extractor = org.schabi.newpipe.extractor.ServiceList.YouTube.getStreamExtractor(url)
@@ -841,7 +848,7 @@ class InnertubeApi(
                 // as invalid PoTokens cause immediate HTTP 403 Forbidden rejections on Android/Wi-Fi.
                 optimalStream?.getContent()?.takeIf { it.isNotBlank() }
             }.onFailure { err ->
-                Log.w(TAG, "Tier 1 (NewPipe) failed for $videoId: ${err.message}")
+                Log.w(TAG, "Tier 2 (NewPipe) failed for $videoId: ${err.message}")
             }.getOrNull()
 
             if (!newPipeUrl.isNullOrBlank()) {
@@ -849,9 +856,8 @@ class InnertubeApi(
                 return@withTimeoutOrNull newPipeUrl
             }
 
-            // Tier 2..4: Direct Innertube /youtubei/v1/player multi-client fallback
-            // Bypasses ISP/IP bot-checks & NewPipe breakage without requiring synthetic PoTokens.
-            val fallbackUrl = resolveViaDirectInnertubePlayer(videoId, targetQuality)
+            // Tier 3..4: Remaining direct Innertube clients (IOS / TV_EMBED)
+            val fallbackUrl = resolveViaDirectInnertubePlayer(videoId, targetQuality, directPlayerProfiles.drop(1))
             if (!fallbackUrl.isNullOrBlank()) {
                 cacheStreamUrl(videoId, fallbackUrl, targetQuality)
                 return@withTimeoutOrNull fallbackUrl
@@ -872,51 +878,52 @@ class InnertubeApi(
         val thirdPartyEmbedUrl: String? = null
     )
 
+    private val directPlayerProfiles = listOf(
+        InnertubePlayerClientProfile(
+            label = "ANDROID_VR",
+            clientName = "ANDROID_VR",
+            clientVersion = "1.60.19",
+            clientIdHeader = "28",
+            userAgent = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+            extraClientFields = mapOf(
+                "deviceMake" to "Oculus",
+                "deviceModel" to "Quest 3",
+                "osName" to "Android",
+                "osVersion" to "12L",
+                "androidSdkVersion" to 32
+            )
+        ),
+        InnertubePlayerClientProfile(
+            label = "IOS",
+            clientName = "IOS",
+            clientVersion = "19.45.4",
+            clientIdHeader = "5",
+            userAgent = "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)",
+            extraClientFields = mapOf(
+                "deviceMake" to "Apple",
+                "deviceModel" to "iPhone16,2",
+                "osName" to "iPhone",
+                "osVersion" to "18.1.0.22B83"
+            )
+        ),
+        InnertubePlayerClientProfile(
+            label = "TV_EMBED",
+            clientName = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
+            clientVersion = "2.0",
+            clientIdHeader = "85",
+            userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            thirdPartyEmbedUrl = "https://www.youtube.com/watch?v=%s"
+        )
+    )
+
     private fun resolveViaDirectInnertubePlayer(
         videoId: String,
-        targetQuality: com.myplayer.app.data.preferences.StreamQuality
+        targetQuality: com.myplayer.app.data.preferences.StreamQuality,
+        profiles: List<InnertubePlayerClientProfile> = directPlayerProfiles
     ): String? {
         val locale = java.util.Locale.getDefault()
         val lang = locale.language.ifBlank { "en" }
         val country = locale.country.ifBlank { "IN" }
-
-        val profiles = listOf(
-            InnertubePlayerClientProfile(
-                label = "ANDROID_VR",
-                clientName = "ANDROID_VR",
-                clientVersion = "1.60.19",
-                clientIdHeader = "28",
-                userAgent = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
-                extraClientFields = mapOf(
-                    "deviceMake" to "Oculus",
-                    "deviceModel" to "Quest 3",
-                    "osName" to "Android",
-                    "osVersion" to "12L",
-                    "androidSdkVersion" to 32
-                )
-            ),
-            InnertubePlayerClientProfile(
-                label = "IOS",
-                clientName = "IOS",
-                clientVersion = "19.45.4",
-                clientIdHeader = "5",
-                userAgent = "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)",
-                extraClientFields = mapOf(
-                    "deviceMake" to "Apple",
-                    "deviceModel" to "iPhone16,2",
-                    "osName" to "iPhone",
-                    "osVersion" to "18.1.0.22B83"
-                )
-            ),
-            InnertubePlayerClientProfile(
-                label = "TV_EMBED",
-                clientName = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
-                clientVersion = "2.0",
-                clientIdHeader = "85",
-                userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-                thirdPartyEmbedUrl = "https://www.youtube.com/watch?v=$videoId"
-            )
-        )
 
         val playerEndpoint = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false"
         for (profile in profiles) {
@@ -930,9 +937,9 @@ class InnertubeApi(
                 }
                 val contextObj = JSONObject().apply {
                     put("client", clientObj)
-                    if (profile.thirdPartyEmbedUrl != null) {
+                    profile.thirdPartyEmbedUrl?.let { template ->
                         put("thirdParty", JSONObject().apply {
-                            put("embedUrl", profile.thirdPartyEmbedUrl)
+                            put("embedUrl", template.format(videoId))
                         })
                     }
                 }

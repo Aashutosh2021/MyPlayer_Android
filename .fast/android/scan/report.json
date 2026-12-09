@@ -1,0 +1,74 @@
+{
+  "build": {
+    "package": "com.myplayer.app",
+    "variant": "release",
+    "version_code": 72,
+    "version_name": "7.2"
+  },
+  "captured_at": "2026-12-09T19:41:51Z",
+  "comparability": {
+    "host_scan": false,
+    "reason": "ART frame timing is not comparable to native Rust wall time",
+    "sample_status": "ok",
+    "thermal_controlled": true,
+    "warmup": false
+  },
+  "device": {
+    "abi": "arm64-v8a",
+    "android_version": "14",
+    "api_level": 34,
+    "model": "SM-X205",
+    "serial": "R8YW512E4CE"
+  },
+  "elsewhere": [
+    {
+      "samples": 26,
+      "self": 0.0932,
+      "symbol": "art::RuntimeImageHelper::CopyClass(art::ObjPtr<art::mirror::Class>)",
+      "total": 0.147
+    },
+    {
+      "samples": 13,
+      "self": 0.0466,
+      "symbol": "void art::gc::collector::ConcurrentCopying::Process<false>(art::mirror::Object*, art::MemberOffset)",
+      "total": 0.060899999999999996
+    },
+    {
+      "samples": 13,
+      "self": 0.0466,
+      "symbol": "LZ4_compress_fast_extState",
+      "total": 0.0466
+    },
+    {
+      "samples": 12,
+      "self": 0.043,
+      "symbol": "nterp_helper",
+      "total": 0.2581
+    },
+    {
+      "samples": 9,
+      "self": 0.0323,
+      "symbol": "void art::mirror::Class::FixupNativePointers<(art::VerifyObjectFlags)0, art::RuntimeImageHelper::NativePointerVisitor>(art::mirror::Class*, art::PointerSize, art::RuntimeImageHelper::NativePointerVisitor const&)",
+      "total": 0.0323
+    }
+  ],
+  "hot_methods": [],
+  "imported_at": "2026-12-09T19:41:51Z",
+  "imported_by": "fast-anything 1.8.1",
+  "measured_on": "ART",
+  "provenance": {
+    "captured_by": "fast-anything 1.8.1 scan --android",
+    "input": "perf.data",
+    "input_sha256": "eb414787fd48c9435c50fbf655b924321065c32074666bc0ab6d3ed023cc632c"
+  },
+  "samples": {
+    "cpu_samples": 279,
+    "duration_s": 6.0
+  },
+  "schema_version": 1,
+  "source": "android-simpleperf",
+  "symbolization": "simpleperf report on the device",
+  "thermal": {
+    "status": 0
+  }
+}
