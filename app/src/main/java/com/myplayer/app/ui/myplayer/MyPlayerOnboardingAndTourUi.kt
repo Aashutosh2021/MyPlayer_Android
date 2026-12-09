@@ -2742,31 +2742,31 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-        "Step 1/7 â€¢ Open Appearance Settings",
+        "Step 1/7 • Open Appearance Settings",
 
 
 
-        "Step 2/7 â€¢ Open Customize Player",
+        "Step 2/7 • Open Customize Player",
 
 
 
-        "Step 3/7 â€¢ 6 Custom Now Playing Screens",
+        "Step 3/7 • 6 Custom Now Playing Screens",
 
 
 
-        "Step 4/7 â€¢ Open Audio Lab",
+        "Step 4/7 • Open Audio Lab",
 
 
 
-        "Step 5/7 â€¢ 10-Band Equalizer & AutoEQ",
+        "Step 5/7 • 10-Band Equalizer & AutoEQ",
 
 
 
-        "Step 6/7 â€¢ Real-Time Audio FX & Spatial Audio",
+        "Step 6/7 • Real-Time Audio FX & Spatial Audio",
 
 
 
-        "Step 7/7 â€¢ User Manual, Crossfade & Ready to Play!"
+        "Step 7/7 • User Manual, Crossfade & Ready to Play!"
 
 
 
@@ -2790,7 +2790,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-        "Swipe karke apna favorite Now Playing style chuno â€” Radial (MyPlayer 3D Tilt + Neon Dial), Turntable Vinyl, Poster, Timeline ya Lyrics Stage!",
+        "Swipe karke apna favorite Now Playing style chuno — Radial (MyPlayer 3D Tilt + Neon Dial), Turntable Vinyl, Poster, Timeline ya Lyrics Stage!",
 
 
 
@@ -2854,7 +2854,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-        // â”€â”€ TOP INTERACTIVE TOUR COACHMARK BANNER â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        // ── TOP INTERACTIVE TOUR COACHMARK BANNER ─────────────────────────────
 
 
 
@@ -2910,23 +2910,23 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-                2 -> "Next: Audio Lab â†’"
+                2 -> "Next: Audio Lab →"
 
 
 
-                4 -> "Next: Audio FX â†’"
+                4 -> "Next: Audio FX →"
 
 
 
-                5 -> "Next: Final Step â†’"
+                5 -> "Next: Final Step →"
 
 
 
-                6 -> "Finish Tour & Start Listening ðŸŽµ"
+                6 -> "Finish Tour & Start Listening 🎵"
 
 
 
-                else -> "Next â†’"
+                else -> "Next →"
 
 
 
@@ -3002,7 +3002,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-        // â”€â”€ INTERACTIVE TARGET SCREEN AREA â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        // ── INTERACTIVE TARGET SCREEN AREA ────────────────────────────────────
 
 
 
@@ -3030,7 +3030,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-                        highlightBadgeText = "ðŸ‘† TAP TO OPEN APPEARANCE",
+                        highlightBadgeText = "👆 TAP TO OPEN APPEARANCE",
 
 
 
@@ -3106,7 +3106,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-                            badgeText = "ðŸ‘† TAP TO OPEN PLAYER STYLES",
+                            badgeText = "👆 TAP TO OPEN PLAYER STYLES",
 
 
 
@@ -3174,7 +3174,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-                                            "Active: ${myplayerState.playerStyle.title} â€¢ Tap to preview all 6 styles",
+                                            "Active: ${myplayerState.playerStyle.title} • Tap to preview all 6 styles",
 
 
 
@@ -3410,7 +3410,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-                        highlightBadgeText = "ðŸ‘† TAP TO OPEN AUDIO LAB",
+                        highlightBadgeText = "👆 TAP TO OPEN AUDIO LAB",
 
 
 
@@ -3478,7 +3478,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-                                badgeText = "ðŸ‘† TAP TO OPEN 10-BAND EQUALIZER",
+                                badgeText = "👆 TAP TO OPEN 10-BAND EQUALIZER",
 
 
 
@@ -3526,7 +3526,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-                                            text = "â— 10-BAND GRAPH â€¢ SWEEP SLIDERS â€¢ AUTOEQ",
+                                            text = "● 10-BAND GRAPH • SWEEP SLIDERS • AUTOEQ",
 
 
 
@@ -3822,7 +3822,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-                                    Text("âœ“ EXPLORED", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MyPlayerAccentGreen)
+                                    Text("✓ EXPLORED", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MyPlayerAccentGreen)
 
 
 
@@ -3870,7 +3870,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-                                badgeText = "ðŸ‘† TAP TO OPEN REAL-TIME AUDIO FX",
+                                badgeText = "👆 TAP TO OPEN REAL-TIME AUDIO FX",
 
 
 
@@ -3918,7 +3918,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-                                            text = "â— REVERB â€¢ SPATIAL AUDIO â€¢ DOLBY ATMOS â€¢ SLOWED+REVERB",
+                                            text = "● REVERB • SPATIAL AUDIO • DOLBY ATMOS • SLOWED+REVERB",
 
 
 
@@ -4046,7 +4046,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-                // STEP 6: Final Step â€” Smart Crossfade, Playback & Tour Completion Summary
+                // STEP 6: Final Step — Smart Crossfade, Playback & Tour Completion Summary
 
 
 
@@ -4082,7 +4082,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-                        Text("You're All Set! ðŸŽ‰", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = MyPlayerTextPrimary)
+                        Text("You're All Set! 🎉", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = MyPlayerTextPrimary)
 
 
 
@@ -4265,7 +4265,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-                                            text = "EQ: ${if (myplayerState.eqEnabled) myplayerState.eqPreset.label else "Off"} â€¢ Spatial: ${if (myplayerState.spatialAudioEnabled) myplayerState.spatialMode else "Off"} â€¢ Reverb: ${if (myplayerState.reverbEnabled) myplayerState.reverbPreset else "Off"}",
+                                            text = "EQ: ${if (myplayerState.eqEnabled) myplayerState.eqPreset.label else "Off"} • Spatial: ${if (myplayerState.spatialAudioEnabled) myplayerState.spatialMode else "Off"} • Reverb: ${if (myplayerState.reverbEnabled) myplayerState.reverbPreset else "Off"}",
 
 
 
@@ -4465,7 +4465,7 @@ fun MyPlayerInteractiveFeatureTour(
 
 
 
-                                text = "Finish Tour & Start Listening ðŸŽµ",
+                                text = "Finish Tour & Start Listening 🎵",
 
 
 
@@ -4709,7 +4709,7 @@ private fun MyPlayerTourCoachmarkHeader(
 
 
 
-                    text = "Skip Tour âœ•",
+                    text = "Skip Tour ✕",
 
 
 
@@ -6209,7 +6209,7 @@ fun CrossfadeWaveformGraphic(
 
 
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ═════════════════════════════════════════════════════════════════════════════
 
 
 
@@ -6241,4 +6241,4 @@ fun CrossfadeWaveformGraphic(
 
 
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ═════════════════════════════════════════════════════════════════════════════

@@ -598,7 +598,7 @@ fun MyPlayerEqualizerScreen(
 
 
 
-                            if (myplayerState.eqEnabled) "On â€¢ ${myplayerState.eqPreset.label}" else "Off",
+                            if (myplayerState.eqEnabled) "On • ${myplayerState.eqPreset.label}" else "Off",
 
 
 
@@ -830,7 +830,7 @@ fun MyPlayerEqualizerScreen(
 
 
 
-                        text = "â†» Reset",
+                        text = "↻ Reset",
 
 
 
@@ -1065,7 +1065,7 @@ fun MyPlayerEqualizerScreen(
 
 
 
-            // â”€â”€ TAB 1: GRAPH EDITOR (02:49 - 02:58) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+            // ── TAB 1: GRAPH EDITOR (02:49 - 02:58) ─────────────────────────
 
 
 
@@ -1225,7 +1225,7 @@ fun MyPlayerEqualizerScreen(
 
 
 
-                            "Drag a node to shape the sound â€¢ double-tap to reset",
+                            "Drag a node to shape the sound • double-tap to reset",
 
 
 
@@ -1261,7 +1261,7 @@ fun MyPlayerEqualizerScreen(
 
 
 
-            // â”€â”€ TAB 2: SWEEPABLE 10-BAND SLIDERS (02:59 - 03:21, 03:28) â”€â”€â”€â”€
+            // ── TAB 2: SWEEPABLE 10-BAND SLIDERS (02:59 - 03:21, 03:28) ────
 
 
 
@@ -1582,7 +1582,7 @@ fun MyPlayerEqualizerScreen(
 
 
 
-            // â”€â”€ TAB 3: AUTOEQ HEADPHONE DATABASE (03:22 - 03:27) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+            // ── TAB 3: AUTOEQ HEADPHONE DATABASE (03:22 - 03:27) ───────────
 
 
 
@@ -1698,7 +1698,7 @@ fun MyPlayerEqualizerScreen(
 
 
 
-                        Text("AutoEq â€¢ measured by reviewers", fontSize = 12.sp, color = MyPlayerTextSecondary)
+                        Text("AutoEq • measured by reviewers", fontSize = 12.sp, color = MyPlayerTextSecondary)
 
 
 
@@ -2670,7 +2670,7 @@ fun MyPlayerRainbowEqCanvas(
 
 
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ═════════════════════════════════════════════════════════════════════════════
 
 
 
@@ -2678,4 +2678,4 @@ fun MyPlayerRainbowEqCanvas(
 
 
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ═════════════════════════════════════════════════════════════════════════════

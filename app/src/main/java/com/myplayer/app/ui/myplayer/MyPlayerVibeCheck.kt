@@ -83,8 +83,8 @@ enum class MyPlayerVibeCategory(
         label = "Gym / Beast Mode",
         emoji = "💪🔥",
         badgeText = "BEAST & HUSTLE MODE",
-        accentColor = Color(0xFF38E54D),
-        secondaryColor = Color(0xFF00BFA5),
+        accentColor = Color(0xFFFF6D00),
+        secondaryColor = Color(0xFFF59E0B),
         primaryButtonText = "Aaj Toofani Karenge! 💪",
         switchButtonText = "Next Banger 🔥"
     ),

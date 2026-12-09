@@ -1262,7 +1262,7 @@ fun OpenTuneMadeForYouMixesShelf(
                         title = "Daily Mix 2",
                         subtitle = chunk2.map { it.artist }.distinct().take(3).joinToString(", "),
                         badge = "MIX 02",
-                        accentColor = Color(0xFF10B981),
+                        accentColor = Color(0xFF38BDF8),
                         songs = chunk2
                     )
                 )

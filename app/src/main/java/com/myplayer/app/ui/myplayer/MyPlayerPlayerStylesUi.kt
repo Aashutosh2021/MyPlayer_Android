@@ -505,7 +505,7 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
-    // â”€â”€ Day/Night bridge: custom player styles flip with the app-wide theme â”€â”€
+    // ── Day/Night bridge: custom player styles flip with the app-wide theme ──
 
 
 
@@ -624,7 +624,7 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
-            else -> "No lyrics found â€¢ Tap to add lyrics"
+            else -> "No lyrics found • Tap to add lyrics"
 
 
 
@@ -1407,7 +1407,7 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
-        // â”€â”€ STYLE 1: YOUR COMPLETE SIGNATURE MYPLAYER RADIAL SCREEN â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        // ── STYLE 1: YOUR COMPLETE SIGNATURE MYPLAYER RADIAL SCREEN ──────────
 
 
 
@@ -1555,7 +1555,7 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
-                // â”€â”€ STYLE 2: MYPLAYER DEFAULT STYLE (01:10 - 01:13, 01:39) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+                // ── STYLE 2: MYPLAYER DEFAULT STYLE (01:10 - 01:13, 01:39) ─────────────
 
 
 
@@ -2391,7 +2391,7 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
-        // â”€â”€ STYLE 3: MYPLAYER TURNTABLE STYLE (FIXED CENTER ALIGNMENT & LYRICS) â”€
+        // ── STYLE 3: MYPLAYER TURNTABLE STYLE (FIXED CENTER ALIGNMENT & LYRICS) ─
 
 
 
@@ -3470,7 +3470,7 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
-        // â”€â”€ STYLE 4: MYPLAYER POSTER STYLE (01:43 - 01:45, FIXED BOUNDS) â”€â”€â”€â”€â”€â”€â”€â”€
+        // ── STYLE 4: MYPLAYER POSTER STYLE (01:43 - 01:45, FIXED BOUNDS) ────────
 
 
 
@@ -3935,7 +3935,7 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
-        // â”€â”€ STYLE 5 & 6: MYPLAYER TIMELINE & LYRICS STAGE (01:46 - 01:49) â”€â”€â”€â”€â”€â”€
+        // ── STYLE 5 & 6: MYPLAYER TIMELINE & LYRICS STAGE (01:46 - 01:49) ──────
 
 
 
@@ -5082,7 +5082,7 @@ fun MyPlayerPlayerStylesPickerScreen(
 
 
 
-                text = if (myplayerState.playerStyle == currentHighlighted) "Active âœ“" else "Set Style",
+                text = if (myplayerState.playerStyle == currentHighlighted) "Active ✓" else "Set Style",
 
 
 
@@ -5130,7 +5130,7 @@ fun MyPlayerPlayerStylesPickerScreen(
 
 
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ═════════════════════════════════════════════════════════════════════════════
 
 
 
@@ -5138,7 +5138,7 @@ fun MyPlayerPlayerStylesPickerScreen(
 
 
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ═════════════════════════════════════════════════════════════════════════════
 
 
 
@@ -6466,7 +6466,7 @@ fun MyPlayerMoodGenreCard(
 
 
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ═════════════════════════════════════════════════════════════════════════════
 
 
 
@@ -6478,4 +6478,4 @@ fun MyPlayerMoodGenreCard(
 
 
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ═════════════════════════════════════════════════════════════════════════════

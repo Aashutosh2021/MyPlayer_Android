@@ -4744,7 +4744,7 @@ private fun MyPlayerLabeledSlider(
 
 
 
-// AUDIO FX LIVE PICTURES â the Audio Lab live cards
+// AUDIO FX LIVE PICTURES — the Audio Lab live cards
 
 
 

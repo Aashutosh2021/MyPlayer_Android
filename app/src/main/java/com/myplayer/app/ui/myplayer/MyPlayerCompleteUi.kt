@@ -377,27 +377,33 @@ import kotlin.random.Random
 
 
 enum class MyPlayerAccentOption(val label: String, val color: Color) {
-    NEON_GREEN("Neon Lime", Color(0xFF38E54D)),
+    PURE_EDITORIAL("Pure Silver", Color(0xFFE2E8F0)),
     CRIMSON_RED("Crimson Red", Color(0xFFE53935)),
     ELECTRIC_PURPLE("Electric Violet", Color(0xFF8B5CF6)),
     OCEAN_CYAN("Ocean Cyan", Color(0xFF38BDF8)),
     SUNSET_CORAL("Sunset Rose", Color(0xFFFF5E7E)),
-    ROYAL_GOLD("Royal Gold", Color(0xFFF59E0B)),
-    PURE_EDITORIAL("Pure Silver", Color(0xFFE2E8F0))
+    ROYAL_GOLD("Royal Gold", Color(0xFFF59E0B))
 }
 
 object MyPlayerAppearanceThemeBridge {
     var amoledBlack by mutableStateOf(false)
     var accentOption by mutableStateOf(MyPlayerAccentOption.PURE_EDITORIAL)
 
+    fun resolveOrMigrateAccent(raw: String?): MyPlayerAccentOption =
+        runCatching {
+            MyPlayerAccentOption.valueOf(raw ?: MyPlayerAccentOption.PURE_EDITORIAL.name)
+        }.getOrDefault(MyPlayerAccentOption.PURE_EDITORIAL)
+
     fun initFromPrefs(context: Context) {
         try {
             val prefs = context.applicationContext.getSharedPreferences("myplayer_ui_prefs", Context.MODE_PRIVATE)
             amoledBlack = prefs.getBoolean("amoled_black", false)
-            accentOption = runCatching {
-                val saved = prefs.getString("accent_option", MyPlayerAccentOption.PURE_EDITORIAL.name)
-                MyPlayerAccentOption.valueOf(saved ?: MyPlayerAccentOption.PURE_EDITORIAL.name)
-            }.getOrDefault(MyPlayerAccentOption.PURE_EDITORIAL)
+            val saved = prefs.getString("accent_option", MyPlayerAccentOption.PURE_EDITORIAL.name)
+            val resolved = resolveOrMigrateAccent(saved)
+            accentOption = resolved
+            if (saved != resolved.name) {
+                prefs.edit().putString("accent_option", resolved.name).apply()
+            }
         } catch (_: Exception) {}
     }
 }
@@ -703,9 +709,13 @@ class MyPlayerUiStateHolder(context: Context) {
     var smoothAnimations by mutableStateOf(prefs.getBoolean("smooth_animations", true))
     var amoledBlack by mutableStateOf(prefs.getBoolean("amoled_black", false))
     var accentOption by mutableStateOf(
-        runCatching {
-            MyPlayerAccentOption.valueOf(prefs.getString("accent_option", MyPlayerAccentOption.PURE_EDITORIAL.name)!!)
-        }.getOrDefault(MyPlayerAccentOption.PURE_EDITORIAL)
+        MyPlayerAppearanceThemeBridge.resolveOrMigrateAccent(
+            prefs.getString("accent_option", MyPlayerAccentOption.PURE_EDITORIAL.name)
+        ).also { resolved ->
+            if (prefs.getString("accent_option", null) != resolved.name) {
+                prefs.edit().putString("accent_option", resolved.name).apply()
+            }
+        }
     )
 
     // Funny Mood & Vibe-Check Pop-Up Settings

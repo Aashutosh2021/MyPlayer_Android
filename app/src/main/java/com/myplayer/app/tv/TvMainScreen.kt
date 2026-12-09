@@ -698,11 +698,11 @@ private fun TvNowPlayingContent(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(Color(0xFF00E676).copy(alpha = 0.18f))
-                    .border(1.dp, Color(0xFF00E676).copy(alpha = 0.5f), RoundedCornerShape(50))
+                    .background(Color(0xFF38BDF8).copy(alpha = 0.18f))
+                    .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.5f), RoundedCornerShape(50))
                     .padding(horizontal = 14.dp, vertical = 4.dp)
             ) {
-                Text(codecLabel, color = Color(0xFF00E676), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text(codecLabel, color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold, fontSize = 12.sp)
             }
 
             Spacer(Modifier.height(16.dp))
@@ -861,7 +861,7 @@ private fun TvPhoneRemotePairingContent(lanUrl: String) {
                     .border(1.5.dp, Color(0xFFA855F7), RoundedCornerShape(16.dp))
                     .padding(horizontal = 22.dp, vertical = 12.dp)
             ) {
-                Text(lanUrl, color = Color(0xFF00E676), fontWeight = FontWeight.ExtraBold, fontSize = 22.sp)
+                Text(lanUrl, color = Color(0xFFE2E8F0), fontWeight = FontWeight.ExtraBold, fontSize = 22.sp)
             }
             Text(
                 text = "You can Play/Pause, Skip, Seek, Like songs, and type any song name on your phone to play it on the TV immediately!",

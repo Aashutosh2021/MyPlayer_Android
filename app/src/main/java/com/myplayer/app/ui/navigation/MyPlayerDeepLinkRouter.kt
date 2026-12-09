@@ -294,12 +294,11 @@ object MyPlayerDeepLinkRouter {
             "accent" -> {
                 val chosen = when (seg1) {
                     "red", "crimson" -> MyPlayerAccentOption.CRIMSON_RED
-                    "neon", "green", "lime" -> MyPlayerAccentOption.NEON_GREEN
                     "purple", "violet" -> MyPlayerAccentOption.ELECTRIC_PURPLE
                     "cyan", "blue", "ocean" -> MyPlayerAccentOption.OCEAN_CYAN
                     "rose", "pink", "coral" -> MyPlayerAccentOption.SUNSET_CORAL
                     "gold", "yellow" -> MyPlayerAccentOption.ROYAL_GOLD
-                    "silver", "white", "editorial" -> MyPlayerAccentOption.PURE_EDITORIAL
+                    "neon", "green", "lime", "silver", "white", "editorial" -> MyPlayerAccentOption.PURE_EDITORIAL
                     else -> null
                 }
                 if (chosen != null) {

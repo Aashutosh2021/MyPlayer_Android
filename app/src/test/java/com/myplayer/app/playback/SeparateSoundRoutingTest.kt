@@ -66,6 +66,19 @@ class SeparateSoundRoutingTest {
     }
 
     @Test
+    fun accentOption_legacyNeonGreenMigratesToPureEditorialAndIsRemoved() {
+        assertFalse(com.myplayer.app.ui.myplayer.MyPlayerAccentOption.entries.any { it.name == "NEON_GREEN" })
+        assertEquals(
+            com.myplayer.app.ui.myplayer.MyPlayerAccentOption.PURE_EDITORIAL,
+            com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.resolveOrMigrateAccent("NEON_GREEN")
+        )
+        assertEquals(
+            com.myplayer.app.ui.myplayer.MyPlayerAccentOption.PURE_EDITORIAL,
+            com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.resolveOrMigrateAccent(null)
+        )
+    }
+
+    @Test
     fun usbDirectAudioSink_setPreferredDeviceNull_forwardsToDelegate() {
         val delegate = FakeRecordingAudioSink()
         val controller = allocateControllerWithoutAndroidContext()
