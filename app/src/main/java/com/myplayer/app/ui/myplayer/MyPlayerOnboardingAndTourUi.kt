@@ -1303,6 +1303,17 @@ fun MyPlayerOnboardingFlow(
                                     keyboardType = KeyboardType.Email,
                                     imeAction = ImeAction.Done
                                 ),
+                                keyboardActions = KeyboardActions(
+                                    onDone = {
+                                        if (nameInput.isNotBlank() && isEmailValid) {
+                                            com.myplayer.app.telemetry.MyPlayerTelemetry.registerUser(
+                                                name = nameInput,
+                                                email = emailInput
+                                            )
+                                            step = 3
+                                        }
+                                    }
+                                ),
                                 shape = themeShape(18.dp),
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = OutlinedTextFieldDefaults.colors(
@@ -1323,6 +1334,13 @@ fun MyPlayerOnboardingFlow(
                                     text = "Please enter a valid email address",
                                     fontSize = 12.sp,
                                     color = Color(0xFFFF6B6B)
+                                )
+                            } else if (emailInput.isBlank() && nameInput.isNotBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "Enter your email address to enable Next",
+                                    fontSize = 12.sp,
+                                    color = MyPlayerTextSecondary
                                 )
                             }
 
@@ -6278,3 +6296,163 @@ fun CrossfadeWaveformGraphic(
 
 
 // ═════════════════════════════════════════════════════════════════════════════
+
+/**
+ * Full-screen mandatory email gate shown on app launch to existing users who completed
+ * onboarding on an older version before email became required.
+ * Hardware Back is blocked and there is no Skip/Close action until a valid email is submitted.
+ */
+@Composable
+fun MyPlayerExistingUserEmailGateScreen(
+    initialName: String,
+    email: String,
+    onEmailChange: (String) -> Unit,
+    onSubmit: (String) -> Unit
+) {
+    // Strictly block hardware back button until a valid email is entered.
+    BackHandler(enabled = true) { }
+
+    val isEmailValid = com.myplayer.app.telemetry.MyPlayerTelemetry.isValidEmail(email)
+    val greeting = if (initialName.isNotBlank()) "Welcome back, $initialName!" else "Welcome back to MyPlayer!"
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (ThemeState.isLiquidGlassTheme) {
+            LiquidGlassBackdropLayer(modifier = Modifier.fillMaxSize())
+        }
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MyPlayerBlack
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Spacer(Modifier.height(24.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(MyPlayerSurface)
+                            .border(1.dp, MyPlayerCardBorder, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Email,
+                            contentDescription = null,
+                            tint = MyPlayerTextPrimary,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+
+                    Spacer(Modifier.height(20.dp))
+
+                    Text(
+                        text = greeting,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MyPlayerTextPrimary,
+                        lineHeight = 32.sp
+                    )
+
+                    Spacer(Modifier.height(10.dp))
+
+                    Text(
+                        text = "Please enter your email address to verify your MyPlayer account and continue. You cannot skip this step.",
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        color = MyPlayerTextSecondary
+                    )
+
+                    Spacer(Modifier.height(28.dp))
+
+                    Text(
+                        text = "your email (required)",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MyPlayerTextPrimary
+                    )
+
+                    Spacer(Modifier.height(8.dp))
+
+                    OutlinedTextField(
+                        value = email,
+                        onValueChange = onEmailChange,
+                        singleLine = true,
+                        isError = email.isNotBlank() && !isEmailValid,
+                        placeholder = { Text("you@example.com", color = MyPlayerTextSecondary) },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Email,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                if (isEmailValid) {
+                                    onSubmit(email.trim().lowercase())
+                                }
+                            }
+                        ),
+                        shape = themeShape(18.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = MyPlayerSurface,
+                            unfocusedContainerColor = MyPlayerSurface,
+                            focusedBorderColor = MyPlayerCardBorder,
+                            unfocusedBorderColor = Color.Transparent,
+                            errorBorderColor = Color(0xFFFF5B5B),
+                            focusedTextColor = MyPlayerTextPrimary,
+                            unfocusedTextColor = MyPlayerTextPrimary,
+                            cursorColor = MyPlayerTextPrimary
+                        )
+                    )
+
+                    if (email.isNotBlank() && !isEmailValid) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Please enter a valid email address",
+                            fontSize = 12.sp,
+                            color = Color(0xFFFF6B6B)
+                        )
+                    } else if (email.isBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Enter your email address to unlock MyPlayer",
+                            fontSize = 12.sp,
+                            color = MyPlayerTextSecondary
+                        )
+                    }
+                }
+
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = "Email is used only for bug support & feedback — never spam!",
+                        fontSize = 12.sp,
+                        color = MyPlayerTextSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    MyPlayerPrimaryPillButton(
+                        text = "Continue to MyPlayer",
+                        enabled = isEmailValid,
+                        onClick = {
+                            if (isEmailValid) {
+                                onSubmit(email.trim().lowercase())
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+}

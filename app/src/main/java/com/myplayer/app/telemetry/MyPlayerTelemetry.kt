@@ -3,6 +3,7 @@ package com.myplayer.app.telemetry
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
+import android.provider.Settings
 import android.util.Log
 import com.myplayer.app.BuildConfig
 import kotlinx.coroutines.CoroutineScope
@@ -19,6 +20,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -30,6 +32,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * - Captures fatal uncaught crashes synchronously to disk and flushes on next launch.
  * - Captures non-fatal exceptions via [recordException] with exact file:line, device model,
  *   Android version, active screen, and user email.
+ * - Uses a deterministic SHA-256 hash of [Settings.Secure.ANDROID_ID] as the install ID so
+ *   the same device is never counted twice across reinstalls or Clear Data.
  * - Registers unique installs and onboarding emails via [registerUser].
  */
 object MyPlayerTelemetry {
@@ -42,6 +46,7 @@ object MyPlayerTelemetry {
     private const val PENDING_FILE_NAME = "pending_telemetry_logs.jsonl"
     private const val MAX_PENDING_LOGS = 50
     private const val DEDUPE_WINDOW_MS = 15_000L
+    private const val INVALID_ANDROID_ID = "9774d56d682e549c"
 
     private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
     private val EMAIL_REGEX = Regex("^[A-Za-z0-9+_.%-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
@@ -91,6 +96,40 @@ object MyPlayerTelemetry {
     }
 
     /**
+     * Derives a stable, privacy-safe device ID from Settings.Secure.ANDROID_ID (SHA-256 hashed).
+     * Persists across uninstall/reinstall and Clear Data on Android 8+ (minSdk 28), preventing
+     * the same physical device from being counted twice in Neon `app_users`.
+     */
+    private fun resolveStableDeviceId(context: Context, sp: SharedPreferences): String {
+        val androidId = runCatching {
+            Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)?.trim()
+        }.getOrNull()
+
+        if (!androidId.isNullOrBlank() && !androidId.equals(INVALID_ANDROID_ID, ignoreCase = true)) {
+            val hashed = runCatching {
+                val digest = MessageDigest.getInstance("SHA-256")
+                    .digest("myplayer_device_v1:$androidId".toByteArray(Charsets.UTF_8))
+                "and_" + digest.joinToString("") { "%02x".format(it) }.take(32)
+            }.getOrNull()
+            if (!hashed.isNullOrBlank()) {
+                if (sp.getString(KEY_INSTALL_ID, null) != hashed) {
+                    sp.edit().putString(KEY_INSTALL_ID, hashed).apply()
+                }
+                return hashed
+            }
+        }
+
+        val existingId = sp.getString(KEY_INSTALL_ID, null)
+        return if (!existingId.isNullOrBlank()) {
+            existingId
+        } else {
+            UUID.randomUUID().toString().also {
+                sp.edit().putString(KEY_INSTALL_ID, it).apply()
+            }
+        }
+    }
+
+    /**
      * Call once from [com.myplayer.app.MyPlayerApplication.onCreate].
      */
     fun init(context: Context) {
@@ -100,15 +139,11 @@ object MyPlayerTelemetry {
         val sp = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs = sp
 
-        val existingId = sp.getString(KEY_INSTALL_ID, null)
-        cachedInstallId = if (!existingId.isNullOrBlank()) {
-            existingId
-        } else {
-            UUID.randomUUID().toString().also {
-                sp.edit().putString(KEY_INSTALL_ID, it).apply()
-            }
-        }
+        cachedInstallId = resolveStableDeviceId(ctx, sp)
         cachedUserEmail = sp.getString(KEY_USER_EMAIL, null)
+            ?.trim()
+            ?.lowercase()
+            ?.takeIf { isValidEmail(it) }
         _userEmail.value = cachedUserEmail
         cachedUserName = sp.getString(KEY_USER_NAME, null)
 
@@ -129,7 +164,7 @@ object MyPlayerTelemetry {
 
     fun getSavedUserEmail(): String? = cachedUserEmail
 
-    fun hasSavedUserEmail(): Boolean = !cachedUserEmail.isNullOrBlank()
+    fun hasSavedUserEmail(): Boolean = isValidEmail(cachedUserEmail)
 
     fun isValidEmail(email: String?): Boolean {
         val trimmed = email?.trim().orEmpty()
@@ -137,11 +172,11 @@ object MyPlayerTelemetry {
     }
 
     /**
-     * Persists the user's onboarding name & email locally and syncs to Neon `app_users`.
+     * Persists the user's onboarding name & valid email locally and syncs to Neon `app_users`.
      */
     fun registerUser(name: String?, email: String?) {
         val cleanName = name?.trim()?.takeIf { it.isNotEmpty() }
-        val cleanEmail = email?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        val cleanEmail = email?.trim()?.lowercase()?.takeIf { isValidEmail(it) }
 
         if (cleanName != null) cachedUserName = cleanName
         if (cleanEmail != null) {
@@ -155,8 +190,10 @@ object MyPlayerTelemetry {
             apply()
         }
 
-        scope.launch {
-            syncUserToBackend(cachedUserName, cachedUserEmail)
+        if (initialized.get() && appContext != null) {
+            scope.launch {
+                syncUserToBackend(cachedUserName, cachedUserEmail)
+            }
         }
     }
 
@@ -169,6 +206,8 @@ object MyPlayerTelemetry {
         tag: String = "App",
         extra: Map<String, String> = emptyMap()
     ) {
+        // Skip local JVM unit tests where init(context) was never called (avoids `unknown unknown` / API 0 noise).
+        if (!initialized.get() || appContext == null) return
         runCatching {
             val payload = buildLogPayload(
                 throwable = throwable,
@@ -260,7 +299,7 @@ object MyPlayerTelemetry {
             if (lineNumber != null) put("line_number", lineNumber)
             put("active_screen", activeScreen)
             put("tag", tag)
-            if (!cachedUserEmail.isNullOrBlank()) put("user_email", cachedUserEmail)
+            if (isValidEmail(cachedUserEmail)) put("user_email", cachedUserEmail)
             put("install_id", cachedInstallId)
             put("app_version", BuildConfig.VERSION_NAME)
             put("version_code", BuildConfig.VERSION_CODE)
@@ -331,11 +370,11 @@ object MyPlayerTelemetry {
     }
 
     private fun syncUserToBackend(name: String?, email: String?) {
-        if (!isConfigured() || cachedInstallId.isBlank()) return
+        if (!initialized.get() || appContext == null || !isConfigured() || cachedInstallId.isBlank()) return
         runCatching {
             val body = JSONObject().apply {
                 put("install_id", cachedInstallId)
-                if (!email.isNullOrBlank()) put("email", email)
+                if (isValidEmail(email)) put("email", email)
                 if (!name.isNullOrBlank()) put("user_name", name)
                 put("app_version", BuildConfig.VERSION_NAME)
                 put("version_code", BuildConfig.VERSION_CODE)
