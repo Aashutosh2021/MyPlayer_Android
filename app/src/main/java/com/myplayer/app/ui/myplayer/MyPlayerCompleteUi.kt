@@ -408,43 +408,53 @@ object MyPlayerAppearanceThemeBridge {
     }
 }
 
-val MyPlayerBlack: Color get() = if (ThemeState.isCrimsonTheme) {
-    CrimsonDayBg
-} else if (ThemeState.isDarkMode) {
-    if (MyPlayerAppearanceThemeBridge.amoledBlack) Color(0xFF000000) else Color(0xFF070709)
-} else Color(0xFFF7F8FA)
+val MyPlayerBlack: Color get() = when {
+    ThemeState.isCrimsonTheme -> CrimsonDayBg
+    ThemeState.isLiquidGlassTheme -> Color.Transparent
+    ThemeState.isDarkMode -> if (MyPlayerAppearanceThemeBridge.amoledBlack) Color(0xFF000000) else Color(0xFF070709)
+    else -> Color(0xFFF7F8FA)
+}
 
-val MyPlayerSurface: Color get() = if (ThemeState.isCrimsonTheme) {
-    CrimsonDaySurface
-} else if (ThemeState.isDarkMode) {
-    if (MyPlayerAppearanceThemeBridge.amoledBlack) Color(0xFF09090C) else Color(0xFF131318)
-} else Color(0xFFFFFFFF)
+val MyPlayerSurface: Color get() = when {
+    ThemeState.isCrimsonTheme -> CrimsonDaySurface
+    ThemeState.isLiquidGlassTheme -> Color(0x5C0E1712)
+    ThemeState.isDarkMode -> if (MyPlayerAppearanceThemeBridge.amoledBlack) Color(0xFF09090C) else Color(0xFF131318)
+    else -> Color(0xFFFFFFFF)
+}
 
-val MyPlayerSurfaceHigh: Color get() = if (ThemeState.isCrimsonTheme) {
-    CrimsonDaySurfaceHigh
-} else if (ThemeState.isDarkMode) {
-    if (MyPlayerAppearanceThemeBridge.amoledBlack) Color(0xFF121218) else Color(0xFF1E1E26)
-} else Color(0xFFEFEFF2)
+val MyPlayerSurfaceHigh: Color get() = when {
+    ThemeState.isCrimsonTheme -> CrimsonDaySurfaceHigh
+    ThemeState.isLiquidGlassTheme -> Color(0x7016241C)
+    ThemeState.isDarkMode -> if (MyPlayerAppearanceThemeBridge.amoledBlack) Color(0xFF121218) else Color(0xFF1E1E26)
+    else -> Color(0xFFEFEFF2)
+}
 
-val MyPlayerCardBorder: Color get() = if (ThemeState.isCrimsonTheme) {
-    CrimsonDayInk
-} else if (ThemeState.isDarkMode) {
-    if (MyPlayerAppearanceThemeBridge.amoledBlack) Color(0xFF1A1A22) else Color(0xFF1F1F27)
-} else Color(0xFFE2E2E8)
+val MyPlayerCardBorder: Color get() = when {
+    ThemeState.isCrimsonTheme -> CrimsonDayInk
+    ThemeState.isLiquidGlassTheme -> Color(0x4DFFFFFF)
+    ThemeState.isDarkMode -> if (MyPlayerAppearanceThemeBridge.amoledBlack) Color(0xFF1A1A22) else Color(0xFF1F1F27)
+    else -> Color(0xFFE2E2E8)
+}
 
-val MyPlayerTextPrimary: Color get() = if (ThemeState.isCrimsonTheme) {
-    CrimsonDayInk
-} else if (ThemeState.isDarkMode) Color(0xFFF5F5F7) else Color(0xFF17171C)
+val MyPlayerTextPrimary: Color get() = when {
+    ThemeState.isCrimsonTheme -> CrimsonDayInk
+    ThemeState.isLiquidGlassTheme -> Color.White
+    ThemeState.isDarkMode -> Color(0xFFF5F5F7)
+    else -> Color(0xFF17171C)
+}
 
-val MyPlayerTextSecondary: Color get() = if (ThemeState.isCrimsonTheme) {
-    CrimsonDayMuted
-} else if (ThemeState.isDarkMode) Color(0xFF9A9AA6) else Color(0xFF6B6B76)
-val MyPlayerAccentGreen: Color get() = if (ThemeState.isCrimsonTheme) {
-    CrimsonHeroRed
-} else if (!ThemeState.isDarkMode && MyPlayerAppearanceThemeBridge.accentOption == MyPlayerAccentOption.PURE_EDITORIAL) {
-    Color(0xFF17171C)
-} else {
-    MyPlayerAppearanceThemeBridge.accentOption.color
+val MyPlayerTextSecondary: Color get() = when {
+    ThemeState.isCrimsonTheme -> CrimsonDayMuted
+    ThemeState.isLiquidGlassTheme -> Color(0xCCFFFFFF)
+    ThemeState.isDarkMode -> Color(0xFF9A9AA6)
+    else -> Color(0xFF6B6B76)
+}
+
+val MyPlayerAccentGreen: Color get() = when {
+    ThemeState.isCrimsonTheme -> CrimsonHeroRed
+    ThemeState.isLiquidGlassTheme -> ThemeState.liquidGlassBackdrop.primaryAccent
+    !ThemeState.isDarkMode && MyPlayerAppearanceThemeBridge.accentOption == MyPlayerAccentOption.PURE_EDITORIAL -> Color(0xFF17171C)
+    else -> MyPlayerAppearanceThemeBridge.accentOption.color
 }
 val MyPlayerAccentPurple = Color(0xFF8B5CF6)
 

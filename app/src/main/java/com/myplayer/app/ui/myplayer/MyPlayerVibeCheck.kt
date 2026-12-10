@@ -1,5 +1,8 @@
 package com.myplayer.app.ui.myplayer
 
+import com.myplayer.app.ui.theme.liquidGlassDialogSurface
+import com.myplayer.app.ui.theme.liquidGlassIfActive
+
 import androidx.compose.ui.graphics.RectangleShape
 import com.myplayer.app.ui.theme.CrimsonDayBg
 import com.myplayer.app.ui.theme.CrimsonDayInk
@@ -322,10 +325,16 @@ fun MyPlayerVibeCheckPopupDialog(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .wrapContentHeight()
-                .shadow(24.dp, themeShape(30.dp)),
+                .then(
+                    if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) {
+                        Modifier.liquidGlassDialogSurface(borderRadius = 30.dp, shape = themeShape(30.dp))
+                    } else {
+                        Modifier.shadow(24.dp, themeShape(30.dp))
+                    }
+                ),
             shape = themeShape(30.dp),
-            color = Color(0xFF121217),
-            border = BorderStroke(
+            color = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) Color.Transparent else Color(0xFF121217),
+            border = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) null else BorderStroke(
                 width = 1.8.dp,
                 brush = Brush.linearGradient(
                     colors = listOf(event.category.accentColor, event.category.secondaryColor)
@@ -336,11 +345,19 @@ fun MyPlayerVibeCheckPopupDialog(
                 modifier = Modifier
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(
-                                event.category.accentColor.copy(alpha = 0.22f),
-                                Color(0xFF121217),
-                                Color(0xFF0C0C10)
-                            )
+                            colors = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) {
+                                listOf(
+                                    event.category.accentColor.copy(alpha = 0.22f),
+                                    Color.Transparent,
+                                    Color.Transparent
+                                )
+                            } else {
+                                listOf(
+                                    event.category.accentColor.copy(alpha = 0.22f),
+                                    Color(0xFF121217),
+                                    Color(0xFF0C0C10)
+                                )
+                            }
                         )
                     )
                     .padding(24.dp),
@@ -453,9 +470,11 @@ fun MyPlayerFunnyVibeCheckSettingsCard(
 ) {
     Surface(
         shape = themeShape(28.dp),
-        color = MyPlayerSurface,
-        border = BorderStroke(1.dp, MyPlayerAccentPurple.copy(alpha = 0.55f)),
-        modifier = Modifier.fillMaxWidth()
+        color = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) Color.Transparent else MyPlayerSurface,
+        border = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) null else BorderStroke(1.dp, MyPlayerAccentPurple.copy(alpha = 0.55f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .liquidGlassIfActive(borderRadius = 28.dp, shape = themeShape(28.dp), elevation = 12.dp)
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
             Row(

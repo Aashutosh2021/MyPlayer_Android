@@ -11,8 +11,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -202,43 +204,49 @@ half4 main(float2 fragCoord) {
     float2 grad = sdGrad(local, halfSize, rad);
 
     // 1. Physical Liquid Meniscus Refraction + Interior Convex Lens Dome
-    float2 rimBend = grad * (bevelCurve * 48.0 * uRefract);
-    float2 domeBend = (local / halfSize) * (11.0 * uRefract);
-    // Subtle liquid ripple micro-curvature inside the bevel
+    float2 rimBend = grad * (bevelCurve * 52.0 * uRefract);
+    float2 domeBend = (local / halfSize) * (12.0 * uRefract);
     float2 totalOffset = rimBend + domeBend;
 
     float2 screenPos = uTopLeft + fragCoord;
 
-    // 2. Chromatic Wavelength Dispersion (R / G / B split along curved glass rim)
-    float disp = (bevelCurve * 0.36 + 0.04) * uDispersion;
-    float3 colR = sampleSilk(screenPos - totalOffset * (1.0 + disp), uScreenRes, uTime, uMode);
-    float3 colG = sampleSilk(screenPos - totalOffset,                uScreenRes, uTime, uMode);
-    float3 colB = sampleSilk(screenPos - totalOffset * (1.0 - disp), uScreenRes, uTime, uMode);
+    // 2. Chromatic Wavelength Dispersion (3-channel R/G/B split along curved glass bevel, fast 1-sample interior)
+    float3 refracted;
+    if (bevelCurve > 0.015) {
+        float disp = (bevelCurve * 0.40 + 0.04) * uDispersion;
+        float3 colR = sampleSilk(screenPos - totalOffset * (1.0 + disp), uScreenRes, uTime, uMode);
+        float3 colG = sampleSilk(screenPos - totalOffset,                uScreenRes, uTime, uMode);
+        float3 colB = sampleSilk(screenPos - totalOffset * (1.0 - disp), uScreenRes, uTime, uMode);
+        refracted = float3(colR.r, colG.g, colB.b) * 1.20;
+    } else {
+        refracted = sampleSilk(screenPos - totalOffset, uScreenRes, uTime, uMode) * 1.18;
+    }
 
-    // Slightly magnify brightness & saturation through crystal lens
-    float3 refracted = float3(colR.r, colG.g, colB.b) * 1.18;
-
-    // Subtle dark optical glass body absorption so foreground white text stays crisp
-    float tintStrength = clamp(uTint.a * 0.62, 0.14, 0.46);
+    // Optical glass body tinting so white foreground text & icons stay crisp
+    float tintStrength = clamp(uTint.a * 0.65, 0.14, 0.56);
     float3 glassCol = mix(refracted, uTint.rgb, tintStrength);
 
     // 3. Real Glass Reflections
-    // 3a. Scroll-reactive diagonal glossy studio reflection band across upper face
+    // 3a. Scroll- & position-reactive dual-band glossy studio reflection across upper face
     float2 normLocal = local / max(halfSize, float2(1.0));
-    float scrollShift = sin(uTopLeft.y * 0.0028 + uTime * 0.18) * 0.18;
-    float diag = normLocal.x * 0.46 + normLocal.y * 0.88 + scrollShift;
-    float mainReflection = smoothstep(-0.18, -0.78, diag) * smoothstep(-1.15, -0.58, diag);
-    float crispBand = smoothstep(0.06, 0.0, abs(diag + 0.44)) * 0.16;
-    glassCol += float3(0.96, 0.99, 1.0) * (mainReflection * 0.22 + crispBand);
+    float scrollShift = sin(uTopLeft.y * 0.0028 + uTopLeft.x * 0.0014 + uTime * 0.18) * 0.20;
+    float diag = normLocal.x * 0.44 + normLocal.y * 0.89 + scrollShift;
+    float mainReflection = smoothstep(-0.16, -0.76, diag) * smoothstep(-1.18, -0.56, diag);
+    float crispBand = smoothstep(0.055, 0.0, abs(diag + 0.42)) * 0.20;
+    float secondaryStreak = smoothstep(0.04, 0.0, abs(diag - 0.52)) * 0.08;
+    glassCol += float3(0.96, 0.99, 1.0) * (mainReflection * 0.24 + crispBand + secondaryStreak);
 
-    // 3b. Wet top meniscus reflection arc
-    float topWet = smoothstep(0.42, 0.0, fragCoord.y / max(uSize.y, 1.0));
-    glassCol += float3(1.0) * (topWet * topWet * 0.13);
+    // 3b. Wet top meniscus reflection arc + subtle bottom internal bounce
+    float yNorm = fragCoord.y / max(uSize.y, 1.0);
+    float topWet = smoothstep(0.42, 0.0, yNorm);
+    float bottomBounce = smoothstep(0.76, 1.0, yNorm);
+    glassCol += float3(1.0) * (topWet * topWet * 0.15);
+    glassCol += (refracted * 0.35 + float3(0.18, 0.24, 0.22)) * (bottomBounce * bottomBounce * 0.12);
 
     // 3c. Inner caustic light concentration just inside the curved meniscus bevel
-    float caustic = smoothstep(bevelWidth * 0.95, bevelWidth * 0.22, distFromEdge)
+    float caustic = smoothstep(bevelWidth * 0.96, bevelWidth * 0.20, distFromEdge)
                   * smoothstep(0.0, 4.5, distFromEdge);
-    glassCol += (refracted * 0.55 + float3(0.22, 0.30, 0.26)) * (caustic * 0.32);
+    glassCol += (refracted * 0.60 + float3(0.24, 0.32, 0.28)) * (caustic * 0.34);
 
     // 3d. Dual-directional Fresnel Specular Rim + Prismatic Edge Glint
     float2 l1 = normalize(float2(-0.62, -0.78)); // Top-left key light
@@ -247,11 +255,11 @@ half4 main(float2 fragCoord) {
     float spec2 = pow(max(dot(-grad, l2), 0.0), 2.6);
 
     float rimSharp = smoothstep(3.8, 0.0, distFromEdge);
-    float rimSoft = smoothstep(10.0, 0.0, distFromEdge);
+    float rimSoft = smoothstep(10.5, 0.0, distFromEdge);
 
     // Specular white highlight along curved rim
-    glassCol += float3(1.0) * (rimSharp * (0.28 + 0.62 * spec1 + 0.34 * spec2));
-    glassCol += float3(0.92, 0.98, 1.0) * (rimSoft * (0.12 * spec1 + 0.08 * spec2));
+    glassCol += float3(1.0) * (rimSharp * (0.30 + 0.64 * spec1 + 0.36 * spec2));
+    glassCol += float3(0.92, 0.98, 1.0) * (rimSoft * (0.13 * spec1 + 0.09 * spec2));
 
     // Prismatic rainbow dispersion glint right at the beveled edge
     float3 prism = float3(
@@ -259,9 +267,9 @@ half4 main(float2 fragCoord) {
         0.5 + 0.5 * sin(grad.x * 3.4 + grad.y * 1.2 + 2.4),
         0.5 + 0.5 * sin(grad.x * 3.4 + grad.y * 1.2 + 4.5)
     );
-    glassCol += prism * (rimSharp * 0.32 * uDispersion);
+    glassCol += prism * (rimSharp * 0.34 * uDispersion);
 
-    // Crisp dark outer edge separation (refraction shadow lip)
+    // Crisp outer edge separation
     float edgeAlpha = smoothstep(0.8, -0.6, d);
     return half4(clamp(glassCol, 0.0, 1.0), half(edgeAlpha));
 }
@@ -278,7 +286,7 @@ fun LiquidGlassBackdropLayer(
     modifier: Modifier = Modifier
 ) {
     val infinite = rememberInfiniteTransition(label = "liquidSilkTime")
-    val phase by infinite.animateFloat(
+    val phaseState: State<Float> = infinite.animateFloat(
         initialValue = 0f,
         targetValue = 62.83185f, // 20 * PI seamless slow drift
         animationSpec = infiniteRepeatable(
@@ -287,7 +295,6 @@ fun LiquidGlassBackdropLayer(
         ),
         label = "silkPhase"
     )
-    LiquidGlassClock.phase = phase
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         val shader = remember {
@@ -304,10 +311,12 @@ fun LiquidGlassBackdropLayer(
                         }
                     }
                     .drawWithCache {
-                        shader.setFloatUniform("uRes", size.width, size.height)
+                        shader.setFloatUniform("uRes", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
                         val brush = ShaderBrush(shader)
                         onDrawBehind {
-                            shader.setFloatUniform("uTime", LiquidGlassClock.phase)
+                            val currentPhase = phaseState.value
+                            LiquidGlassClock.phase = currentPhase
+                            shader.setFloatUniform("uTime", currentPhase)
                             shader.setFloatUniform("uMode", backdrop.modeIndex.toFloat())
                             drawRect(brush = brush)
                         }
@@ -328,13 +337,17 @@ fun LiquidGlassBackdropLayer(
                     LiquidGlassClock.screenHeightPx = sz.height.toFloat()
                 }
             }
-            .background(
-                Brush.linearGradient(
+            .drawWithCache {
+                val brush = Brush.linearGradient(
                     colors = listOf(colors[0], colors[1], colors[0], colors[2].copy(alpha = 0.65f), colors[0]),
                     start = Offset(0f, 0f),
-                    end = Offset(1100f, 1900f)
+                    end = Offset(size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
                 )
-            )
+                onDrawBehind {
+                    LiquidGlassClock.phase = phaseState.value
+                    drawRect(brush = brush)
+                }
+            }
     )
 }
 
@@ -356,6 +369,7 @@ fun Modifier.liquidGlassSurface(
     elevation: Dp = 14.dp
 ): Modifier = composed {
     val density = LocalDensity.current
+    val isCircle = shape == CircleShape
     val radiusPx = with(density) { borderRadius.toPx() }
     var topLeftInRoot by remember { mutableStateOf(Offset.Zero) }
     val backdropMode = ThemeState.liquidGlassBackdrop.modeIndex.toFloat()
@@ -384,7 +398,8 @@ fun Modifier.liquidGlassSurface(
         .drawWithCache {
             val w = size.width.coerceAtLeast(1f)
             val h = size.height.coerceAtLeast(1f)
-            val clampedRad = radiusPx.coerceAtMost(minOf(w, h) * 0.5f)
+            val maxCorner = minOf(w, h) * 0.5f
+            val clampedRad = if (isCircle) maxCorner else radiusPx.coerceAtMost(maxCorner)
             val corner = CornerRadius(clampedRad, clampedRad)
             val strokePx = 1.35.dp.toPx()
             val halfStroke = strokePx / 2f
@@ -398,30 +413,39 @@ fun Modifier.liquidGlassSurface(
             // Fallback brushes for Android 9–12 (API 28–32)
             val fallbackBase = Brush.verticalGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.20f),
-                    tintColor.copy(alpha = (tintColor.alpha + 0.25f).coerceAtMost(0.86f)),
-                    Color.Black.copy(alpha = 0.45f)
+                    Color.White.copy(alpha = 0.22f),
+                    tintColor.copy(alpha = (tintColor.alpha + 0.26f).coerceAtMost(0.86f)),
+                    Color.Black.copy(alpha = 0.44f)
                 )
             )
             val fallbackDiagonalReflection = Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.28f),
-                    Color.White.copy(alpha = 0.08f),
+                    Color.White.copy(alpha = 0.30f),
+                    Color.White.copy(alpha = 0.09f),
                     Color.Transparent,
-                    Color.White.copy(alpha = 0.06f)
+                    Color.White.copy(alpha = 0.08f)
                 ),
                 start = Offset(0f, 0f),
                 end = Offset(w * 0.85f, h * 0.75f)
+            )
+            val fallbackCaustic = Brush.radialGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    Color.White.copy(alpha = 0.14f),
+                    Color.Transparent
+                ),
+                center = Offset(w * 0.35f, h * 0.25f),
+                radius = maxOf(w, h) * 0.75f
             )
 
             // Crisp prismatic outer specular bevel rendered above content edges
             val rimBrush = Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.78f),
-                    Color(0x88B4FFD4),
-                    Color.White.copy(alpha = 0.14f),
-                    Color(0x77FF8C3B),
-                    Color.White.copy(alpha = 0.46f)
+                    Color.White.copy(alpha = 0.82f),
+                    Color(0x8CB4FFD4),
+                    Color.White.copy(alpha = 0.16f),
+                    Color(0x7CFF8C3B),
+                    Color.White.copy(alpha = 0.50f)
                 ),
                 start = Offset(0f, 0f),
                 end = Offset(w, h)
@@ -458,6 +482,7 @@ fun Modifier.liquidGlassSurface(
                 } else {
                     drawRoundRect(brush = fallbackBase, cornerRadius = corner)
                     drawRoundRect(brush = fallbackDiagonalReflection, cornerRadius = corner)
+                    drawRoundRect(brush = fallbackCaustic, cornerRadius = corner)
                 }
 
                 drawContent()
@@ -475,4 +500,87 @@ fun Modifier.liquidGlassSurface(
                 )
             }
         }
+}
+
+/**
+ * Applies [liquidGlassSurface] ONLY when [AppUiTheme.LIQUID_GLASS] is active.
+ */
+fun Modifier.liquidGlassIfActive(
+    borderRadius: Dp = 22.dp,
+    shape: Shape = RoundedCornerShape(borderRadius),
+    tintColor: Color = Color(0x520B150E),
+    refractionStrength: Float = 1.0f,
+    dispersionStrength: Float = 1.0f,
+    elevation: Dp = 12.dp
+): Modifier = if (ThemeState.isLiquidGlassTheme) {
+    this.liquidGlassSurface(
+        borderRadius = borderRadius,
+        shape = shape,
+        tintColor = tintColor,
+        refractionStrength = refractionStrength,
+        dispersionStrength = dispersionStrength,
+        elevation = elevation
+    )
+} else {
+    this
+}
+
+/**
+ * Luminous Liquid Glass pill/button modifier with optional accent tint infusion when active.
+ */
+fun Modifier.liquidGlassPill(
+    shape: Shape = CircleShape,
+    borderRadius: Dp = 50.dp,
+    accentColor: Color? = null,
+    active: Boolean = false,
+    elevation: Dp = 10.dp
+): Modifier {
+    if (!ThemeState.isLiquidGlassTheme) return this
+    val baseTint = if (active && accentColor != null) {
+        Color(
+            red = (accentColor.red * 0.55f + 0.04f).coerceIn(0f, 1f),
+            green = (accentColor.green * 0.55f + 0.06f).coerceIn(0f, 1f),
+            blue = (accentColor.blue * 0.55f + 0.05f).coerceIn(0f, 1f),
+            alpha = 0.62f
+        )
+    } else if (active) {
+        Color(0x781B2C22)
+    } else {
+        Color(0x540B150E)
+    }
+    return this.liquidGlassSurface(
+        borderRadius = borderRadius,
+        shape = shape,
+        tintColor = baseTint,
+        refractionStrength = if (active) 1.15f else 1.0f,
+        dispersionStrength = if (active) 1.2f else 1.0f,
+        elevation = elevation
+    )
+}
+
+/**
+ * Dialog container fill that adapts to dark optical emerald glass when [AppUiTheme.LIQUID_GLASS] is active.
+ */
+fun liquidGlassDialogColor(fallback: Color): Color =
+    if (ThemeState.isLiquidGlassTheme) Color(0xDC0A140E) else fallback
+
+/**
+ * Optical Liquid Glass container modifier tailored for modal dialogs and bottom sheets.
+ */
+fun Modifier.liquidGlassDialogSurface(
+    borderRadius: Dp = 26.dp,
+    shape: Shape = RoundedCornerShape(borderRadius),
+    tintColor: Color = Color(0x8A0A130E),
+    elevation: Dp = 20.dp
+): Modifier = if (ThemeState.isLiquidGlassTheme) {
+    this.liquidGlassSurface(
+        borderRadius = borderRadius,
+        shape = shape,
+        tintColor = tintColor,
+        refractionStrength = 1.15f,
+        dispersionStrength = 1.15f,
+        elevation = elevation
+    )
+} else {
+    this
 }

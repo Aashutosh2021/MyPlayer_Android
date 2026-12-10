@@ -1,5 +1,8 @@
 package com.myplayer.app.ui.components
 
+import com.myplayer.app.ui.theme.liquidGlassDialogSurface
+import androidx.compose.ui.graphics.Color
+
 import androidx.compose.ui.graphics.RectangleShape
 import com.myplayer.app.ui.theme.CrimsonDayBg
 import com.myplayer.app.ui.theme.CrimsonDayInk
@@ -106,15 +109,22 @@ fun WhatsNewDialog(
                 .fillMaxWidth(0.92f)
                 .wrapContentHeight()
                 .padding(vertical = 24.dp)
-                .clip(themeShape(28.dp))
-                .border(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                    shape = themeShape(28.dp)
-                ),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp,
-            shadowElevation = 24.dp
+                .then(
+                    if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) {
+                        Modifier.liquidGlassDialogSurface(borderRadius = 28.dp, shape = themeShape(28.dp))
+                    } else {
+                        Modifier.border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            shape = themeShape(28.dp)
+                        )
+                    }
+                )
+                .clip(themeShape(28.dp)),
+            shape = themeShape(28.dp),
+            color = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surface,
+            tonalElevation = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) 0.dp else 8.dp,
+            shadowElevation = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) 0.dp else 24.dp
         ) {
             Column(
                 modifier = Modifier

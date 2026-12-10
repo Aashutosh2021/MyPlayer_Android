@@ -15,6 +15,7 @@ import com.myplayer.app.ui.theme.CrimsonHeroRed
 import com.myplayer.app.ui.theme.CrimsonRoyalBlue
 import com.myplayer.app.ui.theme.ThemeState
 import com.myplayer.app.ui.theme.brutalistShadow
+import com.myplayer.app.ui.theme.liquidGlassPill
 import com.myplayer.app.ui.theme.themeCircleOrSquare
 import com.myplayer.app.ui.theme.themeShape
 import androidx.compose.foundation.background
@@ -149,7 +150,7 @@ fun FxPresetsSection(
     deletingPreset?.let { preset ->
         AlertDialog(
             onDismissRequest = { deletingPreset = null },
-            containerColor = LabColors.Card,
+            containerColor = if (ThemeState.isLiquidGlassTheme) Color(0xDC0A140E) else LabColors.Card,
             titleContentColor = LabColors.Primary,
             textContentColor = LabColors.Secondary,
             shape = themeShape(24.dp),
@@ -212,7 +213,7 @@ private fun PresetNameDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = LabColors.Card,
+        containerColor = if (ThemeState.isLiquidGlassTheme) Color(0xDC0A140E) else LabColors.Card,
         titleContentColor = LabColors.Primary,
         textContentColor = LabColors.Secondary,
         shape = themeShape(24.dp),

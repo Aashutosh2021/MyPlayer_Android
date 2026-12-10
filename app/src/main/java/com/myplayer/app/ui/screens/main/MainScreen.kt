@@ -3,11 +3,27 @@ package com.myplayer.app.ui.screens.main
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.*
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.widget.Toast
 import androidx.compose.ui.Alignment
@@ -62,6 +78,9 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
     var showWhatsNew by remember { mutableStateOf(false) }
     var showSeparateSoundDialog by remember { mutableStateOf(false) }
     var showDualUiTour by remember { mutableStateOf(DualUiTourPrefs.shouldShow(context)) }
+    val savedUserEmail by com.myplayer.app.telemetry.MyPlayerTelemetry.userEmail.collectAsStateWithLifecycle()
+    val accountDisplayName by homeViewModel.userName.collectAsStateWithLifecycle()
+    var missingEmailInput by rememberSaveable { mutableStateOf("") }
 
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -221,6 +240,98 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
         }
     }
 
+    // Mandatory email check: existing users without a saved email must enter one to use the app.
+    if (savedUserEmail.isNullOrBlank() && !showWhatsNew && !showDualUiTour && !showStylePicker) {
+        val isPromptEmailValid = com.myplayer.app.telemetry.MyPlayerTelemetry.isValidEmail(missingEmailInput)
+        AlertDialog(
+            onDismissRequest = { /* Compulsory email required before using MyPlayer */ },
+            properties = DialogProperties(
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false
+            ),
+            containerColor = com.myplayer.app.ui.theme.liquidGlassDialogColor(MaterialTheme.colorScheme.surface),
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            shape = RoundedCornerShape(24.dp),
+            icon = {
+                Icon(
+                    imageVector = Icons.Filled.Email,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            title = {
+                Text(
+                    text = "Email Required",
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                Column {
+                    Text(
+                        text = "Please enter your email address to verify your Account and continue using MyPlayer.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    OutlinedTextField(
+                        value = missingEmailInput,
+                        onValueChange = { missingEmailInput = it },
+                        singleLine = true,
+                        isError = missingEmailInput.isNotBlank() && !isPromptEmailValid,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Email,
+                            imeAction = ImeAction.Done
+                        ),
+                        placeholder = {
+                            Text(
+                                text = "you@example.com",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                            )
+                        },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.onSurface,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                            errorBorderColor = Color(0xFFFF5B5B),
+                            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                            cursorColor = MaterialTheme.colorScheme.onSurface
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (missingEmailInput.isNotBlank() && !isPromptEmailValid) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Please enter a valid email address",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFFF6B6B)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = isPromptEmailValid,
+                    onClick = {
+                        com.myplayer.app.telemetry.MyPlayerTelemetry.registerUser(
+                            name = accountDisplayName.ifBlank { myplayerState.username },
+                            email = missingEmailInput
+                        )
+                        Toast.makeText(context, "Email saved to Account", Toast.LENGTH_SHORT).show()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Save & Continue", fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
     // Remote push notification handling & deep redirect to settings
     LaunchedEffect(com.myplayer.app.ui.myplayer.MyPlayerRemoteNotificationManager.pendingNavigateToSettings) {
         if (com.myplayer.app.ui.myplayer.MyPlayerRemoteNotificationManager.pendingNavigateToSettings) {
@@ -298,9 +409,10 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
     var barHeight by remember { mutableStateOf(0.dp) }
     val chromeScroll = rememberChromeScroll()
 
-    // Expand the dock automatically whenever the user switches top-level tabs
+    // Expand the dock automatically and update active screen for telemetry on route changes
     LaunchedEffect(currentRoute) {
         chromeScroll.expand()
+        com.myplayer.app.telemetry.MyPlayerTelemetry.setActiveScreen(currentRoute ?: "Home")
     }
 
     val isLiquidGlass = com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme

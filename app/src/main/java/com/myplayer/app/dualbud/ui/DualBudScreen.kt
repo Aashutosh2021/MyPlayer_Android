@@ -1,5 +1,7 @@
 package com.myplayer.app.dualbud.ui
 
+import com.myplayer.app.ui.theme.liquidGlassDialogSurface
+
 import androidx.compose.ui.graphics.RectangleShape
 import com.myplayer.app.ui.theme.CrimsonDayBg
 import com.myplayer.app.ui.theme.CrimsonDayInk
@@ -267,12 +269,19 @@ fun DualBudScreen(
                 pickingChannel = null
                 viewModel.clearSearch()
             },
-            containerColor = SurfaceLight,
-            tonalElevation = 8.dp
+            containerColor = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) Color.Transparent else SurfaceLight,
+            tonalElevation = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) 0.dp else 8.dp
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(
+                        if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) {
+                            Modifier.liquidGlassDialogSurface(borderRadius = 28.dp)
+                        } else {
+                            Modifier
+                        }
+                    )
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 32.dp)
             ) {

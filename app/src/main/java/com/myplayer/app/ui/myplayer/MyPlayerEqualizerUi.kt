@@ -1,5 +1,8 @@
 package com.myplayer.app.ui.myplayer
 
+import com.myplayer.app.ui.theme.liquidGlassIfActive
+import com.myplayer.app.ui.theme.liquidGlassPill
+
 
 
 
@@ -442,11 +445,13 @@ fun MyPlayerEqualizerScreen(
 
 
 
-                color = MyPlayerSurface,
+                color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MyPlayerSurface,
 
 
 
-                modifier = Modifier.clickable(onClick = onBack)
+                modifier = Modifier
+                    .liquidGlassPill(shape = themeShape(20.dp), elevation = 10.dp)
+                    .clickable(onClick = onBack)
 
 
 
@@ -526,15 +531,17 @@ fun MyPlayerEqualizerScreen(
 
 
 
-            color = MyPlayerSurface,
+            color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MyPlayerSurface,
 
 
 
-            border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
+            border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
 
 
 
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .liquidGlassIfActive(borderRadius = 24.dp, shape = themeShape(24.dp), elevation = 12.dp)
 
 
 
@@ -690,11 +697,13 @@ fun MyPlayerEqualizerScreen(
 
 
 
-            color = MyPlayerSurface,
+            color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MyPlayerSurface,
 
 
 
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .liquidGlassIfActive(borderRadius = 26.dp, shape = themeShape(26.dp), elevation = 12.dp)
 
 
 
@@ -1097,15 +1106,17 @@ fun MyPlayerEqualizerScreen(
 
 
 
-                    color = MyPlayerSurface,
+                    color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MyPlayerSurface,
 
 
 
-                    border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
+                    border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
 
 
 
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .liquidGlassIfActive(borderRadius = 24.dp, shape = themeShape(24.dp), elevation = 12.dp)
 
 
 
@@ -1283,15 +1294,17 @@ fun MyPlayerEqualizerScreen(
 
 
 
-                    color = MyPlayerSurface,
+                    color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MyPlayerSurface,
 
 
 
-                    border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
+                    border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
 
 
 
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .liquidGlassIfActive(borderRadius = 24.dp, shape = themeShape(24.dp), elevation = 12.dp)
 
 
 
@@ -1385,15 +1398,17 @@ fun MyPlayerEqualizerScreen(
 
 
 
-                    color = MyPlayerSurface,
+                    color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MyPlayerSurface,
 
 
 
-                    border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
+                    border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
 
 
 
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .liquidGlassIfActive(borderRadius = 24.dp, shape = themeShape(24.dp), elevation = 12.dp)
 
 
 
@@ -1638,15 +1653,17 @@ fun MyPlayerEqualizerScreen(
 
 
 
-                    color = MyPlayerSurface,
+                    color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MyPlayerSurface,
 
 
 
-                    border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
+                    border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
 
 
 
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .liquidGlassIfActive(borderRadius = 24.dp, shape = themeShape(24.dp), elevation = 12.dp)
 
 
 

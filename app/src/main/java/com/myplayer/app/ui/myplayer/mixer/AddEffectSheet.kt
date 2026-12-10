@@ -69,7 +69,7 @@ fun AddEffectSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = LabColors.Card,
+        containerColor = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) Color(0xDC0A140E) else LabColors.Card,
         contentColor = LabColors.Primary,
     ) {
         AddEffectPicker(

@@ -186,7 +186,7 @@ fun LibraryScreen(
     songToRemoveDownload?.let { song ->
         AlertDialog(
             onDismissRequest = { songToRemoveDownload = null },
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = com.myplayer.app.ui.theme.liquidGlassDialogColor(MaterialTheme.colorScheme.surface),
             titleContentColor = MaterialTheme.colorScheme.primary,
             textContentColor = MaterialTheme.colorScheme.secondary,
             title = { Text("Remove Download?", fontWeight = FontWeight.Bold) },
@@ -213,7 +213,7 @@ fun LibraryScreen(
     importStatusMessage?.let { msg ->
         AlertDialog(
             onDismissRequest = { viewModel.clearImportStatusMessage() },
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = com.myplayer.app.ui.theme.liquidGlassDialogColor(MaterialTheme.colorScheme.surface),
             titleContentColor = MaterialTheme.colorScheme.primary,
             textContentColor = MaterialTheme.colorScheme.onSurface,
             title = { Text("Playlist Import", fontWeight = FontWeight.Bold) },
@@ -240,7 +240,7 @@ fun LibraryScreen(
 
         AlertDialog(
             onDismissRequest = { showCreatePlaylistDialog = false; newPlaylistName = "" },
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = com.myplayer.app.ui.theme.liquidGlassDialogColor(MaterialTheme.colorScheme.surface),
             titleContentColor = MaterialTheme.colorScheme.primary,
             textContentColor = MaterialTheme.colorScheme.secondary,
             title = {
@@ -310,7 +310,7 @@ fun LibraryScreen(
     playlistToRename?.let { target ->
         AlertDialog(
             onDismissRequest = { playlistToRename = null; renameInput = "" },
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = com.myplayer.app.ui.theme.liquidGlassDialogColor(MaterialTheme.colorScheme.surface),
             titleContentColor = MaterialTheme.colorScheme.primary,
             textContentColor = MaterialTheme.colorScheme.secondary,
             title = { Text("Rename Playlist", fontWeight = FontWeight.Bold) },
@@ -355,7 +355,7 @@ fun LibraryScreen(
     songToAddToPlaylist?.let { song ->
         AlertDialog(
             onDismissRequest = { songToAddToPlaylist = null },
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = com.myplayer.app.ui.theme.liquidGlassDialogColor(MaterialTheme.colorScheme.surface),
             titleContentColor = MaterialTheme.colorScheme.primary,
             textContentColor = MaterialTheme.colorScheme.secondary,
             title = { Text("Add to Playlist", fontWeight = FontWeight.Bold) },
@@ -630,9 +630,13 @@ fun LibraryScreen(
                 Row(
                     modifier = Modifier
                         .height(50.dp)
+                        .liquidGlassPill(shape = CircleShape)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), CircleShape)
+                        .background(if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .then(
+                            if (ThemeState.isLiquidGlassTheme) Modifier
+                            else Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), CircleShape)
+                        )
                         .padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -787,9 +791,10 @@ fun LibraryScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .liquidGlassIfActive(borderRadius = 20.dp, tintColor = Color(0x460B150E))
                         .clip(RoundedCornerShape(20.dp))
                         .bouncyPopClick { showCreatePlaylistDialog = true }
-                        .padding(horizontal = 4.dp, vertical = 10.dp),
+                        .padding(horizontal = if (ThemeState.isLiquidGlassTheme) 12.dp else 4.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -1400,16 +1405,18 @@ private fun OpenTuneLibraryShortcut(
     borderColor: Color? = null
 ) {
     val isCrimsonTile = ThemeState.isCrimsonTheme
+    val isLiquidGlassTile = ThemeState.isLiquidGlassTheme
     val tileShape = com.myplayer.app.ui.theme.themeShape(20.dp)
     val badgeShape = com.myplayer.app.ui.theme.themeShape(13.dp)
     Row(
         modifier = modifier
             .height(72.dp)
             .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
+            .liquidGlassIfActive(borderRadius = 20.dp, shape = tileShape)
             .clip(tileShape)
-            .background(cardColor)
+            .background(if (isLiquidGlassTile) Color.Transparent else cardColor)
             .then(
-                if (borderColor != null) Modifier.border(BorderStroke(if (isCrimsonTile) 2.dp else 1.5.dp, borderColor), tileShape)
+                if (!isLiquidGlassTile && borderColor != null) Modifier.border(BorderStroke(if (isCrimsonTile) 2.dp else 1.5.dp, borderColor), tileShape)
                 else Modifier
             )
             .bouncyPopClick(onClick = onClick)
@@ -1471,10 +1478,17 @@ private fun OpenTunePlaylistTile(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
+                .then(
+                    if (background == null) Modifier.liquidGlassIfActive(borderRadius = 20.dp)
+                    else Modifier
+                )
                 .clip(RoundedCornerShape(20.dp))
                 .then(
-                    if (background != null) Modifier.background(background)
-                    else Modifier.background(cardColor)
+                    when {
+                        background != null -> Modifier.background(background)
+                        ThemeState.isLiquidGlassTheme -> Modifier
+                        else -> Modifier.background(cardColor)
+                    }
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -1635,6 +1649,7 @@ fun HybridSongsTab(
 
             // ── Dual [Play] & [Shuffle] Action Buttons ──
             val isCrimsonBtn = ThemeState.isCrimsonTheme
+            val isLiquidGlassBtn = ThemeState.isLiquidGlassTheme
             val libBtnShape = com.myplayer.app.ui.theme.themeShape(14.dp)
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1645,18 +1660,24 @@ fun HybridSongsTab(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
-                        .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp),
+                        .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                        .liquidGlassPill(
+                            shape = libBtnShape,
+                            borderRadius = 14.dp,
+                            accentColor = ThemeState.liquidGlassBackdrop.primaryAccent,
+                            active = true
+                        ),
                     shape = libBtnShape,
                     border = if (isCrimsonBtn) BorderStroke(2.dp, com.myplayer.app.ui.theme.CrimsonDayInk) else null,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
+                        containerColor = if (isLiquidGlassBtn) Color.Transparent else MaterialTheme.colorScheme.primary,
+                        contentColor = if (isLiquidGlassBtn) Color.White else MaterialTheme.colorScheme.onPrimary
                     ),
                     elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
                 ) {
                     Icon(Icons.Filled.PlayCircleOutline, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Play", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.onPrimary)
+                    Text("Play", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = if (isLiquidGlassBtn) Color.White else MaterialTheme.colorScheme.onPrimary)
                 }
 
                 Button(
@@ -1667,11 +1688,12 @@ fun HybridSongsTab(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
-                        .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp),
+                        .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                        .liquidGlassPill(shape = libBtnShape, borderRadius = 14.dp),
                     shape = libBtnShape,
                     border = if (isCrimsonBtn) BorderStroke(2.dp, com.myplayer.app.ui.theme.CrimsonDayInk) else null,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isCrimsonBtn) Color.White else MaterialTheme.colorScheme.surfaceVariant,
+                        containerColor = if (isLiquidGlassBtn) Color.Transparent else if (isCrimsonBtn) Color.White else MaterialTheme.colorScheme.surfaceVariant,
                         contentColor = MaterialTheme.colorScheme.onSurface
                     ),
                     elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
@@ -1718,13 +1740,15 @@ fun HybridSongItem(
     val durationFormatted = if (durationSec > 0) " • %d:%02d".format(durationSec / 60, durationSec % 60) else ""
 
     val isCrimsonSong = ThemeState.isCrimsonTheme
+    val isLiquidGlassSong = ThemeState.isLiquidGlassTheme
     val songRowShape = com.myplayer.app.ui.theme.themeShape(16.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = if (isCrimsonSong) 4.dp else 0.dp)
+            .padding(vertical = if (isCrimsonSong || isLiquidGlassSong) 4.dp else 0.dp)
             .slidePopIn(index)
             .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+            .liquidGlassIfActive(borderRadius = 16.dp, shape = songRowShape, tintColor = Color(0x440B150E), elevation = 6.dp)
             .clip(songRowShape)
             .then(
                 if (isCrimsonSong) {
@@ -1782,7 +1806,10 @@ fun HybridSongItem(
                 DropdownMenu(
                     expanded = showMenu,
                     onDismissRequest = { showMenu = false },
-                    modifier = Modifier.background(MaterialTheme.colorScheme.surface)
+                    containerColor = if (isLiquidGlassSong) Color.Transparent else MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .liquidGlassDialogSurface(borderRadius = 16.dp)
+                        .then(if (!isLiquidGlassSong) Modifier.background(MaterialTheme.colorScheme.surface) else Modifier)
                 ) {
                     DropdownMenuItem(
                         text = { Text("Play Next", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold) },
@@ -1921,17 +1948,31 @@ fun PlaylistsTab(
         if (favoriteSongs.isNotEmpty() && (selectedSourceFilter == "ALL" || selectedSourceFilter == PlaylistEntity.SOURCE_MANUAL)) {
             item(key = "liked_songs_hero_card") {
                 val isCrimsonLiked = ThemeState.isCrimsonTheme
+                val isLiquidGlassLiked = ThemeState.isLiquidGlassTheme
                 val likedShape = com.myplayer.app.ui.theme.themeShape(16.dp)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .slidePopIn(0)
                         .then(
-                            if (isCrimsonLiked) Modifier.brutalistShadow(offsetX = 4.dp, offsetY = 4.dp, enabled = true)
-                            else Modifier.shadow(4.dp, likedShape, spotColor = Color(0x10171C26))
+                            when {
+                                isLiquidGlassLiked -> Modifier.liquidGlassIfActive(
+                                    borderRadius = 18.dp,
+                                    shape = likedShape,
+                                    tintColor = ThemeState.liquidGlassBackdrop.primaryAccent.copy(alpha = 0.22f)
+                                )
+                                isCrimsonLiked -> Modifier.brutalistShadow(offsetX = 4.dp, offsetY = 4.dp, enabled = true)
+                                else -> Modifier.shadow(4.dp, likedShape, spotColor = Color(0x10171C26))
+                            }
                         )
                         .clip(likedShape)
-                        .background(if (isCrimsonLiked) Color.White else MaterialTheme.colorScheme.surfaceContainerLow)
+                        .background(
+                            when {
+                                isLiquidGlassLiked -> Color.Transparent
+                                isCrimsonLiked -> Color.White
+                                else -> MaterialTheme.colorScheme.surfaceContainerLow
+                            }
+                        )
                         .then(if (isCrimsonLiked) Modifier.border(BorderStroke(2.dp, com.myplayer.app.ui.theme.CrimsonDayInk), likedShape) else Modifier)
                         .bouncyPopClick(onClick = onPlayFavoriteSongs)
                         .padding(14.dp),
@@ -2104,7 +2145,7 @@ fun PlaylistsTab(
                     if (showDeleteConfirm) {
                         AlertDialog(
                             onDismissRequest = { showDeleteConfirm = false },
-                            containerColor = MaterialTheme.colorScheme.surface,
+                            containerColor = com.myplayer.app.ui.theme.liquidGlassDialogColor(MaterialTheme.colorScheme.surface),
                             titleContentColor = MaterialTheme.colorScheme.primary,
                             textContentColor = MaterialTheme.colorScheme.secondary,
                             title = { Text("Delete Playlist?", fontWeight = FontWeight.Bold) },
@@ -2125,17 +2166,21 @@ fun PlaylistsTab(
                     }
 
                     val isCrimsonPl = ThemeState.isCrimsonTheme
+                    val isLiquidGlassPl = ThemeState.isLiquidGlassTheme
                     val plShape = com.myplayer.app.ui.theme.themeShape(16.dp)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .slidePopIn(index + 1)
                             .then(
-                                if (isCrimsonPl) Modifier.brutalistShadow(offsetX = 4.dp, offsetY = 4.dp, enabled = true)
-                                else Modifier.shadow(2.dp, plShape, spotColor = Color(0x0A000000))
+                                when {
+                                    isLiquidGlassPl -> Modifier.liquidGlassIfActive(borderRadius = 16.dp, shape = plShape)
+                                    isCrimsonPl -> Modifier.brutalistShadow(offsetX = 4.dp, offsetY = 4.dp, enabled = true)
+                                    else -> Modifier.shadow(2.dp, plShape, spotColor = Color(0x0A000000))
+                                }
                             )
                             .clip(plShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                            .background(if (isLiquidGlassPl) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLowest)
                             .then(if (isCrimsonPl) Modifier.border(BorderStroke(2.dp, com.myplayer.app.ui.theme.CrimsonDayInk), plShape) else Modifier)
                             .bouncyPopClick { onPlaylistClick(playlist.id) }
                             .padding(12.dp),

@@ -1,5 +1,8 @@
 package com.myplayer.app.ui.theme
 
+import com.myplayer.app.ui.theme.LiquidGlassBackdropLayer
+import com.myplayer.app.ui.theme.liquidGlassIfActive
+
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -150,20 +153,48 @@ fun DualUiInteractiveTourOverlay(
         "Awesome! You've mastered v7.2 Dual UI. Keep Crimson UI or switch back to Original UI anytime — pick your favorite below and start enjoying your music."
     )
 
-    val overlayBg = if (isCrimson) CrimsonDayBg.copy(alpha = 0.97f) else Color(0xF20B0C12)
-    val cardBg = if (isCrimson) CrimsonDaySurface else Color(0xFF171923)
+    val isLiquidGlass = ThemeState.isLiquidGlassTheme
+    val overlayBg = when {
+        isLiquidGlass -> Color.Transparent
+        isCrimson -> CrimsonDayBg.copy(alpha = 0.97f)
+        else -> Color(0xF20B0C12)
+    }
+    val cardBg = when {
+        isLiquidGlass -> Color(0x520B150E)
+        isCrimson -> CrimsonDaySurface
+        else -> Color(0xFF171923)
+    }
     val primaryText = if (isCrimson) CrimsonDayInk else Color.White
-    val secondaryText = if (isCrimson) CrimsonDayMuted else Color(0xFFB4B9C9)
-    val accentColor = if (isCrimson) CrimsonHeroRed else Color(0xFFFF3B5C)
-    val spotlightColor = if (isCrimson) CrimsonGold else Color(0xFFFFD54F)
+    val secondaryText = when {
+        isLiquidGlass -> Color(0xFFD0DED7)
+        isCrimson -> CrimsonDayMuted
+        else -> Color(0xFFB4B9C9)
+    }
+    val accentColor = when {
+        isLiquidGlass -> ThemeState.liquidGlassBackdrop.primaryAccent
+        isCrimson -> CrimsonHeroRed
+        else -> Color(0xFFFF3B5C)
+    }
+    val spotlightColor = when {
+        isLiquidGlass -> ThemeState.liquidGlassBackdrop.swatchColors.lastOrNull() ?: Color(0xFFFFD54F)
+        isCrimson -> CrimsonGold
+        else -> Color(0xFFFFD54F)
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(overlayBg)
-            .statusBarsPadding()
-            .navigationBarsPadding()
     ) {
+        if (isLiquidGlass) {
+            LiquidGlassBackdropLayer(modifier = Modifier.fillMaxSize())
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -779,6 +810,7 @@ fun DualUiInteractiveTourOverlay(
                     }
                 }
             }
+        }
         }
     }
 }

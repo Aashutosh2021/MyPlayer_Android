@@ -1,5 +1,7 @@
 package com.myplayer.app.ui.screens.settings
 
+import com.myplayer.app.ui.theme.liquidGlassDialogSurface
+
 import androidx.compose.ui.graphics.RectangleShape
 import com.myplayer.app.ui.theme.CrimsonDayBg
 import com.myplayer.app.ui.theme.CrimsonDayInk
@@ -194,8 +196,15 @@ fun SpotifyLoginDialog(
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .padding(8.dp)
+                .then(
+                    if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) {
+                        Modifier.liquidGlassDialogSurface(borderRadius = 24.dp, shape = themeShape(24.dp))
+                    } else {
+                        Modifier
+                    }
+                )
                 .clip(themeShape(24.dp))
-                .background(surfaceColor)
+                .background(if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) Color.Transparent else surfaceColor)
         ) {
             // Top Bar
             Row(

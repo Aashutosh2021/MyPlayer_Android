@@ -63,9 +63,13 @@ fun EightDAudioCard(
     }
 
     val chipColors = FilterChipDefaults.filterChipColors(
-        containerColor = LabColors.Chip,
+        containerColor = if (ThemeState.isLiquidGlassTheme) Color(0x3D14261D) else LabColors.Chip,
         labelColor = LabColors.Primary,
-        selectedContainerColor = if (ThemeState.isCrimsonTheme) CrimsonHeroRed else Color.White,
+        selectedContainerColor = when {
+            ThemeState.isLiquidGlassTheme -> ThemeState.liquidGlassBackdrop.primaryAccent
+            ThemeState.isCrimsonTheme -> CrimsonHeroRed
+            else -> Color.White
+        },
         selectedLabelColor = if (ThemeState.isCrimsonTheme) Color.White else Color.Black,
     )
 

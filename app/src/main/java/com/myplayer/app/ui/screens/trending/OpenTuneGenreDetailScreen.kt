@@ -10,6 +10,9 @@ import com.myplayer.app.ui.theme.CrimsonGold
 import com.myplayer.app.ui.theme.CrimsonHeroRed
 import com.myplayer.app.ui.theme.ThemeState
 import com.myplayer.app.ui.theme.brutalistShadow
+import com.myplayer.app.ui.theme.liquidGlassDialogSurface
+import com.myplayer.app.ui.theme.liquidGlassIfActive
+import com.myplayer.app.ui.theme.liquidGlassPill
 import com.myplayer.app.ui.theme.themeCircleOrSquare
 import com.myplayer.app.ui.theme.themeShape
 import android.os.SystemClock
@@ -220,9 +223,11 @@ fun OpenTuneGenreMoodDetailScreen(
                 Surface(
                     onClick = { loadShelves(forceRefresh = true) },
                     shape = themeCircleOrSquare(),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 0.75.dp, if (ThemeState.isCrimsonTheme) CrimsonDayInk else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)),
-                    modifier = Modifier.size(46.dp)
+                    color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 0.75.dp, if (ThemeState.isCrimsonTheme) CrimsonDayInk else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)),
+                    modifier = Modifier
+                        .size(46.dp)
+                        .liquidGlassPill(shape = themeCircleOrSquare())
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -350,10 +355,12 @@ fun OpenTuneGlassBackButton(
     Surface(
         onClick = onClick,
         shape = themeCircleOrSquare(),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+        color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 0.75.dp, if (ThemeState.isCrimsonTheme) CrimsonDayInk else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)),
-        modifier = modifier.size(size)
+        border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 0.75.dp, if (ThemeState.isCrimsonTheme) CrimsonDayInk else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)),
+        modifier = modifier
+            .size(size)
+            .liquidGlassPill(shape = themeCircleOrSquare())
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
@@ -668,9 +675,11 @@ fun OpenTunePlaylistCollectionSubscreen(
                             },
                             enabled = songs.isNotEmpty(),
                             shape = themeCircleOrSquare(),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 0.75.dp, if (ThemeState.isCrimsonTheme) CrimsonDayInk else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
-                            modifier = Modifier.size(56.dp)
+                            color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 0.75.dp, if (ThemeState.isCrimsonTheme) CrimsonDayInk else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
+                            modifier = Modifier
+                                .size(56.dp)
+                                .liquidGlassPill(shape = themeCircleOrSquare())
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
@@ -692,11 +701,17 @@ fun OpenTunePlaylistCollectionSubscreen(
                             enabled = songs.isNotEmpty(),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(56.dp),
+                                .height(56.dp)
+                                .liquidGlassPill(
+                                    shape = themeShape(28.dp),
+                                    borderRadius = 28.dp,
+                                    accentColor = ThemeState.liquidGlassBackdrop.primaryAccent,
+                                    active = songs.isNotEmpty()
+                                ),
                             shape = themeShape(28.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.onSurface,
-                                contentColor = MaterialTheme.colorScheme.surface
+                                containerColor = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.onSurface,
+                                contentColor = if (ThemeState.isLiquidGlassTheme) Color.White else MaterialTheme.colorScheme.surface
                             )
                         ) {
                             Icon(Icons.Filled.PlayArrow, contentDescription = null)
@@ -713,9 +728,15 @@ fun OpenTunePlaylistCollectionSubscreen(
                                 if (!searchOpen) searchQuery = ""
                             },
                             shape = themeCircleOrSquare(),
-                            color = if (searchOpen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 0.75.dp, if (ThemeState.isCrimsonTheme) CrimsonDayInk else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
-                            modifier = Modifier.size(56.dp)
+                            color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else if (searchOpen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 0.75.dp, if (ThemeState.isCrimsonTheme) CrimsonDayInk else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
+                            modifier = Modifier
+                                .size(56.dp)
+                                .liquidGlassPill(
+                                    shape = themeCircleOrSquare(),
+                                    accentColor = ThemeState.liquidGlassBackdrop.primaryAccent,
+                                    active = searchOpen
+                                )
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
@@ -734,8 +755,9 @@ fun OpenTunePlaylistCollectionSubscreen(
                                 .fillMaxWidth()
                                 .padding(top = 14.dp)
                                 .height(52.dp)
+                                .liquidGlassIfActive(borderRadius = 20.dp)
                                 .clip(themeShape(20.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .background(if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh)
                                 .padding(horizontal = 16.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -804,10 +826,21 @@ fun OpenTunePlaylistCollectionSubscreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .then(
+                                if (ThemeState.isLiquidGlassTheme) {
+                                    Modifier
+                                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                                        .liquidGlassIfActive(
+                                            borderRadius = 16.dp,
+                                            tintColor = if (isCurrent) ThemeState.liquidGlassBackdrop.primaryAccent.copy(alpha = 0.24f) else Color(0x440B150E),
+                                            elevation = if (isCurrent) 12.dp else 6.dp
+                                        )
+                                } else Modifier
+                            )
                             .clickable {
                                 onPlaySongs(displayedSongs, index)
                             }
-                            .padding(horizontal = 16.dp, vertical = 7.dp),
+                            .padding(horizontal = if (ThemeState.isLiquidGlassTheme) 12.dp else 16.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
@@ -870,9 +903,15 @@ fun OpenTunePlaylistCollectionSubscreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    if (scrolledPastHeader) MaterialTheme.colorScheme.background.copy(alpha = 0.94f)
-                    else Color.Transparent
+                .then(
+                    if (scrolledPastHeader && ThemeState.isLiquidGlassTheme) {
+                        Modifier.liquidGlassIfActive(borderRadius = 0.dp, tintColor = Color(0x700A140E))
+                    } else {
+                        Modifier.background(
+                            if (scrolledPastHeader) MaterialTheme.colorScheme.background.copy(alpha = 0.94f)
+                            else Color.Transparent
+                        )
+                    }
                 )
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -901,9 +940,11 @@ fun OpenTunePlaylistCollectionSubscreen(
                 Surface(
                     onClick = { sortMenuOpen = true },
                     shape = themeCircleOrSquare(),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
-                    border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 0.75.dp, if (ThemeState.isCrimsonTheme) CrimsonDayInk else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)),
-                    modifier = Modifier.size(48.dp)
+                    color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                    border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 0.75.dp, if (ThemeState.isCrimsonTheme) CrimsonDayInk else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)),
+                    modifier = Modifier
+                        .size(48.dp)
+                        .liquidGlassPill(shape = themeCircleOrSquare())
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -917,7 +958,9 @@ fun OpenTunePlaylistCollectionSubscreen(
                 DropdownMenu(
                     expanded = sortMenuOpen,
                     onDismissRequest = { sortMenuOpen = false },
-                    shape = themeShape(20.dp)
+                    shape = themeShape(20.dp),
+                    containerColor = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.liquidGlassDialogSurface(borderRadius = 20.dp)
                 ) {
                     val options = listOf(
                         0 to "Default order",
@@ -1066,15 +1109,18 @@ private fun OpenTuneErrorState(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(32.dp),
+            .padding(24.dp)
+            .liquidGlassIfActive(borderRadius = 24.dp)
+            .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Box(
             modifier = Modifier
                 .size(72.dp)
+                .liquidGlassPill(shape = themeCircleOrSquare())
                 .clip(themeCircleOrSquare())
-                .background(MaterialTheme.colorScheme.secondaryContainer),
+                .background(if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.secondaryContainer),
             contentAlignment = Alignment.Center
         ) {
             Icon(

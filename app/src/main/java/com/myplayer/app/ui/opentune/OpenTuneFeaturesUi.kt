@@ -1,5 +1,9 @@
 package com.myplayer.app.ui.opentune
 
+import com.myplayer.app.ui.theme.LiquidGlassBackdropLayer
+import com.myplayer.app.ui.theme.liquidGlassDialogSurface
+import com.myplayer.app.ui.theme.liquidGlassIfActive
+import com.myplayer.app.ui.theme.liquidGlassPill
 import com.myplayer.app.ui.theme.liquidGlassSurface
 
 import androidx.compose.ui.graphics.RectangleShape
@@ -785,10 +789,14 @@ fun OpenTuneSpeedDialFullDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) {
+                LiquidGlassBackdropLayer(modifier = Modifier.fillMaxSize())
+            }
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.background
+            ) {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 Row(
                     modifier = Modifier
@@ -856,6 +864,7 @@ fun OpenTuneSpeedDialFullDialog(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -1530,11 +1539,18 @@ fun OpenTuneRecentsBottomSheet(
     var showAsGrid by rememberSaveable { mutableStateOf(false) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer
+        containerColor = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(
+                    if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) {
+                        Modifier.liquidGlassDialogSurface(borderRadius = 28.dp)
+                    } else {
+                        Modifier
+                    }
+                )
                 .padding(bottom = 28.dp)
         ) {
             Row(
@@ -1729,10 +1745,14 @@ fun OpenTuneRecognizeDialog(
         },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) {
+                LiquidGlassBackdropLayer(modifier = Modifier.fillMaxSize())
+            }
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.background
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1991,6 +2011,7 @@ fun OpenTuneRecognizeDialog(
                     }
                 }
             }
+            }
         }
     }
 }
@@ -2029,7 +2050,7 @@ fun OpenTuneAutoEqDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) Color(0xDC0A140E) else MaterialTheme.colorScheme.surface,
         shape = themeShape(28.dp),
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2186,7 +2207,7 @@ fun OpenTuneSponsorBlockDialog(
     val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) Color(0xDC0A140E) else MaterialTheme.colorScheme.surface,
         shape = themeShape(28.dp),
         title = {
             Text("Skip in music videos (SponsorBlock)", fontWeight = FontWeight.Bold)
@@ -2298,7 +2319,7 @@ fun OpenTuneCastDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) Color(0xDC0A140E) else MaterialTheme.colorScheme.surface,
         shape = themeShape(28.dp),
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2515,10 +2536,14 @@ fun OpenTuneReplayDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) {
+                LiquidGlassBackdropLayer(modifier = Modifier.fillMaxSize())
+            }
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.background
+            ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize().statusBarsPadding(),
                 contentPadding = PaddingValues(bottom = 36.dp)
@@ -2704,6 +2729,7 @@ fun OpenTuneReplayDialog(
                     }
                 }
             }
+            }
         }
     }
 }
@@ -2752,9 +2778,16 @@ fun OpenTuneMultiOutputStudioDialog(
         Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 20.dp),
+                .padding(horizontal = 12.dp, vertical = 20.dp)
+                .then(
+                    if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) {
+                        Modifier.liquidGlassDialogSurface(borderRadius = 28.dp, shape = themeShape(28.dp))
+                    } else {
+                        Modifier
+                    }
+                ),
             shape = themeShape(28.dp),
-            color = MaterialTheme.colorScheme.background
+            color = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.background
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 // Header
@@ -3475,12 +3508,21 @@ private fun MultiOutputRouteOptionRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
+            .liquidGlassIfActive(
+                borderRadius = 18.dp,
+                shape = themeShape(18.dp),
+                tintColor = if (isSelected) highlightColor.copy(alpha = 0.20f) else Color(0x520B150E),
+                elevation = 8.dp
+            )
             .clip(themeShape(18.dp))
             .clickable(onClick = onClick),
         shape = themeShape(18.dp),
-        color = if (isSelected) highlightColor.copy(alpha = 0.14f)
-        else MaterialTheme.colorScheme.surfaceContainer,
-        border = if (isSelected) BorderStroke(1.5.dp, highlightColor) else null
+        color = when {
+            com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme -> Color.Transparent
+            isSelected -> highlightColor.copy(alpha = 0.14f)
+            else -> MaterialTheme.colorScheme.surfaceContainer
+        },
+        border = if (!com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme && isSelected) BorderStroke(1.5.dp, highlightColor) else null
     ) {
         Row(
             modifier = Modifier
@@ -3509,7 +3551,17 @@ private fun MultiOutputRouteOptionRow(
             Spacer(Modifier.width(8.dp))
             Surface(
                 shape = themeShape(999.dp),
-                color = if (isSelected) highlightColor else MaterialTheme.colorScheme.surfaceContainerHighest
+                color = when {
+                    com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme -> Color.Transparent
+                    isSelected -> highlightColor
+                    else -> MaterialTheme.colorScheme.surfaceContainerHighest
+                },
+                modifier = Modifier.liquidGlassPill(
+                    shape = themeShape(999.dp),
+                    accentColor = highlightColor,
+                    active = isSelected,
+                    elevation = 6.dp
+                )
             ) {
                 Text(
                     text = if (isSelected) activeBadgeText else inactiveBadgeText,

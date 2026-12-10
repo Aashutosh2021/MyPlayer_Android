@@ -92,6 +92,8 @@ import com.myplayer.app.ui.opentune.OpenTuneRecognizeDialog
 import com.myplayer.app.ui.screens.home.HomeViewModel
 import com.myplayer.app.ui.screens.home.TasteOnboardingDialog
 import com.myplayer.app.ui.theme.NeonLimePrimary
+import com.myplayer.app.ui.theme.liquidGlassIfActive
+import com.myplayer.app.ui.theme.liquidGlassPill
 import com.myplayer.app.ui.theme.ThemeState
 import com.myplayer.app.ui.theme.brutalistShadow
 import com.myplayer.app.ui.theme.bouncyPopClick
@@ -453,9 +455,16 @@ fun TrendingScreen(
             ) {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.clickable { viewModel.openTasteSelector() }
+                    color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .liquidGlassPill(
+                            shape = RoundedCornerShape(18.dp),
+                            borderRadius = 18.dp,
+                            accentColor = ThemeState.liquidGlassBackdrop.primaryAccent,
+                            active = true
+                        )
+                        .clickable { viewModel.openTasteSelector() }
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -480,8 +489,9 @@ fun TrendingScreen(
                 Box(
                     modifier = Modifier
                         .size(38.dp)
+                        .liquidGlassPill(shape = CircleShape, accentColor = Color(0xFFE53935), active = true)
                         .clip(CircleShape)
-                        .background(if (ThemeState.isDarkMode) Color(0xFF332024) else Color(0xFFFDE8E8))
+                        .background(if (ThemeState.isLiquidGlassTheme) Color.Transparent else if (ThemeState.isDarkMode) Color(0xFF332024) else Color(0xFFFDE8E8))
                         .clickable { viewModel.refreshTrendingMusic() },
                     contentAlignment = Alignment.Center
                 ) {
@@ -513,8 +523,14 @@ fun TrendingScreen(
                 Box(
                     modifier = Modifier
                         .height(36.dp)
+                        .liquidGlassPill(
+                            shape = RoundedCornerShape(18.dp),
+                            borderRadius = 18.dp,
+                            accentColor = ThemeState.liquidGlassBackdrop.primaryAccent,
+                            active = isSelected
+                        )
                         .clip(RoundedCornerShape(18.dp))
-                        .background(bg)
+                        .background(if (ThemeState.isLiquidGlassTheme) Color.Transparent else bg)
                         .clickable {
                             selectedArtistFilter = null
                             selectedFilter = tab
@@ -526,7 +542,7 @@ fun TrendingScreen(
                         text = tab,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
-                        color = fg
+                        color = if (ThemeState.isLiquidGlassTheme) Color.White else fg
                     )
                 }
             }
@@ -621,11 +637,19 @@ fun TrendingScreen(
                                         viewModel.playRecommendedSongs(recommendations, 0)
                                         onNavigateToNowPlaying()
                                     },
-                                    modifier = Modifier.weight(1f).height(48.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .liquidGlassPill(
+                                            shape = RoundedCornerShape(24.dp),
+                                            borderRadius = 24.dp,
+                                            accentColor = ThemeState.liquidGlassBackdrop.primaryAccent,
+                                            active = true
+                                        ),
                                     shape = RoundedCornerShape(24.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.primary,
-                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                        containerColor = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.primary,
+                                        contentColor = if (ThemeState.isLiquidGlassTheme) Color.White else MaterialTheme.colorScheme.onPrimary
                                     )
                                 ) {
                                     Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -639,10 +663,13 @@ fun TrendingScreen(
                                         viewModel.playRecommendedSongs(shuffled, 0)
                                         onNavigateToNowPlaying()
                                     },
-                                    modifier = Modifier.weight(1f).height(48.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .liquidGlassPill(shape = RoundedCornerShape(24.dp), borderRadius = 24.dp),
                                     shape = RoundedCornerShape(24.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                        containerColor = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant,
                                         contentColor = MaterialTheme.colorScheme.onSurface
                                     )
                                 ) {
@@ -661,11 +688,18 @@ fun TrendingScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .slidePopIn(index + 1)
+                                    .then(
+                                        if (ThemeState.isLiquidGlassTheme) {
+                                            Modifier
+                                                .padding(horizontal = 14.dp, vertical = 4.dp)
+                                                .liquidGlassIfActive(borderRadius = 16.dp, tintColor = Color(0x460B150E), elevation = 6.dp)
+                                        } else Modifier
+                                    )
                                     .bouncyPopClick {
                                         viewModel.playRecommendedSongs(recommendations, index)
                                         onNavigateToNowPlaying()
                                     }
-                                    .padding(horizontal = 24.dp, vertical = 10.dp),
+                                    .padding(horizontal = if (ThemeState.isLiquidGlassTheme) 12.dp else 24.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
@@ -774,10 +808,19 @@ fun TrendingScreen(
                                     Row(
                                         modifier = Modifier
                                             .height(44.dp)
+                                            .liquidGlassPill(
+                                                shape = RoundedCornerShape(22.dp),
+                                                borderRadius = 22.dp,
+                                                accentColor = ThemeState.liquidGlassBackdrop.primaryAccent,
+                                                active = isPicked
+                                            )
                                             .clip(RoundedCornerShape(22.dp))
                                             .background(
-                                                if (isPicked) MaterialTheme.colorScheme.primary
-                                                else MaterialTheme.colorScheme.surfaceContainerHigh
+                                                when {
+                                                    ThemeState.isLiquidGlassTheme -> Color.Transparent
+                                                    isPicked -> MaterialTheme.colorScheme.primary
+                                                    else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                                                }
                                             )
                                             .clickable {
                                                 selectedArtistFilter = if (isPicked) null else artistName
@@ -878,6 +921,7 @@ private fun ExploreFeatureActionCard(
     onClick: () -> Unit
 ) {
     val isCrimsonExp = ThemeState.isCrimsonTheme
+    val isLiquidGlassExp = ThemeState.isLiquidGlassTheme
     val block = if (isCrimsonExp) {
         com.myplayer.app.ui.theme.crimsonPosterBlock(posterBlockIndex)
     } else null
@@ -885,13 +929,14 @@ private fun ExploreFeatureActionCard(
     val iconShape = com.myplayer.app.ui.theme.themeShape(12.dp)
     Surface(
         shape = cardShape,
-        color = block?.bg ?: MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(
+        color = if (isLiquidGlassExp) Color.Transparent else block?.bg ?: MaterialTheme.colorScheme.surfaceContainer,
+        border = if (isLiquidGlassExp) null else BorderStroke(
             if (isCrimsonExp) 2.dp else 1.dp,
             block?.border ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
         ),
         modifier = modifier
             .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
+            .liquidGlassIfActive(borderRadius = 20.dp, shape = cardShape, tintColor = Color(0x520B150E))
             .bouncyPopClick(onClick = onClick)
     ) {
         Row(
@@ -1104,8 +1149,9 @@ private fun OpenTuneBoardTrackCard(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(10.dp)
+                    .liquidGlassPill(shape = RoundedCornerShape(10.dp), borderRadius = 10.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color.Black.copy(alpha = 0.55f))
+                    .background(if (ThemeState.isLiquidGlassTheme) Color.Transparent else Color.Black.copy(alpha = 0.55f))
                     .padding(horizontal = 8.dp, vertical = 3.dp)
             )
         }

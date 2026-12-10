@@ -1,5 +1,9 @@
 package com.myplayer.app.ui.myplayer
 
+import com.myplayer.app.ui.theme.liquidGlassDialogSurface
+import com.myplayer.app.ui.theme.liquidGlassIfActive
+import com.myplayer.app.ui.theme.liquidGlassPill
+
 import android.Manifest
 import android.app.Activity
 import android.app.NotificationChannel
@@ -674,10 +678,16 @@ fun MyPlayerRemoteNotificationPopupDialog(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .wrapContentHeight()
-                .shadow(24.dp, RoundedCornerShape(28.dp)),
+                .then(
+                    if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) {
+                        Modifier.liquidGlassDialogSurface(borderRadius = 28.dp)
+                    } else {
+                        Modifier.shadow(24.dp, RoundedCornerShape(28.dp))
+                    }
+                ),
             shape = RoundedCornerShape(28.dp),
-            color = MyPlayerBlack,
-            border = BorderStroke(
+            color = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) Color.Transparent else MyPlayerBlack,
+            border = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) null else BorderStroke(
                 width = 1.6.dp,
                 brush = Brush.linearGradient(listOf(MyPlayerAccentGreen, NeonLimePrimary))
             )
@@ -686,11 +696,19 @@ fun MyPlayerRemoteNotificationPopupDialog(
                 modifier = Modifier
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(
-                                NeonLimePrimary.copy(alpha = 0.16f),
-                                MyPlayerBlack,
-                                MyPlayerBlack
-                            )
+                            colors = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) {
+                                listOf(
+                                    NeonLimePrimary.copy(alpha = 0.14f),
+                                    Color.Transparent,
+                                    Color.Transparent
+                                )
+                            } else {
+                                listOf(
+                                    NeonLimePrimary.copy(alpha = 0.16f),
+                                    MyPlayerBlack,
+                                    MyPlayerBlack
+                                )
+                            }
                         )
                     )
                     .verticalScroll(rememberScrollState())
@@ -809,7 +827,11 @@ fun MyPlayerRemoteNotificationsCenterScreen(
         item {
             IconButton(
                 onClick = onBack,
-                modifier = Modifier.size(42.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)
+                modifier = Modifier
+                    .size(42.dp)
+                    .liquidGlassPill(shape = CircleShape, elevation = 8.dp)
+                    .clip(CircleShape)
+                    .background(if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = MaterialTheme.colorScheme.onSurface)
             }
@@ -842,9 +864,11 @@ fun MyPlayerRemoteNotificationsCenterScreen(
         item {
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
+                color = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant,
+                border = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .liquidGlassIfActive(borderRadius = 24.dp, elevation = 12.dp)
             ) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(
@@ -907,9 +931,11 @@ fun MyPlayerRemoteNotificationsCenterScreen(
             item {
                 Surface(
                     shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
+                    color = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant,
+                    border = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .liquidGlassIfActive(borderRadius = 22.dp, elevation = 12.dp)
                 ) {
                     Column(
                         modifier = Modifier.padding(24.dp),
@@ -940,10 +966,11 @@ fun MyPlayerRemoteNotificationsCenterScreen(
                 }
                 Surface(
                     shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    color = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant,
+                    border = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .liquidGlassIfActive(borderRadius = 22.dp, elevation = 12.dp)
                         .clickable {
                             MyPlayerRemoteNotificationManager.activeRemotePopup = item
                         }

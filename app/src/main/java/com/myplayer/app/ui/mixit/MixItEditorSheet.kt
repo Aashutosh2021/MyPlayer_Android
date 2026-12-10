@@ -1,5 +1,8 @@
 package com.myplayer.app.ui.mixit
 
+import com.myplayer.app.ui.theme.liquidGlassDialogSurface
+import com.myplayer.app.ui.theme.liquidGlassIfActive
+
 import androidx.compose.ui.graphics.RectangleShape
 import com.myplayer.app.ui.theme.CrimsonDayBg
 import com.myplayer.app.ui.theme.CrimsonDayInk
@@ -58,8 +61,16 @@ import kotlin.math.sin
 
 private val MixGold = Color(0xFFFFC145)
 private val MixCyan = Color(0xFF43D8EE)
-private val SheetBg: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayBg else Color(0xFF121319)
-private val DeckBg: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDaySurface else Color(0xFF1A1C25)
+private val SheetBg: Color get() = when {
+    ThemeState.isLiquidGlassTheme -> Color(0xDC0A140E)
+    ThemeState.isCrimsonTheme -> CrimsonDayBg
+    else -> Color(0xFF121319)
+}
+private val DeckBg: Color get() = when {
+    ThemeState.isLiquidGlassTheme -> Color(0x520B150E)
+    ThemeState.isCrimsonTheme -> CrimsonDaySurface
+    else -> Color(0xFF1A1C25)
+}
 
 /** Status banner displayed on a playlist when Mix It mode is active. */
 @Composable
@@ -71,10 +82,11 @@ fun MixItActiveBanner(
 ) {
     Surface(
         shape = themeShape(14.dp),
-        color = MixGold.copy(alpha = 0.12f),
-        border = BorderStroke(1.dp, MixGold.copy(alpha = 0.35f)),
+        color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MixGold.copy(alpha = 0.12f),
+        border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(1.dp, MixGold.copy(alpha = 0.35f)),
         modifier = modifier
             .fillMaxWidth()
+            .liquidGlassIfActive(borderRadius = 14.dp, shape = themeShape(14.dp), tintColor = MixGold.copy(alpha = 0.14f), elevation = 10.dp)
             .clickable(onClick = onToggleEditMode)
     ) {
         Row(
@@ -254,13 +266,20 @@ fun MixItEditorSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = SheetBg,
+        containerColor = if (ThemeState.isLiquidGlassTheme) Color.Transparent else SheetBg,
         contentColor = Color.White,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(
+                    if (ThemeState.isLiquidGlassTheme) {
+                        Modifier.liquidGlassDialogSurface(borderRadius = 28.dp)
+                    } else {
+                        Modifier
+                    }
+                )
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp)
                 .padding(bottom = 28.dp),

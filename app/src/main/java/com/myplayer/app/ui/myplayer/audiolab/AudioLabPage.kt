@@ -2,6 +2,9 @@
 
 package com.myplayer.app.ui.myplayer.audiolab
 
+import com.myplayer.app.ui.theme.liquidGlassIfActive
+import com.myplayer.app.ui.theme.liquidGlassPill
+
 import android.os.Build
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -78,8 +81,16 @@ import com.myplayer.app.ui.theme.themeShape
 import kotlin.math.roundToInt
 
 /** the backdrop behind the sheet, and the sheet itself */
-private val PageBackdrop: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayBg else Color(0xFF141416)
-private val SheetColor: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayBg else Color.Black
+private val PageBackdrop: Color get() = when {
+    ThemeState.isLiquidGlassTheme -> Color.Transparent
+    ThemeState.isCrimsonTheme -> CrimsonDayBg
+    else -> Color(0xFF141416)
+}
+private val SheetColor: Color get() = when {
+    ThemeState.isLiquidGlassTheme -> Color(0x3807100B)
+    ThemeState.isCrimsonTheme -> CrimsonDayBg
+    else -> Color.Black
+}
 private val SheetCorner = 40.dp
 private val SheetShape = RoundedCornerShape(topStart = SheetCorner, topEnd = SheetCorner)
 
@@ -120,7 +131,7 @@ fun AudioLabPage(
         modifier = modifier
             .fillMaxSize()
             // what shows round the backdrop's edges as it shrinks back
-            .background(if (ThemeState.isCrimsonTheme) CrimsonDayBg else Color.Black),
+            .background(if (ThemeState.isLiquidGlassTheme) Color.Transparent else if (ThemeState.isCrimsonTheme) CrimsonDayBg else Color.Black),
     ) {
         val wide = maxWidth > ContentMaxWidth + SideMargin * 2
         // on a tablet the title lines up with the sheet's content, not the screen's edge
@@ -257,7 +268,8 @@ fun LabGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() 
         modifier = modifier
             .fillMaxWidth()
             .clip(themeShape(30.dp))
-            .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp).background(if (ThemeState.isCrimsonTheme) CrimsonDaySurface else Color(0xFF1A1A1C)).then(if (ThemeState.isCrimsonTheme) Modifier.border(2.dp, CrimsonDayInk, RectangleShape) else Modifier)
+            .liquidGlassIfActive(borderRadius = 30.dp, shape = themeShape(30.dp), elevation = 14.dp)
+            .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp).background(if (ThemeState.isLiquidGlassTheme) Color.Transparent else if (ThemeState.isCrimsonTheme) CrimsonDaySurface else Color(0xFF1A1A1C)).then(if (ThemeState.isCrimsonTheme) Modifier.border(2.dp, CrimsonDayInk, RectangleShape) else Modifier)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         content = content,
@@ -362,7 +374,15 @@ private fun TopScrim(scroll: ScrollState, headerHeight: Int, statusTop: Dp) {
                 val reach = headerHeight - (statusTop + 64.dp).toPx()
                 alpha = ((scroll.value - reach) / 48.dp.toPx()).coerceIn(0f, 1f)
             }
-            .background(Brush.verticalGradient(if (ThemeState.isCrimsonTheme) listOf(CrimsonDayBg, CrimsonDayBg.copy(alpha = 0.92f), Color.Transparent) else listOf(Color.Black, Color.Black.copy(alpha = 0.85f), Color.Transparent))),
+            .background(
+                Brush.verticalGradient(
+                    when {
+                        ThemeState.isLiquidGlassTheme -> listOf(Color(0xC808120D), Color(0x8808120D), Color.Transparent)
+                        ThemeState.isCrimsonTheme -> listOf(CrimsonDayBg, CrimsonDayBg.copy(alpha = 0.92f), Color.Transparent)
+                        else -> listOf(Color.Black, Color.Black.copy(alpha = 0.85f), Color.Transparent)
+                    }
+                )
+            ),
     )
 }
 
@@ -372,8 +392,9 @@ fun LabBackButton(onBack: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .size(BackSize)
+            .liquidGlassPill(shape = themeCircleOrSquare(), elevation = 10.dp)
             .clip(themeCircleOrSquare())
-            .background(Color(0xFF5E5E62))
+            .background(if (ThemeState.isLiquidGlassTheme) Color.Transparent else Color(0xFF5E5E62))
             .clickable(onClick = onBack),
         contentAlignment = Alignment.Center,
     ) {

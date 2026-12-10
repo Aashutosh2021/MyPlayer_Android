@@ -1,5 +1,8 @@
 package com.myplayer.app.ui.myplayer
 
+import com.myplayer.app.ui.theme.LiquidGlassBackdropLayer
+import com.myplayer.app.ui.theme.liquidGlassIfActive
+
 
 
 
@@ -434,6 +437,7 @@ fun MyPlayerOnboardingFlow(
 
 
     var nameInput by remember { mutableStateOf("") }
+    var emailInput by remember { mutableStateOf(com.myplayer.app.telemetry.MyPlayerTelemetry.getSavedUserEmail().orEmpty()) }
 
 
 
@@ -497,19 +501,23 @@ fun MyPlayerOnboardingFlow(
 
 
 
-    Surface(
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (ThemeState.isLiquidGlassTheme) {
+            LiquidGlassBackdropLayer(modifier = Modifier.fillMaxSize())
+        }
+        Surface(
 
 
 
-        modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize(),
 
 
 
-        color = MyPlayerBlack
+            color = MyPlayerBlack
 
 
 
-    ) {
+        ) {
 
 
 
@@ -942,38 +950,19 @@ fun MyPlayerOnboardingFlow(
 
 
                     Column(
-
-
-
                         modifier = Modifier
-
-
-
                             .fillMaxSize()
-
-
-
                             .statusBarsPadding()
-
-
-
                             .navigationBarsPadding()
-
-
-
+                            .imePadding()
                             .padding(24.dp),
-
-
-
                         verticalArrangement = Arrangement.SpaceBetween
-
-
-
                     ) {
-
-
-
-                        Column {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .verticalScroll(rememberScrollState())
+                        ) {
 
 
 
@@ -1123,38 +1112,19 @@ fun MyPlayerOnboardingFlow(
 
 
                     Column(
-
-
-
                         modifier = Modifier
-
-
-
                             .fillMaxSize()
-
-
-
                             .statusBarsPadding()
-
-
-
                             .navigationBarsPadding()
-
-
-
+                            .imePadding()
                             .padding(24.dp),
-
-
-
                         verticalArrangement = Arrangement.SpaceBetween
-
-
-
                     ) {
-
-
-
-                        Column {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .verticalScroll(rememberScrollState())
+                        ) {
 
 
 
@@ -1310,7 +1280,53 @@ fun MyPlayerOnboardingFlow(
 
 
 
-                            Spacer(Modifier.height(22.dp))
+                            Spacer(Modifier.height(14.dp))
+
+                            val isEmailValid = com.myplayer.app.telemetry.MyPlayerTelemetry.isValidEmail(emailInput)
+
+                            Text(
+                                "your email (required)",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MyPlayerTextPrimary
+                            )
+
+                            Spacer(Modifier.height(8.dp))
+
+                            OutlinedTextField(
+                                value = emailInput,
+                                onValueChange = { emailInput = it },
+                                singleLine = true,
+                                isError = emailInput.isNotBlank() && !isEmailValid,
+                                placeholder = { Text("you@example.com", color = MyPlayerTextSecondary) },
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Email,
+                                    imeAction = ImeAction.Done
+                                ),
+                                shape = themeShape(18.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = MyPlayerSurface,
+                                    unfocusedContainerColor = MyPlayerSurface,
+                                    focusedBorderColor = MyPlayerCardBorder,
+                                    unfocusedBorderColor = Color.Transparent,
+                                    errorBorderColor = Color(0xFFFF5B5B),
+                                    focusedTextColor = MyPlayerTextPrimary,
+                                    unfocusedTextColor = MyPlayerTextPrimary,
+                                    cursorColor = MyPlayerTextPrimary
+                                )
+                            )
+
+                            if (emailInput.isNotBlank() && !isEmailValid) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "Please enter a valid email address",
+                                    fontSize = 12.sp,
+                                    color = Color(0xFFFF6B6B)
+                                )
+                            }
+
+                            Spacer(Modifier.height(16.dp))
 
 
 
@@ -1355,6 +1371,7 @@ fun MyPlayerOnboardingFlow(
 
 
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Spacer(Modifier.height(12.dp))
 
 
 
@@ -1362,7 +1379,7 @@ fun MyPlayerOnboardingFlow(
 
 
 
-                                text = "MyPlayer will never store your data online!",
+                                text = "Email is used only for bug support & feedback — never spam!",
 
 
 
@@ -1380,7 +1397,8 @@ fun MyPlayerOnboardingFlow(
 
                             Spacer(Modifier.height(12.dp))
 
-
+                            val canContinueProfile = nameInput.isNotBlank() &&
+                                com.myplayer.app.telemetry.MyPlayerTelemetry.isValidEmail(emailInput)
 
                             MyPlayerPrimaryPillButton(
 
@@ -1388,9 +1406,17 @@ fun MyPlayerOnboardingFlow(
 
                                 text = "Next",
 
-                                enabled = nameInput.isNotBlank(),
+                                enabled = canContinueProfile,
 
-                                onClick = { if (nameInput.isNotBlank()) step = 3 }
+                                onClick = {
+                                    if (canContinueProfile) {
+                                        com.myplayer.app.telemetry.MyPlayerTelemetry.registerUser(
+                                            name = nameInput,
+                                            email = emailInput
+                                        )
+                                        step = 3
+                                    }
+                                }
 
 
 
@@ -2608,7 +2634,10 @@ fun MyPlayerOnboardingFlow(
 
                             myplayerState.completeFeatureTour()
 
-
+                            com.myplayer.app.telemetry.MyPlayerTelemetry.registerUser(
+                                name = nameInput,
+                                email = emailInput
+                            )
 
                             myplayerState.completeOnboarding(nameInput, selectedArtists)
 
@@ -2642,6 +2671,7 @@ fun MyPlayerOnboardingFlow(
 
 
 
+}
 }
 
 
@@ -4569,11 +4599,11 @@ private fun MyPlayerTourCoachmarkHeader(
 
 
 
-        color = if (isDark) Color(0xFF15151C) else Color(0xFFFFFFFF),
+        color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else if (isDark) Color(0xFF15151C) else Color(0xFFFFFFFF),
 
 
 
-        border = BorderStroke(1.dp, if (isDark) MyPlayerAccentPurple.copy(alpha = 0.55f) else Color(0xFFD4D4E0)),
+        border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(1.dp, if (isDark) MyPlayerAccentPurple.copy(alpha = 0.55f) else Color(0xFFD4D4E0)),
 
 
 
@@ -4581,7 +4611,13 @@ private fun MyPlayerTourCoachmarkHeader(
 
 
 
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .liquidGlassIfActive(
+                borderRadius = 24.dp,
+                shape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp),
+                elevation = 14.dp
+            )
 
 
 

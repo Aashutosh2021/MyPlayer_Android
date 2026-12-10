@@ -104,6 +104,10 @@ import com.myplayer.app.ui.theme.ThemeState
 import com.myplayer.app.ui.theme.bouncyPopClick
 import com.myplayer.app.ui.theme.brutalistShadow
 import com.myplayer.app.ui.theme.crimsonPosterBand
+import com.myplayer.app.ui.theme.liquidGlassDialogSurface
+import com.myplayer.app.ui.theme.liquidGlassIfActive
+import com.myplayer.app.ui.theme.liquidGlassPill
+import com.myplayer.app.ui.theme.liquidGlassSurface
 import com.myplayer.app.ui.theme.themeCircleOrSquare
 import com.myplayer.app.ui.theme.themeShape
 
@@ -171,10 +175,13 @@ fun NowPlayingBottomDockBar(
 ) {
     val (outputLabel, outputIcon) = rememberActiveAudioOutput()
     val isCrimson = ThemeState.isCrimsonTheme
-    val useDarkPalette = !isCrimson && (ThemeState.isDarkMode || overlayMode != NowPlayingOverlayMode.PLAYER)
+    val isLiquidGlass = ThemeState.isLiquidGlassTheme
+    val liquidAccent = ThemeState.liquidGlassBackdrop.primaryAccent
+    val useDarkPalette = !isCrimson && (ThemeState.isDarkMode || isLiquidGlass || overlayMode != NowPlayingOverlayMode.PLAYER)
 
     val glassFill = when {
         isCrimson -> PureWhite
+        isLiquidGlass -> Color.Transparent
         useDarkPalette -> Color(0xFF1A1D26).copy(alpha = 0.72f)
         else -> Color.White.copy(alpha = 0.86f)
     }
@@ -185,11 +192,20 @@ fun NowPlayingBottomDockBar(
     }
     val inactiveIconTint = when {
         isCrimson -> CrimsonDayInk
+        isLiquidGlass -> Color.White
         useDarkPalette -> Color.White.copy(alpha = 0.86f)
         else -> CharcoalPrimary.copy(alpha = 0.85f)
     }
-    val activePillBg = if (useDarkPalette) Color.White else CharcoalPrimary
-    val activePillIcon = if (useDarkPalette) Color(0xFF12141A) else Color.White
+    val activePillBg = when {
+        isLiquidGlass -> Color.Transparent
+        useDarkPalette -> Color.White
+        else -> CharcoalPrimary
+    }
+    val activePillIcon = when {
+        isLiquidGlass -> Color.White
+        useDarkPalette -> Color(0xFF12141A)
+        else -> Color.White
+    }
     val captionTint = when {
         isCrimson -> CrimsonDayInk
         useDarkPalette -> Color.White.copy(alpha = 0.72f)
@@ -227,10 +243,21 @@ fun NowPlayingBottomDockBar(
                 onClick = onToggleLyrics,
                 shape = sideBtnShape,
                 color = lyricsBg,
-                border = if (isCrimson) BorderStroke(2.dp, CrimsonDayInk) else if (lyricsActive) null else BorderStroke(1.dp, glassBorder),
+                border = when {
+                    isLiquidGlass -> null
+                    isCrimson -> BorderStroke(2.dp, CrimsonDayInk)
+                    lyricsActive -> null
+                    else -> BorderStroke(1.dp, glassBorder)
+                },
                 modifier = Modifier
                     .size(44.dp)
                     .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                    .liquidGlassPill(
+                        shape = sideBtnShape,
+                        borderRadius = 14.dp,
+                        accentColor = liquidAccent,
+                        active = lyricsActive
+                    )
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -247,10 +274,16 @@ fun NowPlayingBottomDockBar(
                 onClick = onOutputClick,
                 shape = centerShape,
                 color = if (isCrimson) CrimsonGold else glassFill,
-                border = BorderStroke(if (isCrimson) 2.dp else 1.dp, glassBorder),
+                border = if (isLiquidGlass) null else BorderStroke(if (isCrimson) 2.dp else 1.dp, glassBorder),
                 modifier = Modifier
                     .height(46.dp)
                     .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                    .liquidGlassPill(
+                        shape = centerShape,
+                        borderRadius = 26.dp,
+                        accentColor = liquidAccent,
+                        active = false
+                    )
             ) {
                 Box(
                     modifier = Modifier.padding(horizontal = 18.dp),
@@ -281,10 +314,21 @@ fun NowPlayingBottomDockBar(
                 onClick = onToggleQueue,
                 shape = sideBtnShape,
                 color = queueBg,
-                border = if (isCrimson) BorderStroke(2.dp, CrimsonDayInk) else if (queueActive) null else BorderStroke(1.dp, glassBorder),
+                border = when {
+                    isLiquidGlass -> null
+                    isCrimson -> BorderStroke(2.dp, CrimsonDayInk)
+                    queueActive -> null
+                    else -> BorderStroke(1.dp, glassBorder)
+                },
                 modifier = Modifier
                     .size(44.dp)
                     .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                    .liquidGlassPill(
+                        shape = sideBtnShape,
+                        borderRadius = 14.dp,
+                        accentColor = liquidAccent,
+                        active = queueActive
+                    )
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -349,18 +393,26 @@ fun NowPlayingInlineOverlay(
         modifier = modifier
     ) {
         val isCrimson = ThemeState.isCrimsonTheme
+        val isLiquidGlass = ThemeState.isLiquidGlassTheme
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(if (isCrimson) CrimsonDayBg else Color(0xFF0E1016))
+                .background(
+                    when {
+                        isCrimson -> CrimsonDayBg
+                        isLiquidGlass -> Color.Transparent
+                        else -> Color(0xFF0E1016)
+                    }
+                )
         ) {
             if (!isCrimson) {
-                // Blurred Album Art Atmospheric Backdrop (Original UI)
+                // Blurred Album Art Atmospheric Backdrop (Original UI) — gentle translucent tint in Liquid Glass
                 if (!artUri.isNullOrBlank()) {
                     AsyncImage(
                         model = artUri,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
+                        alpha = if (isLiquidGlass) 0.24f else 1f,
                         modifier = Modifier
                             .fillMaxSize()
                             .blur(48.dp)
@@ -371,11 +423,19 @@ fun NowPlayingInlineOverlay(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                colors = listOf(
-                                    Color(0xD911141C),
-                                    Color(0xEB0E1016),
-                                    Color(0xF70A0C11)
-                                )
+                                colors = if (isLiquidGlass) {
+                                    listOf(
+                                        Color(0x36060D09),
+                                        Color(0x4A050A07),
+                                        Color(0x66040806)
+                                    )
+                                } else {
+                                    listOf(
+                                        Color(0xD911141C),
+                                        Color(0xEB0E1016),
+                                        Color(0xF70A0C11)
+                                    )
+                                }
                             )
                         )
                 )
@@ -384,13 +444,26 @@ fun NowPlayingInlineOverlay(
             Column(
                 modifier = Modifier.fillMaxSize()
             ) {
-                // 1. Mini Now-Playing Top Header (Crimson Red band in Crimson UI)
+                // 1. Mini Now-Playing Top Header (Floating Glass bar in Liquid Glass, Crimson Red band in Crimson UI)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .crimsonPosterBand(0, topBorder = false, bottomBorder = true)
                         .statusBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                        .then(
+                            if (isLiquidGlass) {
+                                Modifier
+                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                                    .liquidGlassSurface(
+                                        borderRadius = 22.dp,
+                                        tintColor = Color(0x520B150E),
+                                        elevation = 12.dp
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            } else {
+                                Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
+                            }
+                        ),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val miniArtShape = themeShape(10.dp)
@@ -437,11 +510,16 @@ fun NowPlayingInlineOverlay(
                     Surface(
                         onClick = onOptionsClick,
                         shape = optShape,
-                        color = if (isCrimson) CrimsonGold else Color.White.copy(alpha = 0.14f),
+                        color = when {
+                            isLiquidGlass -> Color.Transparent
+                            isCrimson -> CrimsonGold
+                            else -> Color.White.copy(alpha = 0.14f)
+                        },
                         border = if (isCrimson) BorderStroke(2.dp, CrimsonDayInk) else null,
                         modifier = Modifier
                             .size(38.dp)
                             .brutalistShadow(offsetX = 2.5.dp, offsetY = 2.5.dp)
+                            .liquidGlassPill(shape = optShape)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
@@ -550,6 +628,7 @@ private fun InlineQueueContent(
     }
 
     val isCrimsonQueue = ThemeState.isCrimsonTheme
+    val isLiquidGlassQueue = ThemeState.isLiquidGlassTheme
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -591,12 +670,23 @@ private fun InlineQueueContent(
                 Surface(
                     onClick = onSkipNext,
                     shape = themeShape(18.dp),
-                    color = if (isCrimsonQueue) CrimsonGold else Color.White.copy(alpha = 0.14f),
-                    border = BorderStroke(
+                    color = when {
+                        isLiquidGlassQueue -> Color.Transparent
+                        isCrimsonQueue -> CrimsonGold
+                        else -> Color.White.copy(alpha = 0.14f)
+                    },
+                    border = if (isLiquidGlassQueue) null else BorderStroke(
                         if (isCrimsonQueue) 2.dp else 1.dp,
                         if (isCrimsonQueue) CrimsonDayInk else Color.White.copy(alpha = 0.16f)
                     ),
-                    modifier = Modifier.brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                    modifier = Modifier
+                        .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                        .liquidGlassPill(
+                            shape = themeShape(18.dp),
+                            borderRadius = 18.dp,
+                            accentColor = ThemeState.liquidGlassBackdrop.primaryAccent,
+                            active = true
+                        )
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -627,7 +717,13 @@ private fun InlineQueueContent(
                     .weight(1f),
                 contentAlignment = Alignment.Center
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .padding(horizontal = 24.dp)
+                        .liquidGlassIfActive(borderRadius = 24.dp)
+                        .padding(horizontal = 20.dp, vertical = 28.dp)
+                ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.QueueMusic,
                         contentDescription = null,
@@ -754,9 +850,11 @@ private fun QueueSongItemRow(
     val stepThresholdPx = with(LocalDensity.current) { 46.dp.toPx() }
 
     val isCrimsonRow = ThemeState.isCrimsonTheme
+    val isLiquidGlassRow = ThemeState.isLiquidGlassTheme
     val rowShape = themeShape(14.dp)
     val artShape = themeShape(10.dp)
     val rowBg = when {
+        isLiquidGlassRow -> Color.Transparent
         isCrimsonRow && isUpNextFirst -> CrimsonGold
         isCrimsonRow -> PureWhite
         isUpNextFirst -> Color.White.copy(alpha = 0.10f)
@@ -764,7 +862,11 @@ private fun QueueSongItemRow(
     }
     val rowFg = if (isCrimsonRow) CrimsonDayInk else Color.White
     val rowMuted = if (isCrimsonRow) CrimsonDayMuted else Color.White.copy(alpha = if (dimmed) 0.45f else 0.65f)
-    val menuBg = if (isCrimsonRow) PureWhite else Color(0xFF1E222D)
+    val menuBg = when {
+        isLiquidGlassRow -> Color.Transparent
+        isCrimsonRow -> PureWhite
+        else -> Color(0xFF1E222D)
+    }
     val menuFg = if (isCrimsonRow) CrimsonDayInk else Color.White
 
     Row(
@@ -774,11 +876,21 @@ private fun QueueSongItemRow(
                 translationY = dragAccumulatedPx.coerceIn(-stepThresholdPx, stepThresholdPx) * 0.35f
             }
             .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+            .liquidGlassIfActive(
+                borderRadius = 16.dp,
+                shape = rowShape,
+                tintColor = if (isUpNextFirst) {
+                    ThemeState.liquidGlassBackdrop.primaryAccent.copy(alpha = 0.24f)
+                } else {
+                    Color(0x460B150E)
+                },
+                elevation = if (isUpNextFirst) 14.dp else 6.dp
+            )
             .clip(rowShape)
             .background(rowBg)
             .then(if (isCrimsonRow) Modifier.border(BorderStroke(2.dp, CrimsonDayInk), rowShape) else Modifier)
             .bouncyPopClick(onClick = onPlayClick)
-            .padding(horizontal = if (isCrimsonRow) 8.dp else 4.dp, vertical = if (isCrimsonRow) 8.dp else 7.dp),
+            .padding(horizontal = if (isCrimsonRow || isLiquidGlassRow) 8.dp else 4.dp, vertical = if (isCrimsonRow || isLiquidGlassRow) 8.dp else 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Left Drag / Reorder Handle
@@ -900,8 +1012,10 @@ private fun QueueSongItemRow(
             DropdownMenu(
                 expanded = showRowMenu,
                 onDismissRequest = { showRowMenu = false },
+                containerColor = if (isLiquidGlassRow) Color.Transparent else menuBg,
                 modifier = Modifier
-                    .background(menuBg)
+                    .liquidGlassDialogSurface(borderRadius = 16.dp)
+                    .then(if (!isLiquidGlassRow) Modifier.background(menuBg) else Modifier)
                     .then(if (isCrimsonRow) Modifier.border(BorderStroke(2.dp, CrimsonDayInk)) else Modifier)
             ) {
                 DropdownMenuItem(
@@ -958,6 +1072,7 @@ private fun OverlayTransportControls(
     val displayPosMs = if (isScrubbing) (scrubFraction * safeDuration).toLong() else positionMs
 
     val isCrimsonCtrl = ThemeState.isCrimsonTheme
+    val isLiquidGlassCtrl = ThemeState.isLiquidGlassTheme
     val playBtnShape = themeCircleOrSquare()
     Column(
         modifier = Modifier
@@ -967,8 +1082,22 @@ private fun OverlayTransportControls(
                     Modifier.crimsonPosterBand(6, topBorder = true, bottomBorder = false)
                 } else Modifier
             )
-            .padding(horizontal = 22.dp)
-            .padding(top = 8.dp, bottom = 6.dp)
+            .then(
+                if (isLiquidGlassCtrl) {
+                    Modifier
+                        .padding(horizontal = 14.dp, vertical = 4.dp)
+                        .liquidGlassSurface(
+                            borderRadius = 26.dp,
+                            tintColor = Color(0x460A130E),
+                            elevation = 12.dp
+                        )
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                } else {
+                    Modifier
+                        .padding(horizontal = 22.dp)
+                        .padding(top = 8.dp, bottom = 6.dp)
+                }
+            )
     ) {
         Slider(
             value = displayFraction,
@@ -1022,13 +1151,21 @@ private fun OverlayTransportControls(
                     .size(46.dp)
                     .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
                     .then(
-                        if (isCrimsonCtrl) {
-                            Modifier
-                                .background(PureWhite, RectangleShape)
-                                .border(BorderStroke(2.dp, CrimsonDayInk), RectangleShape)
-                                .bouncyPopClick(onClick = onPreviousClick)
-                        } else {
-                            Modifier.clickable(onClick = onPreviousClick)
+                        when {
+                            isLiquidGlassCtrl -> {
+                                Modifier
+                                    .liquidGlassPill(shape = CircleShape)
+                                    .bouncyPopClick(onClick = onPreviousClick)
+                            }
+                            isCrimsonCtrl -> {
+                                Modifier
+                                    .background(PureWhite, RectangleShape)
+                                    .border(BorderStroke(2.dp, CrimsonDayInk), RectangleShape)
+                                    .bouncyPopClick(onClick = onPreviousClick)
+                            }
+                            else -> {
+                                Modifier.clickable(onClick = onPreviousClick)
+                            }
                         }
                     ),
                 contentAlignment = Alignment.Center
@@ -1037,24 +1174,38 @@ private fun OverlayTransportControls(
                     imageVector = Icons.Filled.SkipPrevious,
                     contentDescription = "Previous",
                     tint = if (isCrimsonCtrl) CrimsonDayInk else Color.White,
-                    modifier = Modifier.size(if (isCrimsonCtrl) 28.dp else 34.dp)
+                    modifier = Modifier.size(if (isCrimsonCtrl) 28.dp else if (isLiquidGlassCtrl) 26.dp else 34.dp)
                 )
             }
 
             Surface(
                 onClick = onPlayPauseClick,
                 shape = playBtnShape,
-                color = if (isCrimsonCtrl) CrimsonHeroRed else Color.White,
+                color = when {
+                    isLiquidGlassCtrl -> Color.Transparent
+                    isCrimsonCtrl -> CrimsonHeroRed
+                    else -> Color.White
+                },
                 border = if (isCrimsonCtrl) BorderStroke(2.5.dp, CrimsonDayInk) else null,
                 modifier = Modifier
                     .size(56.dp)
                     .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
+                    .liquidGlassPill(
+                        shape = playBtnShape,
+                        accentColor = ThemeState.liquidGlassBackdrop.primaryAccent,
+                        active = true,
+                        elevation = 16.dp
+                    )
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         contentDescription = if (isPlaying) "Pause" else "Play",
-                        tint = if (isCrimsonCtrl) PureWhite else Color(0xFF101218),
+                        tint = when {
+                            isLiquidGlassCtrl -> PureWhite
+                            isCrimsonCtrl -> PureWhite
+                            else -> Color(0xFF101218)
+                        },
                         modifier = Modifier.size(32.dp)
                     )
                 }
@@ -1065,13 +1216,21 @@ private fun OverlayTransportControls(
                     .size(46.dp)
                     .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
                     .then(
-                        if (isCrimsonCtrl) {
-                            Modifier
-                                .background(PureWhite, RectangleShape)
-                                .border(BorderStroke(2.dp, CrimsonDayInk), RectangleShape)
-                                .bouncyPopClick(onClick = onNextClick)
-                        } else {
-                            Modifier.clickable(onClick = onNextClick)
+                        when {
+                            isLiquidGlassCtrl -> {
+                                Modifier
+                                    .liquidGlassPill(shape = CircleShape)
+                                    .bouncyPopClick(onClick = onNextClick)
+                            }
+                            isCrimsonCtrl -> {
+                                Modifier
+                                    .background(PureWhite, RectangleShape)
+                                    .border(BorderStroke(2.dp, CrimsonDayInk), RectangleShape)
+                                    .bouncyPopClick(onClick = onNextClick)
+                            }
+                            else -> {
+                                Modifier.clickable(onClick = onNextClick)
+                            }
                         }
                     ),
                 contentAlignment = Alignment.Center
@@ -1080,7 +1239,7 @@ private fun OverlayTransportControls(
                     imageVector = Icons.Filled.SkipNext,
                     contentDescription = "Next",
                     tint = if (isCrimsonCtrl) CrimsonDayInk else Color.White,
-                    modifier = Modifier.size(if (isCrimsonCtrl) 28.dp else 34.dp)
+                    modifier = Modifier.size(if (isCrimsonCtrl) 28.dp else if (isLiquidGlassCtrl) 26.dp else 34.dp)
                 )
             }
         }

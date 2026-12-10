@@ -12,6 +12,8 @@ import com.myplayer.app.ui.theme.CrimsonHeroRed
 import com.myplayer.app.ui.theme.CrimsonRoyalBlue
 import com.myplayer.app.ui.theme.ThemeState
 import com.myplayer.app.ui.theme.brutalistShadow
+import com.myplayer.app.ui.theme.liquidGlassIfActive
+import com.myplayer.app.ui.theme.liquidGlassPill
 import com.myplayer.app.ui.theme.themeCircleOrSquare
 import com.myplayer.app.ui.theme.themeShape
 import android.content.Context
@@ -72,7 +74,7 @@ fun SignalPathInspectorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF14161F),
+        containerColor = if (ThemeState.isLiquidGlassTheme) Color(0xDA0A140E) else Color(0xFF14161F),
         titleContentColor = Color.White,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -163,18 +165,23 @@ fun SignalPathInspectorDialog(
                                 Surface(
                                     modifier = Modifier
                                         .weight(1f)
+                                        .liquidGlassPill(
+                                            shape = themeCircleOrSquare(),
+                                            accentColor = com.myplayer.app.ui.theme.Primary,
+                                            active = isSelected
+                                        )
                                         .clip(themeCircleOrSquare())
                                         .clickable { onSelectPhoneHiResSampleRate(option.hz) },
                                     shape = themeCircleOrSquare(),
-                                    color = if (isSelected) com.myplayer.app.ui.theme.Primary else Color.White.copy(alpha = 0.08f),
-                                    border = BorderStroke(
+                                    color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else if (isSelected) com.myplayer.app.ui.theme.Primary else Color.White.copy(alpha = 0.08f),
+                                    border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(
                                         1.dp,
                                         if (isSelected) com.myplayer.app.ui.theme.Primary else Color.White.copy(alpha = 0.16f)
                                     )
                                 ) {
                                     Text(
                                         text = option.label,
-                                        color = if (isSelected) Color(0xFF0A1410) else Color.White,
+                                        color = if (isSelected && !ThemeState.isLiquidGlassTheme) Color(0xFF0A1410) else Color.White,
                                         fontSize = 11.sp,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                         textAlign = TextAlign.Center,
@@ -203,8 +210,9 @@ private fun SignalNodeRow(step: String, title: String, subtitle: String) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .liquidGlassIfActive(borderRadius = 14.dp, tintColor = Color(0x520B150E), elevation = 6.dp)
             .clip(themeShape(12.dp))
-            .background(Color.White.copy(alpha = 0.06f))
+            .background(if (ThemeState.isLiquidGlassTheme) Color.Transparent else Color.White.copy(alpha = 0.06f))
             .padding(12.dp)
     ) {
         Text(step, color = Color.White.copy(alpha = 0.55f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)

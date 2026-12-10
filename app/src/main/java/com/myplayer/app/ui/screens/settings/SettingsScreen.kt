@@ -1,5 +1,8 @@
 package com.myplayer.app.ui.screens.settings
 
+import com.myplayer.app.ui.theme.LiquidGlassBackdropLayer
+import com.myplayer.app.ui.theme.liquidGlassIfActive
+import com.myplayer.app.ui.theme.liquidGlassPill
 import com.myplayer.app.ui.theme.liquidGlassSurface
 
 import android.content.ClipData
@@ -39,6 +42,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
@@ -60,6 +64,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.FastForward
@@ -131,6 +136,8 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -298,6 +305,7 @@ fun SettingsScreen(
     val localSongsCount by viewModel.localSongsCount.collectAsStateWithLifecycle()
     val isScanningLocal by viewModel.isScanningLocal.collectAsStateWithLifecycle()
     val userName by viewModel.userName.collectAsStateWithLifecycle()
+    val userEmail by com.myplayer.app.telemetry.MyPlayerTelemetry.userEmail.collectAsStateWithLifecycle()
     val backupState by viewModel.backupState.collectAsStateWithLifecycle()
     val restoreState by viewModel.restoreState.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
@@ -328,6 +336,8 @@ fun SettingsScreen(
     var youtubeDialogInitialTab by remember { mutableIntStateOf(0) }
     var showNameDialog by remember { mutableStateOf(false) }
     var editNameInput by remember { mutableStateOf("") }
+    var showEmailDialog by remember { mutableStateOf(false) }
+    var editEmailInput by remember { mutableStateOf("") }
     var showWhatsNewDialog by remember { mutableStateOf(false) }
     var showUserManualDialog by remember { mutableStateOf(false) }
     var showDonateDialog by remember { mutableStateOf(false) }
@@ -370,16 +380,21 @@ fun SettingsScreen(
             onDismissRequest = { showInteractiveTour = false },
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
-            MyPlayerInteractiveFeatureTour(
-                myplayerState = myplayerState,
-                onApplyEqToEngine = { enabled, gains, preamp ->
-                    MyPlayerAudioFxDspBridge.setEq(enabled, gains, preamp)
-                },
-                onFinishTour = {
-                    myplayerState.completeFeatureTour()
-                    showInteractiveTour = false
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (ThemeState.isLiquidGlassTheme) {
+                    LiquidGlassBackdropLayer(modifier = Modifier.fillMaxSize())
                 }
-            )
+                MyPlayerInteractiveFeatureTour(
+                    myplayerState = myplayerState,
+                    onApplyEqToEngine = { enabled, gains, preamp ->
+                        MyPlayerAudioFxDspBridge.setEq(enabled, gains, preamp)
+                    },
+                    onFinishTour = {
+                        myplayerState.completeFeatureTour()
+                        showInteractiveTour = false
+                    }
+                )
+            }
         }
     }
 
@@ -631,13 +646,17 @@ fun SettingsScreen(
                 editNameInput = userName
                 showNameDialog = true
             }
+            "EDIT_EMAIL" -> {
+                editEmailInput = userEmail.orEmpty()
+                showEmailDialog = true
+            }
         }
     }
 
     if (showManualFolderDialog) {
         AlertDialog(
             onDismissRequest = { showManualFolderDialog = false },
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = com.myplayer.app.ui.theme.liquidGlassDialogColor(MaterialTheme.colorScheme.surface),
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             title = { Text("Set Local Music Folder Path", fontWeight = FontWeight.Bold) },
@@ -732,7 +751,7 @@ fun SettingsScreen(
         val clipboard = LocalClipboardManager.current
         AlertDialog(
             onDismissRequest = { showDonateDialog = false },
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = com.myplayer.app.ui.theme.liquidGlassDialogColor(MaterialTheme.colorScheme.surface),
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             shape = RoundedCornerShape(24.dp),
@@ -826,7 +845,7 @@ fun SettingsScreen(
     if (showNameDialog) {
         AlertDialog(
             onDismissRequest = { showNameDialog = false },
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = com.myplayer.app.ui.theme.liquidGlassDialogColor(MaterialTheme.colorScheme.surface),
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             shape = RoundedCornerShape(24.dp),
@@ -860,6 +879,10 @@ fun SettingsScreen(
                             val trimmed = editNameInput.trim()
                             viewModel.setUserName(trimmed)
                             myplayerState?.completeOnboarding(trimmed, myplayerState.pickedArtists)
+                            com.myplayer.app.telemetry.MyPlayerTelemetry.registerUser(
+                                name = trimmed,
+                                email = userEmail
+                            )
                         }
                         showNameDialog = false
                     },
@@ -883,6 +906,85 @@ fun SettingsScreen(
         )
     }
 
+    if (showEmailDialog) {
+        val isEmailValid = com.myplayer.app.telemetry.MyPlayerTelemetry.isValidEmail(editEmailInput)
+        AlertDialog(
+            onDismissRequest = { showEmailDialog = false },
+            containerColor = com.myplayer.app.ui.theme.liquidGlassDialogColor(MaterialTheme.colorScheme.surface),
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            shape = RoundedCornerShape(24.dp),
+            icon = { Icon(Icons.Filled.Email, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface) },
+            title = { Text("Account Email", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface) },
+            text = {
+                Column {
+                    Text(
+                        "Add your email address for bug support & feedback (never spam):",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    OutlinedTextField(
+                        value = editEmailInput,
+                        onValueChange = { editEmailInput = it },
+                        singleLine = true,
+                        isError = editEmailInput.isNotBlank() && !isEmailValid,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Email,
+                            imeAction = ImeAction.Done
+                        ),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.onSurface,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                            errorBorderColor = Color(0xFFFF5B5B),
+                            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                            cursorColor = MaterialTheme.colorScheme.onSurface
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("you@example.com", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)) },
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    if (editEmailInput.isNotBlank() && !isEmailValid) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Please enter a valid email address",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFFF6B6B)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = isEmailValid,
+                    onClick = {
+                        com.myplayer.app.telemetry.MyPlayerTelemetry.registerUser(
+                            name = userName.ifBlank { myplayerState?.username },
+                            email = editEmailInput
+                        )
+                        Toast.makeText(context, "Email saved", Toast.LENGTH_SHORT).show()
+                        showEmailDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Save", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showEmailDialog = false },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
     if (showDialogText != null) {
         AlertDialog(
             onDismissRequest = {
@@ -891,7 +993,7 @@ fun SettingsScreen(
                     viewModel.resetStates()
                 }
             },
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = com.myplayer.app.ui.theme.liquidGlassDialogColor(MaterialTheme.colorScheme.surface),
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             shape = RoundedCornerShape(24.dp),
@@ -928,7 +1030,7 @@ fun SettingsScreen(
         ManualUpdateState.Checking -> {
             AlertDialog(
                 onDismissRequest = {},
-                containerColor = MaterialTheme.colorScheme.surface,
+                containerColor = com.myplayer.app.ui.theme.liquidGlassDialogColor(MaterialTheme.colorScheme.surface),
                 titleContentColor = MaterialTheme.colorScheme.onSurface,
                 textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 shape = RoundedCornerShape(24.dp),
@@ -958,7 +1060,7 @@ fun SettingsScreen(
         ManualUpdateState.UpToDate -> {
             AlertDialog(
                 onDismissRequest = { viewModel.resetUpdateState() },
-                containerColor = MaterialTheme.colorScheme.surface,
+                containerColor = com.myplayer.app.ui.theme.liquidGlassDialogColor(MaterialTheme.colorScheme.surface),
                 titleContentColor = MaterialTheme.colorScheme.onSurface,
                 textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 shape = RoundedCornerShape(24.dp),
@@ -982,7 +1084,7 @@ fun SettingsScreen(
         is ManualUpdateState.NoInternet -> {
             AlertDialog(
                 onDismissRequest = { viewModel.resetUpdateState() },
-                containerColor = MaterialTheme.colorScheme.surface,
+                containerColor = com.myplayer.app.ui.theme.liquidGlassDialogColor(MaterialTheme.colorScheme.surface),
                 titleContentColor = MaterialTheme.colorScheme.onSurface,
                 textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 shape = RoundedCornerShape(24.dp),
@@ -1009,7 +1111,7 @@ fun SettingsScreen(
         is ManualUpdateState.Error -> {
             AlertDialog(
                 onDismissRequest = { viewModel.resetUpdateState() },
-                containerColor = MaterialTheme.colorScheme.surface,
+                containerColor = com.myplayer.app.ui.theme.liquidGlassDialogColor(MaterialTheme.colorScheme.surface),
                 titleContentColor = MaterialTheme.colorScheme.onSurface,
                 textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 shape = RoundedCornerShape(24.dp),
@@ -1052,6 +1154,25 @@ fun SettingsScreen(
                     onClick = {
                         editNameInput = userName
                         showNameDialog = true
+                    }
+                )
+            }
+        ),
+        SearchableSettingEntry(
+            categoryKey = "account",
+            categoryTitle = "Account & integrations",
+            groupTitle = "Profile",
+            title = "Email Address",
+            summary = userEmail?.takeIf { it.isNotBlank() } ?: "Not set — tap to add email for feedback & bug help",
+            render = {
+                OpenTuneNavRow(
+                    title = "Email Address",
+                    summary = userEmail?.takeIf { it.isNotBlank() } ?: "Not set — tap to add email",
+                    icon = Icons.Filled.Email,
+                    dot = userEmail.isNullOrBlank(),
+                    onClick = {
+                        editEmailInput = userEmail.orEmpty()
+                        showEmailDialog = true
                     }
                 )
             }
@@ -2163,8 +2284,12 @@ fun SettingsScreen(
                         // Compact Status Badge Card
                         Card(
                             shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                            modifier = Modifier.size(width = 86.dp, height = 58.dp)
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh
+                            ),
+                            modifier = Modifier
+                                .size(width = 86.dp, height = 58.dp)
+                                .liquidGlassIfActive(borderRadius = 18.dp, elevation = 10.dp)
                         ) {
                             Column(
                                 modifier = Modifier
@@ -2255,11 +2380,16 @@ fun SettingsScreen(
                     item(key = "donate_highlight_banner") {
                         Surface(
                             shape = RoundedCornerShape(22.dp),
-                            color = NeonLimePrimary.copy(alpha = 0.16f),
-                            border = BorderStroke(1.5.dp, NeonLimePrimary),
+                            color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else NeonLimePrimary.copy(alpha = 0.16f),
+                            border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(1.5.dp, NeonLimePrimary),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .liquidGlassIfActive(
+                                    borderRadius = 22.dp,
+                                    tintColor = NeonLimePrimary.copy(alpha = 0.18f),
+                                    elevation = 12.dp
+                                )
                                 .clickable {
                                     MyPlayerRemoteNotificationManager.highlightDonateSection = false
                                     showDonateDialog = true
@@ -2295,8 +2425,8 @@ fun SettingsScreen(
                                         showDonateDialog = true
                                     },
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = NeonLimePrimary,
-                                        contentColor = Color.Black
+                                        containerColor = if (ThemeState.isLiquidGlassTheme) ThemeState.liquidGlassBackdrop.primaryAccent else NeonLimePrimary,
+                                        contentColor = if (ThemeState.isLiquidGlassTheme) Color.White else Color.Black
                                     ),
                                     shape = RoundedCornerShape(12.dp),
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
@@ -2361,6 +2491,7 @@ fun SettingsScreen(
                                         "account" -> {
                                             val connectedList = buildList {
                                                 if (userName.isNotBlank()) add(userName)
+                                                add(userEmail?.takeIf { it.isNotBlank() } ?: "Add email")
                                                 if (isYouTubeLoggedIn) add("YouTube ($youtubeUsername)")
                                                 if (isSpotifyLoggedIn) add("Spotify (@$spotifyUsername)")
                                             }
@@ -2381,7 +2512,7 @@ fun SettingsScreen(
                                         icon = cat.icon,
                                         iconBgColor = catBlock?.bg,
                                         iconTintColor = catBlock?.fg,
-                                        dot = (cat.key == "account" && (isYouTubeLoggedIn || isSpotifyLoggedIn)) ||
+                                        dot = (cat.key == "account" && (userEmail.isNullOrBlank() || isYouTubeLoggedIn || isSpotifyLoggedIn)) ||
                                             (cat.key == "about" && MyPlayerRemoteNotificationManager.unreadCount > 0),
                                         onClick = { openCategoryKey = cat.key }
                                     )
@@ -2469,7 +2600,7 @@ private fun SongHistoryDialog(
     if (showClearConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showClearConfirmDialog = false },
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = com.myplayer.app.ui.theme.liquidGlassDialogColor(MaterialTheme.colorScheme.surface),
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             title = { Text("Clear Listening History?") },
@@ -2500,11 +2631,15 @@ private fun SongHistoryDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background
-        ) {
-            Column(
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (ThemeState.isLiquidGlassTheme) {
+                LiquidGlassBackdropLayer(modifier = Modifier.fillMaxSize())
+            }
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.background
+            ) {
+                Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
@@ -2765,6 +2900,7 @@ private fun SongHistoryDialog(
                         }
                     }
                 }
+            }
             }
         }
     }

@@ -1,5 +1,8 @@
 package com.myplayer.app.stems.ui
 
+import com.myplayer.app.ui.theme.liquidGlassIfActive
+import com.myplayer.app.ui.theme.liquidGlassPill
+
 import android.content.Intent
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -194,9 +197,11 @@ fun StemStudioScreen(
             // Source Song Card + "Pick Audio File" button
             Surface(
                 shape = themeShape(20.dp),
-                color = MyPlayerSurface,
-                border = BorderStroke(if (isCrimson) 2.dp else 1.dp, if (isCrimson) CrimsonDayInk else MyPlayerCardBorder),
-                modifier = Modifier.fillMaxWidth()
+                color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MyPlayerSurface,
+                border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(if (isCrimson) 2.dp else 1.dp, if (isCrimson) CrimsonDayInk else MyPlayerCardBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .liquidGlassIfActive(borderRadius = 20.dp, shape = themeShape(20.dp), elevation = 12.dp)
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -443,7 +448,7 @@ fun StemStudioScreen(
     pendingDeleteTrack?.let { target ->
         AlertDialog(
             onDismissRequest = { pendingDeleteTrack = null },
-            containerColor = MyPlayerSurface,
+            containerColor = if (ThemeState.isLiquidGlassTheme) Color(0xDC0A140E) else MyPlayerSurface,
             title = {
                 Text(
                     text = "Delete Saved Stems?",
@@ -484,7 +489,7 @@ fun StemStudioScreen(
     if (showClearAllDialog) {
         AlertDialog(
             onDismissRequest = { showClearAllDialog = false },
-            containerColor = MyPlayerSurface,
+            containerColor = if (ThemeState.isLiquidGlassTheme) Color(0xDC0A140E) else MyPlayerSurface,
             title = {
                 Text(
                     text = "Clear All Saved Stems?",

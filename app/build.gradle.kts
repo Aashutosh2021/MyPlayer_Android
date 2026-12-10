@@ -75,6 +75,18 @@ android {
         val lastFmApiKey = project.findProperty("lastfm.apiKey")?.toString() ?: ""
         buildConfigField("String", "LASTFM_API_KEY", "\"$lastFmApiKey\"")
 
+        // Vercel + Neon Crash/Non-Fatal Telemetry & Onboarding User Registry
+        val telemetryBaseUrl = (localProps.getProperty("TELEMETRY_BASE_URL")
+            ?: project.findProperty("TELEMETRY_BASE_URL")?.toString()
+            ?: System.getenv("TELEMETRY_BASE_URL")
+            ?: "https://your-myplayer-telemetry.vercel.app").trim()
+        val telemetryApiKey = (localProps.getProperty("TELEMETRY_API_KEY")
+            ?: project.findProperty("TELEMETRY_API_KEY")?.toString()
+            ?: System.getenv("TELEMETRY_API_KEY")
+            ?: "").trim()
+        buildConfigField("String", "TELEMETRY_BASE_URL", "\"$telemetryBaseUrl\"")
+        buildConfigField("String", "TELEMETRY_API_KEY", "\"$telemetryApiKey\"")
+
         // Embed the NDK native library
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")

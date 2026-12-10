@@ -1,5 +1,7 @@
 package com.myplayer.app.ui.screens.home
 
+import com.myplayer.app.ui.theme.liquidGlassDialogSurface
+
 import androidx.compose.ui.graphics.RectangleShape
 import com.myplayer.app.ui.theme.CrimsonDayBg
 import com.myplayer.app.ui.theme.CrimsonDayInk
@@ -151,10 +153,17 @@ fun TasteOnboardingDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.94f)
-                .fillMaxHeight(0.88f),
+                .fillMaxHeight(0.88f)
+                .then(
+                    if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) {
+                        Modifier.liquidGlassDialogSurface(borderRadius = 28.dp, shape = themeShape(28.dp))
+                    } else {
+                        Modifier
+                    }
+                ),
             shape = themeShape(28.dp),
-            color = DeepOliveBackground,
-            border = BorderStroke(1.dp, CardBorderOlive)
+            color = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) Color.Transparent else DeepOliveBackground,
+            border = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) null else BorderStroke(1.dp, CardBorderOlive)
         ) {
             Column(
                 modifier = Modifier

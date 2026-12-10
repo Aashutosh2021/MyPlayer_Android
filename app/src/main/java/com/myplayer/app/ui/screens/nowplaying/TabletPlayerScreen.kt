@@ -12,6 +12,9 @@ import com.myplayer.app.ui.theme.CrimsonHeroRed
 import com.myplayer.app.ui.theme.CrimsonRoyalBlue
 import com.myplayer.app.ui.theme.ThemeState
 import com.myplayer.app.ui.theme.brutalistShadow
+import com.myplayer.app.ui.theme.liquidGlassIfActive
+import com.myplayer.app.ui.theme.liquidGlassPill
+import com.myplayer.app.ui.theme.liquidGlassSurface
 import com.myplayer.app.ui.theme.themeCircleOrSquare
 import com.myplayer.app.ui.theme.themeShape
 import android.content.BroadcastReceiver
@@ -59,15 +62,31 @@ import com.myplayer.app.ui.common.AlbumArtImage
 import java.util.Locale
 
 // ── Theme colors strictly matching the tablet reference screenshot ──────────
-private val TabletBackground: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayBg else Color(0xFF0E121A)
-private val QueueSidebarBg: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDaySurface else Color(0xFF111520)
-private val QueueActiveItemBg: Color get() = if (ThemeState.isCrimsonTheme) CrimsonGold else Color(0xFF1B2436)
-private val AccentBlue: Color get() = if (ThemeState.isCrimsonTheme) CrimsonHeroRed else Color(0xFF4D84E8)
+private val TabletBackground: Color get() = when {
+    ThemeState.isCrimsonTheme -> CrimsonDayBg
+    ThemeState.isLiquidGlassTheme -> Color.Transparent
+    else -> Color(0xFF0E121A)
+}
+private val QueueSidebarBg: Color get() = when {
+    ThemeState.isCrimsonTheme -> CrimsonDaySurface
+    ThemeState.isLiquidGlassTheme -> Color.Transparent
+    else -> Color(0xFF111520)
+}
+private val QueueActiveItemBg: Color get() = when {
+    ThemeState.isCrimsonTheme -> CrimsonGold
+    ThemeState.isLiquidGlassTheme -> Color.Transparent
+    else -> Color(0xFF1B2436)
+}
+private val AccentBlue: Color get() = when {
+    ThemeState.isCrimsonTheme -> CrimsonHeroRed
+    ThemeState.isLiquidGlassTheme -> ThemeState.liquidGlassBackdrop.primaryAccent
+    else -> Color(0xFF4D84E8)
+}
 private val TextWhite: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color(0xFFFFFFFF)
 private val TextSecondary: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayMuted else Color(0xFF8E99A8)
 private val TextMuted: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayMuted else Color(0xFF6B7687)
 private val TrackInactiveColor: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDaySurfaceHigh else Color(0xFF262D3D)
-private val SidebarBorderColor: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color(0xFF181F2D)
+private val SidebarBorderColor: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayInk else if (ThemeState.isLiquidGlassTheme) Color.White.copy(alpha = 0.14f) else Color(0xFF181F2D)
 
 @Composable
 fun TabletPlayerScreen(
@@ -126,6 +145,13 @@ fun TabletPlayerScreen(
             modifier = Modifier
                 .weight(0.36f)
                 .fillMaxHeight()
+                .then(
+                    if (ThemeState.isLiquidGlassTheme) {
+                        Modifier
+                            .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 6.dp)
+                            .liquidGlassSurface(borderRadius = 26.dp, tintColor = Color(0x4E0B150E))
+                    } else Modifier
+                )
                 .background(QueueSidebarBg)
                 .padding(top = 16.dp, start = 20.dp, end = 16.dp, bottom = 12.dp)
         ) {
@@ -432,7 +458,9 @@ fun TabletPlayerScreen(
 
                 IconButton(
                     onClick = onPreviousClick,
-                    modifier = Modifier.size(48.dp)
+                    modifier = Modifier
+                        .size(48.dp)
+                        .liquidGlassPill(shape = CircleShape)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.SkipPrevious,
@@ -442,19 +470,26 @@ fun TabletPlayerScreen(
                     )
                 }
 
-                // Large white circular Play/Pause button
+                // Large white / Liquid Glass circular Play/Pause button
                 Surface(
                     onClick = onPlayPauseClick,
                     shape = themeCircleOrSquare(),
-                    color = TextWhite,
-                    modifier = Modifier.size(64.dp),
-                    shadowElevation = 8.dp
+                    color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else TextWhite,
+                    modifier = Modifier
+                        .size(64.dp)
+                        .liquidGlassPill(
+                            shape = themeCircleOrSquare(),
+                            accentColor = AccentBlue,
+                            active = true,
+                            elevation = 16.dp
+                        ),
+                    shadowElevation = if (ThemeState.isLiquidGlassTheme) 0.dp else 8.dp
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                             contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = Color.Black,
+                            tint = if (ThemeState.isLiquidGlassTheme) Color.White else Color.Black,
                             modifier = Modifier.size(36.dp)
                         )
                     }
@@ -462,7 +497,9 @@ fun TabletPlayerScreen(
 
                 IconButton(
                     onClick = onNextClick,
-                    modifier = Modifier.size(48.dp)
+                    modifier = Modifier
+                        .size(48.dp)
+                        .liquidGlassPill(shape = CircleShape)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.SkipNext,
@@ -510,13 +547,19 @@ private fun QueueSongRow(
     onClick: () -> Unit,
     onOptionsClick: () -> Unit
 ) {
+    val isLiquidGlassRow = ThemeState.isLiquidGlassTheme
     val containerColor = if (isActive) QueueActiveItemBg else Color.Transparent
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .liquidGlassIfActive(
+                borderRadius = 14.dp,
+                tintColor = if (isActive) AccentBlue.copy(alpha = 0.24f) else Color(0x360B150E),
+                elevation = if (isActive) 10.dp else 0.dp
+            )
             .clip(themeShape(12.dp))
-            .background(containerColor)
+            .background(if (isLiquidGlassRow) Color.Transparent else containerColor)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically

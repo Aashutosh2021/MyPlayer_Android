@@ -12,6 +12,9 @@ import com.myplayer.app.ui.theme.CrimsonHeroRed
 import com.myplayer.app.ui.theme.CrimsonRoyalBlue
 import com.myplayer.app.ui.theme.ThemeState
 import com.myplayer.app.ui.theme.brutalistShadow
+import com.myplayer.app.ui.theme.liquidGlassDialogSurface
+import com.myplayer.app.ui.theme.liquidGlassPill
+import com.myplayer.app.ui.theme.liquidGlassSurface
 import com.myplayer.app.ui.theme.themeCircleOrSquare
 import com.myplayer.app.ui.theme.themeShape
 import androidx.compose.animation.AnimatedContent
@@ -105,9 +108,16 @@ fun AudioQualityMixBadge(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     modifier = Modifier
+                        .liquidGlassPill(
+                            shape = themeShape(12.dp),
+                            borderRadius = 12.dp,
+                            accentColor = OutgoingAmber,
+                            active = true
+                        )
                         .clip(themeShape(12.dp))
                         .background(
-                            Brush.horizontalGradient(
+                            if (ThemeState.isLiquidGlassTheme) Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                            else Brush.horizontalGradient(
                                 listOf(
                                     Color(0xFF282012).copy(alpha = 0.92f),
                                     Color(0xFF152932).copy(alpha = 0.92f),
@@ -145,8 +155,14 @@ fun AudioQualityMixBadge(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier
+                        .liquidGlassPill(
+                            shape = themeShape(12.dp),
+                            borderRadius = 12.dp,
+                            accentColor = PlayheadMint,
+                            active = true
+                        )
                         .clip(themeShape(12.dp))
-                        .background(Color(0xFF142D22).copy(alpha = 0.92f))
+                        .background(if (ThemeState.isLiquidGlassTheme) Color.Transparent else Color(0xFF142D22).copy(alpha = 0.92f))
                         .padding(horizontal = 9.dp, vertical = 4.dp)
                 ) {
                     Text(
@@ -217,9 +233,11 @@ fun AutoMixPopupDialog(
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = themeShape(24.dp),
-            color = StudioSurface,
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
-            modifier = Modifier.fillMaxWidth()
+            color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else StudioSurface,
+            border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .liquidGlassDialogSurface(borderRadius = 24.dp)
         ) {
             Column(
                 modifier = Modifier.padding(18.dp),

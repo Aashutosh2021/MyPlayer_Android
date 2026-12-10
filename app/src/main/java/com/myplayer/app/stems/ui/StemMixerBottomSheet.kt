@@ -1,5 +1,7 @@
 package com.myplayer.app.stems.ui
 
+import com.myplayer.app.ui.theme.liquidGlassIfActive
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -110,9 +112,11 @@ fun StemMixerBottomSheet(
 
     Surface(
         shape = themeShape(24.dp),
-        color = MyPlayerSurface,
-        border = BorderStroke(if (isCrimson) 2.dp else 1.dp, if (isCrimson) CrimsonDayInk else MyPlayerCardBorder),
-        modifier = Modifier.fillMaxWidth()
+        color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MyPlayerSurface,
+        border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(if (isCrimson) 2.dp else 1.dp, if (isCrimson) CrimsonDayInk else MyPlayerCardBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .liquidGlassIfActive(borderRadius = 24.dp, shape = themeShape(24.dp), elevation = 14.dp)
     ) {
         Column(
             modifier = Modifier

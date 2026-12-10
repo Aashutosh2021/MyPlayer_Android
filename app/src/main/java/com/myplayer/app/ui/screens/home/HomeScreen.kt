@@ -1,5 +1,8 @@
 package com.myplayer.app.ui.screens.home
 
+import com.myplayer.app.ui.theme.liquidGlassDialogSurface
+import com.myplayer.app.ui.theme.liquidGlassIfActive
+import com.myplayer.app.ui.theme.liquidGlassPill
 import com.myplayer.app.ui.theme.liquidGlassSurface
 
 import android.widget.Toast
@@ -846,21 +849,27 @@ fun HomeScreen(
                             }
                         },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = recBtnBlock?.bg ?: MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = recBtnBlock?.fg ?: MaterialTheme.colorScheme.onSurface
+                            containerColor = if (ThemeState.isLiquidGlassTheme) Color.Transparent else recBtnBlock?.bg ?: MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = if (ThemeState.isLiquidGlassTheme) Color.White else recBtnBlock?.fg ?: MaterialTheme.colorScheme.onSurface
                         ),
-                        border = recBtnBlock?.let { BorderStroke(2.dp, it.border) },
+                        border = if (ThemeState.isLiquidGlassTheme) null else recBtnBlock?.let { BorderStroke(2.dp, it.border) },
                         shape = themeShape(20.dp),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                         modifier = Modifier
                             .height(36.dp)
                             .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                            .liquidGlassPill(
+                                shape = themeShape(20.dp),
+                                borderRadius = 20.dp,
+                                accentColor = ThemeState.liquidGlassBackdrop.primaryAccent,
+                                active = true
+                            )
                     ) {
                         Icon(
                             Icons.Filled.PlayArrow,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp),
-                            tint = recBtnBlock?.fg ?: MaterialTheme.colorScheme.onSurface
+                            tint = if (ThemeState.isLiquidGlassTheme) Color.White else recBtnBlock?.fg ?: MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(Modifier.width(4.dp))
                         Text("Play all", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -935,8 +944,9 @@ fun HomeScreen(
                         Box(
                             modifier = Modifier
                                 .size(34.dp)
+                                .liquidGlassPill(shape = CircleShape)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .background(if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant)
                                 .clickable { viewModel.selectCategory("All") },
                             contentAlignment = Alignment.Center
                         ) {
@@ -962,25 +972,32 @@ fun HomeScreen(
                                 onNavigateToNowPlaying()
                             },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
+                                containerColor = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.primary,
+                                contentColor = if (ThemeState.isLiquidGlassTheme) Color.White else MaterialTheme.colorScheme.onPrimary
                             ),
                             shape = RoundedCornerShape(20.dp),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                            modifier = Modifier.height(34.dp)
+                            modifier = Modifier
+                                .height(34.dp)
+                                .liquidGlassPill(
+                                    shape = RoundedCornerShape(20.dp),
+                                    borderRadius = 20.dp,
+                                    accentColor = ThemeState.liquidGlassBackdrop.primaryAccent,
+                                    active = true
+                                )
                         ) {
                             Icon(
                                 Icons.Filled.PlayArrow,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.onPrimary
+                                tint = if (ThemeState.isLiquidGlassTheme) Color.White else MaterialTheme.colorScheme.onPrimary
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
                                 "Play Mix",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onPrimary
+                                color = if (ThemeState.isLiquidGlassTheme) Color.White else MaterialTheme.colorScheme.onPrimary
                             )
                         }
                     }
@@ -1036,9 +1053,13 @@ fun HomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 8.dp)
+                            .liquidGlassIfActive(borderRadius = 18.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(16.dp))
+                            .background(if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surface)
+                            .then(
+                                if (ThemeState.isLiquidGlassTheme) Modifier
+                                else Modifier.border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(16.dp))
+                            )
                             .padding(16.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1188,9 +1209,13 @@ private fun RecommendationPlaceholderCard() {
     Box(
         modifier = Modifier
             .width(156.dp)
+            .liquidGlassIfActive(borderRadius = 20.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(20.dp))
+            .background(if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surface)
+            .then(
+                if (ThemeState.isLiquidGlassTheme) Modifier
+                else Modifier.border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(20.dp))
+            )
             .padding(12.dp)
     ) {
         Column {
@@ -1227,17 +1252,25 @@ private fun RecommendedSongCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val isLiquidGlass = ThemeState.isLiquidGlassTheme
     Box(
         modifier = modifier
             .width(156.dp)
+            .liquidGlassIfActive(
+                borderRadius = 20.dp,
+                tintColor = if (isPlaying) ThemeState.liquidGlassBackdrop.primaryAccent.copy(alpha = 0.24f) else Color(0x520B150E)
+            )
             .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(
-                BorderStroke(
-                    1.dp,
-                    if (isPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant
-                ),
-                RoundedCornerShape(20.dp)
+            .background(if (isLiquidGlass) Color.Transparent else MaterialTheme.colorScheme.surface)
+            .then(
+                if (isLiquidGlass) Modifier
+                else Modifier.border(
+                    BorderStroke(
+                        1.dp,
+                        if (isPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    RoundedCornerShape(20.dp)
+                )
             )
             .bouncyPopClick(onClick = onClick)
             .padding(12.dp)
@@ -1307,13 +1340,19 @@ private fun DarkRecommendationListItem(
     val durSec = (song.durationMs / 1000).coerceAtLeast(0L)
     val durText = if (durSec > 0) " • %d:%02d".format(durSec / 60, durSec % 60) else ""
 
+    val isLiquidGlass = ThemeState.isLiquidGlassTheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .slidePopIn(index)
-            .padding(horizontal = 20.dp, vertical = 3.dp)
+            .padding(horizontal = 20.dp, vertical = 4.dp)
+            .liquidGlassIfActive(
+                borderRadius = 16.dp,
+                tintColor = if (isPlaying) ThemeState.liquidGlassBackdrop.primaryAccent.copy(alpha = 0.22f) else Color(0x460B150E),
+                elevation = if (isPlaying) 12.dp else 6.dp
+            )
             .clip(RoundedCornerShape(16.dp))
-            .background(if (isPlaying) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
+            .background(if (isLiquidGlass) Color.Transparent else if (isPlaying) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
             .bouncyPopClick(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1375,17 +1414,25 @@ private fun PopularSongCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val isLiquidGlass = ThemeState.isLiquidGlassTheme
     Box(
         modifier = modifier
             .width(156.dp)
+            .liquidGlassIfActive(
+                borderRadius = 20.dp,
+                tintColor = if (isPlaying) ThemeState.liquidGlassBackdrop.primaryAccent.copy(alpha = 0.24f) else Color(0x520B150E)
+            )
             .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(
-                BorderStroke(
-                    1.dp,
-                    if (isPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant
-                ),
-                RoundedCornerShape(20.dp)
+            .background(if (isLiquidGlass) Color.Transparent else MaterialTheme.colorScheme.surface)
+            .then(
+                if (isLiquidGlass) Modifier
+                else Modifier.border(
+                    BorderStroke(
+                        1.dp,
+                        if (isPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    RoundedCornerShape(20.dp)
+                )
             )
             .bouncyPopClick(onClick = onClick)
             .padding(12.dp)
@@ -1566,21 +1613,31 @@ private fun JumpBackInCard(
                 modifier = Modifier
                     .size(40.dp)
                     .then(
-                        if (isCrimson) {
-                            Modifier.brutalistShadow(offsetX = 3.dp, offsetY = 3.dp, enabled = true)
-                        } else {
-                            Modifier.shadow(6.dp, playShape, spotColor = Color(0x33000000))
+                        when {
+                            ThemeState.isLiquidGlassTheme -> Modifier.liquidGlassPill(
+                                shape = playShape,
+                                accentColor = ThemeState.liquidGlassBackdrop.primaryAccent,
+                                active = true
+                            )
+                            isCrimson -> Modifier.brutalistShadow(offsetX = 3.dp, offsetY = 3.dp, enabled = true)
+                            else -> Modifier.shadow(6.dp, playShape, spotColor = Color(0x33000000))
                         }
                     )
                     .clip(playShape)
-                    .background(if (isCrimson) CrimsonGold else MaterialTheme.colorScheme.primary)
+                    .background(
+                        when {
+                            ThemeState.isLiquidGlassTheme -> Color.Transparent
+                            isCrimson -> CrimsonGold
+                            else -> MaterialTheme.colorScheme.primary
+                        }
+                    )
                     .then(if (isCrimson) Modifier.border(BorderStroke(2.dp, CrimsonDayInk), playShape) else Modifier),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                     contentDescription = null,
-                    tint = if (isCrimson) CrimsonDayInk else MaterialTheme.colorScheme.onPrimary,
+                    tint = if (ThemeState.isLiquidGlassTheme) Color.White else if (isCrimson) CrimsonDayInk else MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -1589,8 +1646,9 @@ private fun JumpBackInCard(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(8.dp)
+                    .liquidGlassPill(shape = badgeShape, borderRadius = 12.dp)
                     .clip(badgeShape)
-                    .background(block?.badgeBg ?: MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f))
+                    .background(if (ThemeState.isLiquidGlassTheme) Color.Transparent else block?.badgeBg ?: MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f))
                     .then(if (isCrimson) Modifier.border(BorderStroke(1.5.dp, CrimsonDayInk), badgeShape) else Modifier)
                     .padding(horizontal = 7.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1646,10 +1704,12 @@ private fun StitchTrackRow(
 ) {
     var showMenu by remember { mutableStateOf(false) }
     val isCrimsonRow = ThemeState.isCrimsonTheme
+    val isLiquidGlassRow = ThemeState.isLiquidGlassTheme
     val block = if (isCrimsonRow) crimsonPosterBlock(posterBlockIndex) else null
     val rowShape = themeShape(14.dp)
     val artShape = themeShape(10.dp)
     val rowBg = when {
+        isLiquidGlassRow -> Color.Transparent
         block != null && isPlaying -> block.bg
         block != null -> Color.White
         isPlaying -> MaterialTheme.colorScheme.surfaceVariant
@@ -1660,8 +1720,14 @@ private fun StitchTrackRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = if (isCrimsonRow) 4.dp else 0.dp)
+            .padding(vertical = if (isCrimsonRow || isLiquidGlassRow) 4.dp else 0.dp)
             .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+            .liquidGlassIfActive(
+                borderRadius = 16.dp,
+                shape = rowShape,
+                tintColor = if (isPlaying) ThemeState.liquidGlassBackdrop.primaryAccent.copy(alpha = 0.24f) else Color(0x460B150E),
+                elevation = if (isPlaying) 12.dp else 6.dp
+            )
             .clip(rowShape)
             .background(rowBg)
             .then(
@@ -1762,7 +1828,8 @@ private fun StitchTrackRow(
                 DropdownMenu(
                     expanded = showMenu,
                     onDismissRequest = { showMenu = false },
-                    modifier = Modifier.background(MaterialTheme.colorScheme.surface)
+                    containerColor = if (isLiquidGlassRow) Color.Transparent else MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.liquidGlassDialogSurface(borderRadius = 16.dp)
                 ) {
                     if (onPlayNext != null) {
                         DropdownMenuItem(

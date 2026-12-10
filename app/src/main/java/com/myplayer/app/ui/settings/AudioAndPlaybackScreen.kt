@@ -11,6 +11,9 @@ import com.myplayer.app.ui.theme.CrimsonHeroRed
 import com.myplayer.app.ui.theme.ThemeState
 import com.myplayer.app.ui.theme.brutalistShadow
 import com.myplayer.app.ui.theme.themeCircleOrSquare
+import com.myplayer.app.ui.theme.liquidGlassDialogColor
+import com.myplayer.app.ui.theme.liquidGlassDialogSurface
+import com.myplayer.app.ui.theme.liquidGlassIfActive
 import com.myplayer.app.ui.theme.themeShape
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -648,9 +651,14 @@ fun AudioAndPlaybackScreen(
     if (showClarityPresetDialog) {
         Dialog(onDismissRequest = { showClarityPresetDialog = false }) {
             Surface(
+                modifier = if (ThemeState.isLiquidGlassTheme) {
+                    Modifier.liquidGlassDialogSurface(borderRadius = 24.dp, shape = themeShape(24.dp))
+                } else {
+                    Modifier
+                },
                 shape = themeShape(24.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 6.dp
+                color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surface,
+                tonalElevation = if (ThemeState.isLiquidGlassTheme) 0.dp else 6.dp
             ) {
                 Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
@@ -1095,7 +1103,7 @@ private fun Equalizer15BandScreen(
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = MaterialTheme.colorScheme.primary,
                                     selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    containerColor = if (ThemeState.isLiquidGlassTheme) Color(0x4C0A140E) else MaterialTheme.colorScheme.surfaceVariant,
                                     labelColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 ),
                                 border = FilterChipDefaults.filterChipBorder(
@@ -1123,7 +1131,7 @@ private fun Equalizer15BandScreen(
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primary,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                containerColor = if (ThemeState.isLiquidGlassTheme) Color(0x4C0A140E) else MaterialTheme.colorScheme.surfaceVariant,
                                 labelColor = MaterialTheme.colorScheme.onSurfaceVariant
                             ),
                             border = FilterChipDefaults.filterChipBorder(
@@ -1139,6 +1147,7 @@ private fun Equalizer15BandScreen(
                 if (showSaveCustomDialog) {
                     AlertDialog(
                         onDismissRequest = { showSaveCustomDialog = false },
+                        containerColor = liquidGlassDialogColor(MaterialTheme.colorScheme.surface),
                         title = { Text("Save Custom EQ Preset", fontWeight = FontWeight.Bold) },
                         text = {
                             Column {

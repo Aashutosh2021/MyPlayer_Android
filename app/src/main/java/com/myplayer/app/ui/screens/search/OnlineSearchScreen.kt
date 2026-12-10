@@ -87,22 +87,27 @@ fun OnlineSearchScreen(
                 decorFitsSystemWindows = false
             )
         ) {
-            com.myplayer.app.ui.screens.trending.OpenTuneGenreMoodDetailScreen(
-                genreTitle = selectedGenreOrMood!!,
-                innertubeApi = viewModel.innertubeApi,
-                currentPlayingVideoId = currentOnlineSong?.videoId ?: currentLocalSong?.videoId ?: currentLocalSong?.id,
-                isPlaying = isPlayingNow,
-                bottomPadding = 32.dp,
-                onBack = { selectedGenreOrMood = null },
-                onPlaySongs = { songs, startIndex ->
-                    val target = songs.getOrNull(startIndex) ?: songs.firstOrNull()
-                    if (target != null) {
-                        viewModel.playSongFromSearch(target, songs)
-                        selectedGenreOrMood = null
-                        onNavigateToNowPlaying()
-                    }
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (ThemeState.isLiquidGlassTheme) {
+                    LiquidGlassBackdropLayer(modifier = Modifier.fillMaxSize())
                 }
-            )
+                com.myplayer.app.ui.screens.trending.OpenTuneGenreMoodDetailScreen(
+                    genreTitle = selectedGenreOrMood!!,
+                    innertubeApi = viewModel.innertubeApi,
+                    currentPlayingVideoId = currentOnlineSong?.videoId ?: currentLocalSong?.videoId ?: currentLocalSong?.id,
+                    isPlaying = isPlayingNow,
+                    bottomPadding = 32.dp,
+                    onBack = { selectedGenreOrMood = null },
+                    onPlaySongs = { songs, startIndex ->
+                        val target = songs.getOrNull(startIndex) ?: songs.firstOrNull()
+                        if (target != null) {
+                            viewModel.playSongFromSearch(target, songs)
+                            selectedGenreOrMood = null
+                            onNavigateToNowPlaying()
+                        }
+                    }
+                )
+            }
         }
     }
 
@@ -118,7 +123,7 @@ fun OnlineSearchScreen(
     if (songToRemoveDownload != null) {
         AlertDialog(
             onDismissRequest = { songToRemoveDownload = null },
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = liquidGlassDialogColor(MaterialTheme.colorScheme.surface),
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             title = { Text("Remove Download?") },
@@ -144,7 +149,7 @@ fun OnlineSearchScreen(
     if (songToAddToPlaylist != null) {
         AlertDialog(
             onDismissRequest = { songToAddToPlaylist = null },
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = liquidGlassDialogColor(MaterialTheme.colorScheme.surface),
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             title = { Text("Add to Playlist") },
@@ -215,7 +220,7 @@ fun OnlineSearchScreen(
     if (showAddAllDialog) {
         AlertDialog(
             onDismissRequest = { showAddAllDialog = false },
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = liquidGlassDialogColor(MaterialTheme.colorScheme.surface),
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             title = { Text("Add All Results to Playlist") },
@@ -320,7 +325,7 @@ fun SearchHistorySection(
     if (showClearConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showClearConfirmDialog = false },
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = liquidGlassDialogColor(MaterialTheme.colorScheme.surface),
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             title = { Text("Clear Search History?") },
@@ -794,7 +799,10 @@ fun OnlineSongCard(
                     DropdownMenu(
                         expanded = showMenu,
                         onDismissRequest = { showMenu = false },
-                        modifier = Modifier.background(MaterialTheme.colorScheme.surface)
+                        containerColor = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surface,
+                        modifier = Modifier
+                            .liquidGlassDialogSurface(borderRadius = 16.dp)
+                            .then(if (!ThemeState.isLiquidGlassTheme) Modifier.background(MaterialTheme.colorScheme.surface) else Modifier)
                     ) {
                         DropdownMenuItem(
                             text = { Text("Play Next", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold) },

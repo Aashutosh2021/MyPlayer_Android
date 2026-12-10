@@ -1,5 +1,8 @@
 package com.myplayer.app.ui.myplayer
 
+import com.myplayer.app.ui.theme.liquidGlassIfActive
+import com.myplayer.app.ui.theme.liquidGlassPill
+
 
 
 
@@ -902,9 +905,11 @@ fun MyPlayerAudioFxScreen(
                     Surface(
                         onClick = { onOpenEqualizer?.invoke() ?: run { subScreen = AudioFxSubScreen.Equalizer10 } },
                         shape = themeShape(24.dp),
-                        color = MyPlayerSurface,
-                        border = BorderStroke(1.dp, if (myplayerState.eqEnabled) MyPlayerAccentGreen.copy(alpha = 0.65f) else MyPlayerCardBorder),
-                        modifier = Modifier.fillMaxWidth()
+                        color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MyPlayerSurface,
+                        border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(1.dp, if (myplayerState.eqEnabled) MyPlayerAccentGreen.copy(alpha = 0.65f) else MyPlayerCardBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .liquidGlassIfActive(borderRadius = 24.dp, shape = themeShape(24.dp), elevation = 12.dp)
                     ) {
                         Row(
                             modifier = Modifier
@@ -941,9 +946,11 @@ fun MyPlayerAudioFxScreen(
                         Surface(
                             onClick = { onOpenStemStudio() },
                             shape = themeShape(24.dp),
-                            color = MyPlayerSurface,
-                            border = BorderStroke(1.dp, MyPlayerAccentGreen.copy(alpha = 0.55f)),
-                            modifier = Modifier.fillMaxWidth()
+                            color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MyPlayerSurface,
+                            border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(1.dp, MyPlayerAccentGreen.copy(alpha = 0.55f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .liquidGlassIfActive(borderRadius = 24.dp, shape = themeShape(24.dp), elevation = 12.dp)
                         ) {
                             Row(
                                 modifier = Modifier
@@ -990,9 +997,11 @@ fun MyPlayerAudioFxScreen(
         // ── CARD 0: APPLE MUSIC STYLE EQUAL-POWER CROSSFADE ────────────────
         Surface(
                 shape = themeShape(28.dp),
-                color = MyPlayerSurface,
-                border = BorderStroke(1.dp, if (myplayerState.autoCrossfade || myplayerState.manualCrossfade) MyPlayerAccentGreen.copy(alpha = 0.65f) else MyPlayerCardBorder),
-                modifier = Modifier.fillMaxWidth()
+                color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MyPlayerSurface,
+                border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(1.dp, if (myplayerState.autoCrossfade || myplayerState.manualCrossfade) MyPlayerAccentGreen.copy(alpha = 0.65f) else MyPlayerCardBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .liquidGlassIfActive(borderRadius = 28.dp, shape = themeShape(28.dp), elevation = 14.dp)
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
                     CrossfadeWaveformGraphic(labelLeft = "Outgoing Track", labelRight = "Incoming Track")
@@ -1103,15 +1112,17 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                color = MyPlayerSurface,
+                color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MyPlayerSurface,
 
 
 
-                border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
+                border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
 
 
 
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .liquidGlassIfActive(borderRadius = 28.dp, shape = themeShape(28.dp), elevation = 14.dp)
 
 
 
@@ -1147,11 +1158,11 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                            .background(if (ThemeState.isDarkMode) Color(0xFF09090D) else Color(0xFF121318))
+                            .background(if (ThemeState.isLiquidGlassTheme) Color(0x52050A07) else if (ThemeState.isDarkMode) Color(0xFF09090D) else Color(0xFF121318))
 
 
 
-                            .border(1.dp, if (ThemeState.isDarkMode) Color(0xFF181820) else Color(0xFF22232B), themeShape(18.dp))
+                            .border(1.dp, if (ThemeState.isLiquidGlassTheme) Color.White.copy(alpha = 0.16f) else if (ThemeState.isDarkMode) Color(0xFF181820) else Color(0xFF22232B), themeShape(18.dp))
 
 
 
@@ -1612,8 +1623,8 @@ fun MyPlayerAudioFxScreen(
         // ── CARD 1B: UNIFIED 8D / 16D SPATIAL ORBIT & 3-BAND STEREO IMAGER ────
         Surface(
             shape = themeShape(28.dp),
-            color = MyPlayerSurface,
-            border = BorderStroke(
+            color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MyPlayerSurface,
+            border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(
                 1.dp,
                 if (orbitMode != com.myplayer.app.myplayerfx.audio.SpatialOrbitMode.OFF || stereoImagerEnabled || headphoneSurroundPlus) {
                     MyPlayerAccentGreen.copy(alpha = 0.65f)
@@ -1621,7 +1632,9 @@ fun MyPlayerAudioFxScreen(
                     MyPlayerCardBorder
                 }
             ),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .liquidGlassIfActive(borderRadius = 28.dp, shape = themeShape(28.dp), elevation = 14.dp)
         ) {
             Column(modifier = Modifier.padding(18.dp)) {
                 Row(
@@ -2564,15 +2577,17 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                color = MyPlayerSurface,
+                color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MyPlayerSurface,
 
 
 
-                border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
+                border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
 
 
 
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .liquidGlassIfActive(borderRadius = 28.dp, shape = themeShape(28.dp), elevation = 14.dp)
 
 
 
@@ -2608,11 +2623,11 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                            .background(if (ThemeState.isDarkMode) Color(0xFF09090D) else Color(0xFF121318))
+                            .background(if (ThemeState.isLiquidGlassTheme) Color(0x52050A07) else if (ThemeState.isDarkMode) Color(0xFF09090D) else Color(0xFF121318))
 
 
 
-                            .border(1.dp, if (ThemeState.isDarkMode) Color(0xFF181820) else Color(0xFF22232B), themeShape(18.dp))
+                            .border(1.dp, if (ThemeState.isLiquidGlassTheme) Color.White.copy(alpha = 0.16f) else if (ThemeState.isDarkMode) Color(0xFF181820) else Color(0xFF22232B), themeShape(18.dp))
 
 
 
@@ -3074,15 +3089,17 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                color = MyPlayerSurface,
+                color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MyPlayerSurface,
 
 
 
-                border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
+                border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
 
 
 
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .liquidGlassIfActive(borderRadius = 28.dp, shape = themeShape(28.dp), elevation = 14.dp)
 
 
 
@@ -3118,7 +3135,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                            .background(Color(0xFF0A0A0D))
+                            .background(if (ThemeState.isLiquidGlassTheme) Color(0x52050A07) else Color(0xFF0A0A0D))
 
 
 
@@ -3669,15 +3686,17 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                color = MyPlayerSurface,
+                color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MyPlayerSurface,
 
 
 
-                border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
+                border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
 
 
 
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .liquidGlassIfActive(borderRadius = 28.dp, shape = themeShape(28.dp), elevation = 14.dp)
 
 
 
@@ -3713,7 +3732,7 @@ fun MyPlayerAudioFxScreen(
 
 
 
-                            .background(Color(0xFF0A0A0D))
+                            .background(if (ThemeState.isLiquidGlassTheme) Color(0x52050A07) else Color(0xFF0A0A0D))
 
 
 
@@ -3935,9 +3954,11 @@ fun MyPlayerAudioFxScreen(
         // ── CARD 6: PLAYBACK SPEED (NORMAL | SLOWED | SLOWED + REVERB | NIGHTCORE) ──
         Surface(
             shape = themeShape(28.dp),
-            color = MyPlayerSurface,
-            border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
-            modifier = Modifier.fillMaxWidth()
+            color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MyPlayerSurface,
+            border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
+            modifier = Modifier
+                .fillMaxWidth()
+                .liquidGlassIfActive(borderRadius = 28.dp, shape = themeShape(28.dp), elevation = 14.dp)
         ) {
             Column(modifier = Modifier.padding(18.dp)) {
                 LabStage(height = 132.dp) {
@@ -4534,9 +4555,11 @@ fun MyPlayerAudioFxScreen(
         // ── CARD 7: EXPONENTIAL VOLUME ────────────────────────────────────────
         Surface(
             shape = themeShape(28.dp),
-            color = MyPlayerSurface,
-            border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
-            modifier = Modifier.fillMaxWidth()
+            color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MyPlayerSurface,
+            border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, MyPlayerCardBorder),
+            modifier = Modifier
+                .fillMaxWidth()
+                .liquidGlassIfActive(borderRadius = 28.dp, shape = themeShape(28.dp), elevation = 14.dp)
         ) {
             Column(modifier = Modifier.padding(18.dp)) {
                 LabStage(height = 132.dp) {

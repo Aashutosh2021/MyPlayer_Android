@@ -86,6 +86,8 @@ import com.myplayer.app.ui.myplayer.audiolab.LabStage
 import com.myplayer.app.ui.myplayer.audiolab.LabTextAction
 import com.myplayer.app.ui.myplayer.audiolab.LabToggleRow
 import com.myplayer.app.ui.theme.InterFontFamily
+import com.myplayer.app.ui.theme.liquidGlassDialogSurface
+import com.myplayer.app.ui.theme.liquidGlassSurface
 
 @Composable
 fun MixerScreen(
@@ -381,7 +383,7 @@ internal fun MixerScaffold(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(if (ThemeState.isLiquidGlassTheme) Color.Transparent else Color.Black)
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
@@ -508,7 +510,7 @@ internal fun MixerTextFieldDialog(
     var value by rememberSaveable(title, initialText) { mutableStateOf(initialText) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = LabColors.Card,
+        containerColor = if (ThemeState.isLiquidGlassTheme) Color(0xDC0A140E) else LabColors.Card,
         titleContentColor = LabColors.Primary,
         textContentColor = LabColors.Primary,
         title = {
@@ -561,7 +563,7 @@ internal fun MixerConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = LabColors.Card,
+        containerColor = if (ThemeState.isLiquidGlassTheme) Color(0xDC0A140E) else LabColors.Card,
         titleContentColor = LabColors.Primary,
         textContentColor = LabColors.Secondary,
         title = {

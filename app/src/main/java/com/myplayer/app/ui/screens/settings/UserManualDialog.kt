@@ -1,5 +1,7 @@
 package com.myplayer.app.ui.screens.settings
 
+import com.myplayer.app.ui.theme.liquidGlassDialogSurface
+
 import androidx.compose.ui.graphics.RectangleShape
 import com.myplayer.app.ui.theme.CrimsonDayBg
 import com.myplayer.app.ui.theme.CrimsonDayInk
@@ -275,11 +277,18 @@ fun UserManualDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.95f)
-                .fillMaxHeight(0.92f),
+                .fillMaxHeight(0.92f)
+                .then(
+                    if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) {
+                        Modifier.liquidGlassDialogSurface(borderRadius = 28.dp, shape = themeShape(28.dp))
+                    } else {
+                        Modifier
+                    }
+                ),
             shape = themeShape(28.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant)
+            color = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surface,
+            tonalElevation = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) 0.dp else 6.dp,
+            border = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) null else BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant)
         ) {
             Column(
                 modifier = Modifier

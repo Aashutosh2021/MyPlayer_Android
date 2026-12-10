@@ -1,5 +1,6 @@
 package com.myplayer.app.ui.myplayer.stage
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import com.myplayer.app.ui.theme.CrimsonDayBg
 import com.myplayer.app.ui.theme.CrimsonDayInk
@@ -65,7 +66,7 @@ internal fun StageAddSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = LabColors.Card,
+        containerColor = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) Color(0xDC0A140E) else LabColors.Card,
         contentColor = LabColors.Primary,
     ) {
         StageAddPicker(

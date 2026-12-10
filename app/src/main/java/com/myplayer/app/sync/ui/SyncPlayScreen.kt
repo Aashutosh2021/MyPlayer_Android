@@ -1,5 +1,8 @@
 package com.myplayer.app.sync.ui
 
+import com.myplayer.app.ui.theme.liquidGlassIfActive
+import com.myplayer.app.ui.theme.liquidGlassPill
+
 import androidx.compose.ui.graphics.RectangleShape
 import com.myplayer.app.ui.theme.CrimsonDayBg
 import com.myplayer.app.ui.theme.CrimsonDayInk
@@ -133,9 +136,13 @@ fun SyncPlayScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .liquidGlassIfActive(borderRadius = 18.dp, shape = themeShape(18.dp), elevation = 10.dp)
                     .clip(themeShape(18.dp))
-                    .background(SurfaceContainer)
-                    .border(BorderStroke(1.dp, CardBorderOlive), themeShape(18.dp))
+                    .background(if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) Color.Transparent else SurfaceContainer)
+                    .then(
+                        if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) Modifier
+                        else Modifier.border(BorderStroke(1.dp, CardBorderOlive), themeShape(18.dp))
+                    )
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -186,8 +193,14 @@ private fun ModeTabButton(
     Box(
         modifier = modifier
             .height(42.dp)
+            .liquidGlassPill(
+                shape = themeShape(14.dp),
+                accentColor = if (selected) NeonLimePrimary else null,
+                active = selected,
+                elevation = 8.dp
+            )
             .clip(themeShape(14.dp))
-            .background(if (selected) NeonLimePrimary else Color.Transparent)
+            .background(if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) Color.Transparent else if (selected) NeonLimePrimary else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center
@@ -913,6 +926,7 @@ private fun LocalWifiSyncSection(
     if (showJoinByIpDialog) {
         AlertDialog(
             onDismissRequest = { showJoinByIpDialog = false },
+            containerColor = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) Color(0xDC0A140E) else MaterialTheme.colorScheme.surface,
             title = { Text("Join Room by IP") },
             text = {
                 Column {

@@ -1,5 +1,9 @@
 package com.myplayer.app.tv
 
+import com.myplayer.app.ui.theme.LiquidGlassBackdropLayer
+import com.myplayer.app.ui.theme.ThemeState
+import com.myplayer.app.ui.theme.liquidGlassSurface
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -104,13 +108,25 @@ fun TvFocusableSurface(
                 scaleY = scale
             }
             .onFocusChanged { isFocused = it.isFocused || it.hasFocus }
-            .clip(shape)
-            .background(bg)
             .then(
-                if (highlighted && showFocusRing) {
-                    Modifier.border(2.5.dp, Color.White, shape)
+                if (ThemeState.isLiquidGlassTheme) {
+                    Modifier.liquidGlassSurface(
+                        borderRadius = 18.dp,
+                        shape = shape,
+                        tintColor = if (highlighted) focusedContainerColor.copy(alpha = 0.42f) else Color(0x520B150E),
+                        elevation = if (highlighted) 16.dp else 10.dp
+                    )
                 } else {
-                    Modifier.border(1.dp, Color.White.copy(alpha = 0.08f), shape)
+                    Modifier
+                }
+            )
+            .clip(shape)
+            .background(if (ThemeState.isLiquidGlassTheme) Color.Transparent else bg)
+            .then(
+                when {
+                    highlighted && showFocusRing -> Modifier.border(2.5.dp, Color.White, shape)
+                    ThemeState.isLiquidGlassTheme -> Modifier
+                    else -> Modifier.border(1.dp, Color.White.copy(alpha = 0.08f), shape)
                 }
             )
             .focusable(interactionSource = interactionSource)
@@ -221,15 +237,27 @@ fun TvMainScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(Color(0xFF1F1135), Color(0xFF0B0B12)),
-                    radius = 1600f
-                )
+            .then(
+                if (ThemeState.isLiquidGlassTheme) {
+                    Modifier
+                } else {
+                    Modifier.background(
+                        Brush.radialGradient(
+                            colors = listOf(Color(0xFF1F1135), Color(0xFF0B0B12)),
+                            radius = 1600f
+                        )
+                    )
+                }
             )
-            .padding(horizontal = 36.dp, vertical = 24.dp)
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        if (ThemeState.isLiquidGlassTheme) {
+            LiquidGlassBackdropLayer(modifier = Modifier.fillMaxSize())
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 36.dp, vertical = 24.dp)
+        ) {
             // ── TOP 10-FOOT TV NAVIGATION BAR + MINI NOW-PLAYING PILL ──
             Row(
                 modifier = Modifier.fillMaxWidth(),

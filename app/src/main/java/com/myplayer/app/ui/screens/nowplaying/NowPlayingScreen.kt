@@ -160,15 +160,20 @@ fun NowPlayingScreen(
     if (showLyricsDialog) {
         val lyricsState by lyricsViewModel.lyricsState.collectAsStateWithLifecycle()
         val lyricsPositionState = lyricsViewModel.currentPosition.collectAsStateWithLifecycle()
-        ModalBottomSheet(
-            onDismissRequest = { showLyricsDialog = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp)
-            ) {
+                ModalBottomSheet(
+                    onDismissRequest = { showLyricsDialog = false },
+                    containerColor = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
+                    dragHandle = null
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .liquidGlassDialogSurface(
+                                borderRadius = 28.dp,
+                                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+                            )
+                            .padding(16.dp)
+                    ) {
                 LyricsTab(
                     lyricsState = lyricsState,
                     positionMs = lyricsPositionState,
@@ -197,7 +202,7 @@ fun NowPlayingScreen(
             dismissButton = {
                 TextButton(onClick = { showRemoveConfirm = false }) { Text("Cancel") }
             },
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = com.myplayer.app.ui.theme.liquidGlassDialogColor(MaterialTheme.colorScheme.surface),
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             textContentColor = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -363,7 +368,10 @@ fun NowPlayingScreen(
                 DropdownMenu(
                     expanded = showMoreSheet,
                     onDismissRequest = { showMoreSheet = false },
-                    modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainer)
+                    containerColor = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier
+                        .liquidGlassDialogSurface(borderRadius = 18.dp)
+                        .then(if (!ThemeState.isLiquidGlassTheme) Modifier.background(MaterialTheme.colorScheme.surfaceContainer) else Modifier)
                 ) {
                     DropdownMenuItem(
                         text = {
@@ -546,7 +554,7 @@ fun SleepTimerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = if (ThemeState.isLiquidGlassTheme) Color(0xD80A140E) else MaterialTheme.colorScheme.surface,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         icon = { Icon(Icons.Filled.Timer, null, tint = MaterialTheme.colorScheme.primary) },
@@ -574,13 +582,14 @@ fun SleepTimerDialog(
                                     onClick = { onStart(minutes) },
                                     modifier = Modifier
                                         .weight(1f)
-                                        .brutalistShadow(offsetX = 2.5.dp, offsetY = 2.5.dp),
+                                        .brutalistShadow(offsetX = 2.5.dp, offsetY = 2.5.dp)
+                                        .liquidGlassPill(shape = themeShape(12.dp), borderRadius = 12.dp),
                                     shape = themeShape(12.dp),
                                     colors = ButtonDefaults.outlinedButtonColors(
                                         containerColor = if (ThemeState.isCrimsonTheme) Color.White else Color.Transparent,
-                                        contentColor = MaterialTheme.colorScheme.primary
+                                        contentColor = if (ThemeState.isLiquidGlassTheme) Color.White else MaterialTheme.colorScheme.primary
                                     ),
-                                    border = BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, CardBorderOlive)
+                                    border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, CardBorderOlive)
                                 ) {
                                     Text("${minutes}m", fontWeight = FontWeight.SemiBold)
                                 }
@@ -625,7 +634,7 @@ fun CustomLyricsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = if (ThemeState.isLiquidGlassTheme) Color(0xD80A140E) else MaterialTheme.colorScheme.surface,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         icon = {

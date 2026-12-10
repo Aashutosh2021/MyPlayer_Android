@@ -206,4 +206,19 @@ class DualUiThemeTest {
             AppIconManager.computeTogglePlan(AppUiTheme.ORIGINAL, disabled, enabled)
         )
     }
+
+    @Test
+    fun liquidGlassDialogColor_returnsGlassTintWhenActiveAndFallbackOtherwise() {
+        val prevTheme = ThemeState.uiTheme
+        try {
+            val fallback = Color(0xFF222222)
+            ThemeState.uiTheme = AppUiTheme.ORIGINAL
+            assertEquals(fallback, liquidGlassDialogColor(fallback))
+
+            ThemeState.uiTheme = AppUiTheme.LIQUID_GLASS
+            assertEquals(Color(0xDC0A140E), liquidGlassDialogColor(fallback))
+        } finally {
+            ThemeState.uiTheme = prevTheme
+        }
+    }
 }

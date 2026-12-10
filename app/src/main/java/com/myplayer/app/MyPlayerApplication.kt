@@ -43,6 +43,9 @@ class MyPlayerApplication : Application(), Configuration.Provider, ImageLoaderFa
 
     override fun onCreate() {
         super.onCreate()
+        // Initialize self-hosted Vercel + Neon crash & non-fatal telemetry first
+        com.myplayer.app.telemetry.MyPlayerTelemetry.init(this)
+
         // NewPipe is initialized inside InnertubeApi (injected singleton),
         // ensuring it receives the correct Hilt-provided OkHttpClient.
 

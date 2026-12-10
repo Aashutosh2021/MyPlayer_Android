@@ -379,54 +379,33 @@ fun MyPlayerPrimaryPillButton(
 
 
     val isDark = ThemeState.isDarkMode
-
-
+    val isLiquidGlass = ThemeState.isLiquidGlassTheme
 
     Button(
-
-
-
         onClick = onClick,
-
-
-
         enabled = enabled,
-
-
-
         shape = themeShape(28.dp),
-
-
-
         colors = ButtonDefaults.buttonColors(
-
-
-
-            containerColor = if (ThemeState.isCrimsonTheme) CrimsonHeroRed else if (isDark) Color(0xFF3A3A42) else Color(0xFF1E1E24),
-
-
-
+            containerColor = when {
+                isLiquidGlass -> Color.Transparent
+                ThemeState.isCrimsonTheme -> CrimsonHeroRed
+                isDark -> Color(0xFF3A3A42)
+                else -> Color(0xFF1E1E24)
+            },
             contentColor = Color.White,
-
-
-
-            disabledContainerColor = if (isDark) Color(0xFF222228) else Color(0xFFE4E4EB),
-
-
-
+            disabledContainerColor = if (isLiquidGlass) Color(0x380E1712) else if (isDark) Color(0xFF222228) else Color(0xFFE4E4EB),
             disabledContentColor = MyPlayerTextSecondary
-
-
-
         ),
-
-
-
         border = if (ThemeState.isCrimsonTheme) BorderStroke(2.dp, CrimsonDayInk) else null,
-        modifier = modifier.height(56.dp).brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
-
-
-
+        modifier = modifier
+            .height(56.dp)
+            .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
+            .liquidGlassPill(
+                shape = themeShape(28.dp),
+                borderRadius = 28.dp,
+                accentColor = MyPlayerAccentGreen,
+                active = enabled
+            )
     ) {
 
 
@@ -472,42 +451,25 @@ fun MyPlayerSecondaryPillButton(
 
 
     val isDark = ThemeState.isDarkMode
-
-
+    val isLiquidGlass = ThemeState.isLiquidGlassTheme
 
     Button(
-
-
-
         onClick = onClick,
-
-
-
         shape = themeShape(28.dp),
-
-
-
         colors = ButtonDefaults.buttonColors(
-
-
-
-            containerColor = if (ThemeState.isCrimsonTheme) CrimsonDaySurface else if (isDark) Color(0xFF1B1B20) else Color(0xFFEAEBED),
-
-
-
-            contentColor = if (isDark) Color.White else Color(0xFF17171C)
-
-
-
+            containerColor = when {
+                isLiquidGlass -> Color.Transparent
+                ThemeState.isCrimsonTheme -> CrimsonDaySurface
+                isDark -> Color(0xFF1B1B20)
+                else -> Color(0xFFEAEBED)
+            },
+            contentColor = if (isDark || isLiquidGlass) Color.White else Color(0xFF17171C)
         ),
-
-
-
         border = if (ThemeState.isCrimsonTheme) BorderStroke(2.dp, CrimsonDayInk) else null,
-        modifier = modifier.height(56.dp).brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
-
-
-
+        modifier = modifier
+            .height(56.dp)
+            .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
+            .liquidGlassPill(shape = themeShape(28.dp), borderRadius = 28.dp)
     ) {
 
 
@@ -541,16 +503,29 @@ fun MyPlayerFormatBadge(formatText: String, sampleRateHz: Int? = null) {
         " • $khzStr"
     } else ""
     val isCrimson = ThemeState.isCrimsonTheme
+    val isLiquidGlass = ThemeState.isLiquidGlassTheme
     Surface(
         shape = themeShape(6.dp),
-        color = if (isCrimson) CrimsonGold else if (isDark) MyPlayerAccentGreen.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.10f),
-        border = BorderStroke(if (isCrimson) 1.5.dp else 0.8.dp, if (isCrimson) CrimsonDayInk else MyPlayerAccentGreen.copy(alpha = 0.45f))
+        color = when {
+            isLiquidGlass -> Color.Transparent
+            isCrimson -> CrimsonGold
+            isDark -> MyPlayerAccentGreen.copy(alpha = 0.18f)
+            else -> Color.Black.copy(alpha = 0.10f)
+        },
+        border = if (isLiquidGlass) null else BorderStroke(if (isCrimson) 1.5.dp else 0.8.dp, if (isCrimson) CrimsonDayInk else MyPlayerAccentGreen.copy(alpha = 0.45f)),
+        modifier = Modifier.liquidGlassPill(
+            shape = themeShape(6.dp),
+            borderRadius = 6.dp,
+            accentColor = MyPlayerAccentGreen,
+            active = true,
+            elevation = 4.dp
+        )
     ) {
         Text(
             text = "$cleanFormat$rateSuffix",
             fontSize = 10.sp,
             fontWeight = FontWeight.ExtraBold,
-            color = if (isCrimson) CrimsonDayInk else if (isDark) MyPlayerAccentGreen else CharcoalPrimary,
+            color = if (isCrimson) CrimsonDayInk else if (isLiquidGlass) Color.White else if (isDark) MyPlayerAccentGreen else CharcoalPrimary,
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
         )
     }
@@ -594,27 +569,20 @@ fun MyPlayerCircleIconButton(
 
 
 
+    val isLiquidGlass = ThemeState.isLiquidGlassTheme
     Box(
-
-
-
         modifier = modifier
             .size(42.dp)
             .brutalistShadow(offsetX = 2.dp, offsetY = 2.dp)
+            .liquidGlassPill(shape = themeCircleOrSquare())
             .clip(themeCircleOrSquare())
-            .background(if (ThemeState.isCrimsonTheme) CrimsonDaySurface else circleBg)
+            .background(if (isLiquidGlass) Color.Transparent else if (ThemeState.isCrimsonTheme) CrimsonDaySurface else circleBg)
             .then(
                 if (ThemeState.isCrimsonTheme) Modifier.border(2.dp, CrimsonDayInk, RectangleShape)
                 else Modifier
             )
             .clickable(onClick = onClick),
-
-
-
         contentAlignment = Alignment.Center
-
-
-
     ) {
 
 
@@ -660,69 +628,35 @@ fun MyPlayerPillControlButton(
 
 
     val isDark = ThemeState.isDarkMode
-
-
+    val isLiquidGlass = ThemeState.isLiquidGlassTheme
 
     val resolvedTint = if (tint == Color.Unspecified) {
-
-
-
-        if (isDark) Color.White else CharcoalPrimary
-
-
-
+        if (isDark || isLiquidGlass) Color.White else CharcoalPrimary
     } else tint
 
-
-
     Box(
-
-
-
         modifier = Modifier
-
-
-
             .size(width = 58.dp, height = 44.dp)
-
-
-
+            .liquidGlassPill(shape = themeShape(22.dp), borderRadius = 22.dp)
             .clip(themeShape(22.dp))
-
-
-
-            .background(if (isDark) Color(0xFF18222C).copy(alpha = 0.88f) else PureWhite.copy(alpha = 0.92f))
-
-
-
-            .border(
-
-
-
-                1.dp,
-
-
-
-                if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f),
-
-
-
-                themeShape(22.dp)
-
-
-
+            .background(
+                when {
+                    isLiquidGlass -> Color.Transparent
+                    isDark -> Color(0xFF18222C).copy(alpha = 0.88f)
+                    else -> PureWhite.copy(alpha = 0.92f)
+                }
             )
-
-
-
+            .then(
+                if (!isLiquidGlass) {
+                    Modifier.border(
+                        1.dp,
+                        if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f),
+                        themeShape(22.dp)
+                    )
+                } else Modifier
+            )
             .clickable(onClick = onClick),
-
-
-
         contentAlignment = Alignment.Center
-
-
-
     ) {
 
 
@@ -896,6 +830,7 @@ fun MyPlayerAppearanceSettingsScreen(
     onBack: () -> Unit
 ) {
     val isCrimson = ThemeState.isCrimsonTheme
+    val isLiquidGlass = ThemeState.isLiquidGlassTheme
     val infinite = rememberInfiniteTransition(label = "appearanceShaderPreview")
     val shaderShift by infinite.animateFloat(
         initialValue = 0f,
@@ -934,8 +869,9 @@ fun MyPlayerAppearanceSettingsScreen(
                     modifier = Modifier
                         .size(42.dp)
                         .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                        .liquidGlassPill(shape = themeCircleOrSquare())
                         .clip(themeCircleOrSquare())
-                        .background(if (isCrimson) CrimsonDaySurface else MyPlayerSurface)
+                        .background(if (isLiquidGlass) Color.Transparent else if (isCrimson) CrimsonDaySurface else MyPlayerSurface)
                         .then(
                             if (isCrimson) Modifier.border(2.dp, CrimsonDayInk, RectangleShape)
                             else Modifier
@@ -973,14 +909,15 @@ fun MyPlayerAppearanceSettingsScreen(
             val previewShape = themeShape(26.dp)
             Surface(
                 shape = previewShape,
-                color = if (isCrimson) CrimsonRoyalBlue else MyPlayerSurface,
-                border = BorderStroke(
+                color = if (isLiquidGlass) Color.Transparent else if (isCrimson) CrimsonRoyalBlue else MyPlayerSurface,
+                border = if (isLiquidGlass) null else BorderStroke(
                     width = if (isCrimson) 2.5.dp else 1.dp,
                     color = if (isCrimson) CrimsonDayInk else MyPlayerAccentGreen.copy(alpha = 0.45f)
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .brutalistShadow(offsetX = 5.dp, offsetY = 5.dp)
+                    .liquidGlassIfActive(borderRadius = 26.dp, shape = previewShape)
             ) {
                 Box(
                     modifier = Modifier
@@ -988,12 +925,12 @@ fun MyPlayerAppearanceSettingsScreen(
                         .height(194.dp)
                         .clip(previewShape)
                         .background(
-                            if (isCrimson) {
-                                Brush.linearGradient(
+                            when {
+                                isLiquidGlass -> Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
+                                isCrimson -> Brush.linearGradient(
                                     colors = listOf(CrimsonRoyalBlue, CrimsonInkNavy)
                                 )
-                            } else {
-                                Brush.linearGradient(
+                                else -> Brush.linearGradient(
                                     colors = listOf(
                                         MyPlayerSurfaceHigh,
                                         MyPlayerBlack,
@@ -1167,11 +1104,12 @@ fun MyPlayerAppearanceSettingsScreen(
             Spacer(Modifier.height(6.dp))
             Surface(
                 shape = themeShape(22.dp),
-                color = MyPlayerSurface,
-                border = BorderStroke(cardBorderWidth, MyPlayerCardBorder),
+                color = if (isLiquidGlass) Color.Transparent else MyPlayerSurface,
+                border = if (isLiquidGlass) null else BorderStroke(cardBorderWidth, MyPlayerCardBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
+                    .liquidGlassIfActive(borderRadius = 22.dp)
                     .clickable(onClick = onOpenStylesPicker)
             ) {
                 Row(
@@ -1223,11 +1161,12 @@ fun MyPlayerAppearanceSettingsScreen(
         item {
             Surface(
                 shape = cardShape,
-                color = MyPlayerSurface,
-                border = BorderStroke(cardBorderWidth, MyPlayerCardBorder),
+                color = if (isLiquidGlass) Color.Transparent else MyPlayerSurface,
+                border = if (isLiquidGlass) null else BorderStroke(cardBorderWidth, MyPlayerCardBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
+                    .liquidGlassIfActive(borderRadius = 24.dp, shape = cardShape)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     MyPlayerSwitchRow(
@@ -1290,17 +1229,18 @@ fun MyPlayerAppearanceSettingsScreen(
             Spacer(Modifier.height(6.dp))
             Surface(
                 shape = cardShape,
-                color = MyPlayerSurface,
-                border = BorderStroke(cardBorderWidth, MyPlayerCardBorder),
+                color = if (isLiquidGlass) Color.Transparent else MyPlayerSurface,
+                border = if (isLiquidGlass) null else BorderStroke(cardBorderWidth, MyPlayerCardBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
+                    .liquidGlassIfActive(borderRadius = 24.dp, shape = cardShape)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("UI Theme Style", fontWeight = FontWeight.ExtraBold, color = MyPlayerTextPrimary, fontSize = 15.sp)
                         Text(
-                            text = "Switch live between Original UI and Light-only Neo-Brutalist Crimson UI (no restart)",
+                            text = "Switch live between Original UI, Crimson UI, and Optical Liquid Glass (no restart)",
                             color = MyPlayerTextSecondary,
                             fontSize = 12.sp
                         )
@@ -1310,7 +1250,7 @@ fun MyPlayerAppearanceSettingsScreen(
                             onSelectTheme = { ThemeState.setUiTheme(it) }
                         )
                     }
-                    if (!isCrimson) {
+                    if (!isCrimson && !isLiquidGlass) {
                         MyPlayerSwitchRow(
                             title = "Dark Mode",
                             subtitle = if (ThemeState.isDarkMode) "Night theme active across all screens" else "Day light theme active",
@@ -1328,7 +1268,7 @@ fun MyPlayerAppearanceSettingsScreen(
                                 }
                             )
                         }
-                    } else {
+                    } else if (isCrimson) {
                         Text(
                             text = "Crimson UI runs strictly in Light Mode. Switch to Original UI to use Dark Mode.",
                             color = CrimsonHeroRed,
@@ -1349,17 +1289,23 @@ fun MyPlayerAppearanceSettingsScreen(
                                 val selected = myplayerState.accentOption == option
                                 Surface(
                                     shape = themeShape(20.dp),
-                                    color = if (isCrimson) {
-                                        if (selected) CrimsonGold else CrimsonDaySurface
-                                    } else {
-                                        if (selected) option.color.copy(alpha = 0.22f) else MyPlayerSurfaceHigh
+                                    color = when {
+                                        isLiquidGlass -> Color.Transparent
+                                        isCrimson -> if (selected) CrimsonGold else CrimsonDaySurface
+                                        else -> if (selected) option.color.copy(alpha = 0.22f) else MyPlayerSurfaceHigh
                                     },
-                                    border = BorderStroke(
+                                    border = if (isLiquidGlass) null else BorderStroke(
                                         width = if (isCrimson) 2.dp else if (selected) 1.5.dp else 1.dp,
                                         color = if (isCrimson) CrimsonDayInk else if (selected) option.color else MyPlayerCardBorder
                                     ),
                                     modifier = Modifier
                                         .brutalistShadow(offsetX = 2.dp, offsetY = 2.dp)
+                                        .liquidGlassPill(
+                                            shape = themeShape(20.dp),
+                                            borderRadius = 20.dp,
+                                            accentColor = option.color,
+                                            active = selected
+                                        )
                                         .clickable {
                                             myplayerState.accentOption = option
                                             myplayerState.saveAppearanceToPrefs()
@@ -1406,11 +1352,12 @@ fun MyPlayerAppearanceSettingsScreen(
             Spacer(Modifier.height(6.dp))
             Surface(
                 shape = cardShape,
-                color = MyPlayerSurface,
-                border = BorderStroke(cardBorderWidth, MyPlayerCardBorder),
+                color = if (isLiquidGlass) Color.Transparent else MyPlayerSurface,
+                border = if (isLiquidGlass) null else BorderStroke(cardBorderWidth, MyPlayerCardBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
+                    .liquidGlassIfActive(borderRadius = 24.dp, shape = cardShape)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     MyPlayerSwitchRow(

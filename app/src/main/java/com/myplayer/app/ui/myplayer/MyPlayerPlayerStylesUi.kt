@@ -506,17 +506,9 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
     // ── Day/Night bridge: custom player styles flip with the app-wide theme ──
-
-
-
-    val isDarkPlayer = ThemeState.isDarkMode
-
-
-
+    val isLiquidGlass = ThemeState.isLiquidGlassTheme
+    val isDarkPlayer = ThemeState.isDarkMode || isLiquidGlass
     val onBg = if (isDarkPlayer) Color.White else CharcoalPrimary
-
-
-
     val myplayerSec = if (isDarkPlayer) MyPlayerTextSecondary else SlateSecondary
 
 
@@ -719,7 +711,7 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
-                containerColor = if (isDarkPlayer) MyPlayerSurface else PureWhite,
+                containerColor = com.myplayer.app.ui.theme.liquidGlassDialogColor(if (isDarkPlayer) MyPlayerSurface else PureWhite),
 
 
 
@@ -896,21 +888,10 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
                 DropdownMenu(
-
-
-
                     expanded = showOptionsMenu,
-
-
-
                     onDismissRequest = { showOptionsMenu = false },
-
-
-
-                    containerColor = if (isDarkPlayer) MyPlayerSurface else PureWhite
-
-
-
+                    containerColor = if (isLiquidGlass) Color.Transparent else if (isDarkPlayer) MyPlayerSurface else PureWhite,
+                    modifier = Modifier.liquidGlassDialogSurface(borderRadius = 18.dp)
                 ) {
                     DropdownMenuItem(
                         text = { Text("Up Next / Queue", color = onBg) },
@@ -1156,45 +1137,20 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
             ModalBottomSheet(
-
-
-
                 onDismissRequest = { showLyricsBottomSheet = false },
-
-
-
-                containerColor = if (isDarkPlayer) MyPlayerBlack else PureWhite,
-
-
-
-                contentColor = onBg
-
-
-
+                containerColor = if (isLiquidGlass) Color.Transparent else if (isDarkPlayer) MyPlayerBlack else PureWhite,
+                contentColor = onBg,
+                dragHandle = if (isLiquidGlass) null else ({ BottomSheetDefaults.DragHandle() })
             ) {
-
-
-
                 Column(
-
-
-
                     modifier = Modifier
-
-
-
                         .fillMaxWidth()
-
-
-
+                        .liquidGlassDialogSurface(
+                            borderRadius = 28.dp,
+                            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+                        )
                         .padding(horizontal = 20.dp, vertical = 8.dp)
-
-
-
                         .navigationBarsPadding()
-
-
-
                 ) {
 
 
@@ -1563,117 +1519,45 @@ fun MyPlayerMultiStyleNowPlayingScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(if (isDarkPlayer) MyPlayerBlack else Color(0xFFF4F6F9))
+                    .background(if (isLiquidGlass) Color.Transparent else if (isDarkPlayer) MyPlayerBlack else Color(0xFFF4F6F9))
             ) {
                 MyPlayerAnimatedCanvasOverlay(enabled = myplayerState.enableAnimatedCanvas, isPlaying = isPlaying)
                 MyPlayerAtmosphereBlurBox(state = myplayerState)
 
-
-
                 Box(
-
-
-
                     modifier = Modifier
-
-
-
                         .fillMaxWidth()
-
-
-
                         .fillMaxHeight(0.60f)
-
-
-
                 ) {
-
-
-
                     AlbumArtImage(
-
-
-
                         uri = artUri ?: "",
-
-
-
                         title = title,
-
-
-
                         artist = artist,
-
-
-
                         size = 500.dp,
-
-
-
                         shape = themeShape(0.dp),
-
-
-
                         iconSize = 96.dp
-
-
-
                     )
-
-
-
                     Box(
-
-
-
                         modifier = Modifier
-
-
-
                             .fillMaxSize()
-
-
-
                             .background(
-
-
-
                                 Brush.verticalGradient(
-
-
-
-                                    colors = listOf(
-
-
-
-                                        Color.Black.copy(alpha = 0.25f),
-
-
-
-                                        Color.Transparent,
-
-
-
-                                        Color(if (isDarkPlayer) 0xFF08141E else 0xFFF4F6F9)
-
-
-
-                                    )
-
-
-
+                                    colors = if (isLiquidGlass) {
+                                        listOf(
+                                            Color.Black.copy(alpha = 0.25f),
+                                            Color.Transparent,
+                                            Color(0x66060D09)
+                                        )
+                                    } else {
+                                        listOf(
+                                            Color.Black.copy(alpha = 0.25f),
+                                            Color.Transparent,
+                                            Color(if (isDarkPlayer) 0xFF08141E else 0xFFF4F6F9)
+                                        )
+                                    }
                                 )
-
-
-
                             )
-
-
-
                     )
-
-
-
                 }
 
 
@@ -1815,29 +1699,18 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
                 Column(
-
-
-
                     modifier = Modifier
-
-
-
                         .align(Alignment.BottomCenter)
-
-
-
                         .fillMaxWidth()
-
-
-
                         .navigationBarsPadding()
-
-
-
-                        .padding(horizontal = 24.dp, vertical = 16.dp)
-
-
-
+                        .padding(
+                            start = if (isLiquidGlass) 14.dp else 24.dp,
+                            end = if (isLiquidGlass) 14.dp else 24.dp,
+                            top = 12.dp,
+                            bottom = if (isLiquidGlass && !isPreviewMode) 90.dp else 16.dp
+                        )
+                        .liquidGlassIfActive(borderRadius = 26.dp, tintColor = Color(0x4C0A140E))
+                        .then(if (isLiquidGlass) Modifier.padding(horizontal = 16.dp, vertical = 14.dp) else Modifier)
                 ) {
 
 
@@ -2248,37 +2121,16 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
                     // Reserve clean bottom space for unified NowPlayingBottomDockBar (keep pill in style preview)
-
                     if (!isPreviewMode) {
-                        Spacer(Modifier.height(82.dp))
+                        if (!isLiquidGlass) Spacer(Modifier.height(82.dp))
                     } else Surface(
-
-
-
                         shape = themeShape(24.dp),
-
-
-
-                        color = onBg.copy(alpha = 0.10f),
-
-
-
+                        color = if (isLiquidGlass) Color.Transparent else onBg.copy(alpha = 0.10f),
                         modifier = Modifier
-
-
-
                             .fillMaxWidth()
-
-
-
                             .height(62.dp)
-
-
-
+                            .liquidGlassPill(shape = themeShape(24.dp), borderRadius = 24.dp)
                             .clickable { showLyricsBottomSheet = true }
-
-
-
                     ) {
 
 
@@ -2436,61 +2288,25 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
             Box(
-
-
-
                 modifier = Modifier
-
-
-
                     .fillMaxSize()
-
-
-
-                    .background(
-
-
-
-                        Brush.verticalGradient(
-
-
-
-                            listOf(
-
-
-
-                                if (isDarkPlayer) Color(0xFF0A141D) else Color(0xFFF8F9FB),
-
-
-
-                                if (isDarkPlayer) Color(0xFF071A24) else Color(0xFFEFF2F6),
-
-
-
-                                if (isDarkPlayer) Color(0xFF050A0E) else Color(0xFFE4E9EF)
-
-
-
+                    .then(
+                        if (isLiquidGlass) {
+                            Modifier.background(Color.Transparent)
+                        } else {
+                            Modifier.background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        if (isDarkPlayer) Color(0xFF0A141D) else Color(0xFFF8F9FB),
+                                        if (isDarkPlayer) Color(0xFF071A24) else Color(0xFFEFF2F6),
+                                        if (isDarkPlayer) Color(0xFF050A0E) else Color(0xFFE4E9EF)
+                                    )
+                                )
                             )
-
-
-
-                        )
-
-
-
+                        }
                     )
-
-
-
                     .statusBarsPadding()
-
-
-
                     .navigationBarsPadding()
-
-
-
             ) {
 
 
@@ -2908,25 +2724,17 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
                 Column(
-
-
-
                     modifier = Modifier
-
-
-
                         .align(Alignment.BottomStart)
-
-
-
                         .fillMaxWidth()
-
-
-
-                        .padding(horizontal = 24.dp, vertical = 14.dp)
-
-
-
+                        .padding(
+                            start = if (isLiquidGlass) 14.dp else 24.dp,
+                            end = if (isLiquidGlass) 14.dp else 24.dp,
+                            top = 10.dp,
+                            bottom = if (isLiquidGlass && !isPreviewMode) 88.dp else 14.dp
+                        )
+                        .liquidGlassIfActive(borderRadius = 26.dp, tintColor = Color(0x4C0A140E))
+                        .then(if (isLiquidGlass) Modifier.padding(horizontal = 16.dp, vertical = 14.dp) else Modifier)
                 ) {
 
 
@@ -3319,41 +3127,17 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
                     // Reserve clean bottom space for unified NowPlayingBottomDockBar (keep pill in style preview)
-
                     if (!isPreviewMode) {
-                        Spacer(Modifier.height(82.dp))
+                        if (!isLiquidGlass) Spacer(Modifier.height(82.dp))
                     } else Surface(
-
-
-
                         shape = themeShape(24.dp),
-
-
-
-                        color = onBg.copy(alpha = 0.08f),
-
-
-
-                        border = BorderStroke(1.dp, onBg.copy(alpha = 0.1f)),
-
-
-
+                        color = if (isLiquidGlass) Color.Transparent else onBg.copy(alpha = 0.08f),
+                        border = if (isLiquidGlass) null else BorderStroke(1.dp, onBg.copy(alpha = 0.1f)),
                         modifier = Modifier
-
-
-
                             .fillMaxWidth()
-
-
-
                             .height(60.dp)
-
-
-
+                            .liquidGlassPill(shape = themeShape(24.dp), borderRadius = 24.dp)
                             .clickable { showLyricsBottomSheet = true }
-
-
-
                     ) {
 
 
@@ -3478,7 +3262,7 @@ fun MyPlayerMultiStyleNowPlayingScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(if (isDarkPlayer) MyPlayerBlack else Color(0xFFF5F7FA))
+                    .background(if (isLiquidGlass) Color.Transparent else if (isDarkPlayer) MyPlayerBlack else Color(0xFFF5F7FA))
                     .statusBarsPadding()
                     .navigationBarsPadding()
             ) {
@@ -3708,29 +3492,13 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
                 // Large Poster Title on Left with end padding so it never collides with right controls!
-
-
-
                 Column(
-
-
-
                     modifier = Modifier
-
-
-
                         .align(Alignment.BottomStart)
-
-
-
                         .fillMaxWidth()
-
-
-
-                        .padding(start = 24.dp, end = 96.dp, bottom = if (isPreviewMode) 28.dp else 108.dp)
-
-
-
+                        .padding(start = 16.dp, end = 92.dp, bottom = if (isPreviewMode) 28.dp else 104.dp)
+                        .liquidGlassIfActive(borderRadius = 24.dp, tintColor = Color(0x520A140E))
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
                 ) {
 
 
@@ -3948,53 +3716,23 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
             Column(
-
-
-
                 modifier = Modifier
-
-
-
                     .fillMaxSize()
-
-
-
                     .statusBarsPadding()
-
-
-
                     .navigationBarsPadding()
-
-
-
+                    .then(if (isLiquidGlass) Modifier.padding(horizontal = 14.dp, vertical = 10.dp) else Modifier),
+                verticalArrangement = if (isLiquidGlass) Arrangement.spacedBy(12.dp) else Arrangement.Top
             ) {
-
-
-
                 Box(
-
-
-
                     modifier = Modifier
-
-
-
                         .fillMaxWidth()
-
-
-
                         .weight(0.52f)
-
-
-
-                        .background(if (isDarkPlayer) Color(0xFF536878) else Color(0xFFD5DEE6))
-
-
-
+                        .liquidGlassIfActive(borderRadius = 28.dp, tintColor = Color(0x4E0B150E))
+                        .then(
+                            if (isLiquidGlass) Modifier
+                            else Modifier.background(if (isDarkPlayer) Color(0xFF536878) else Color(0xFFD5DEE6))
+                        )
                         .padding(24.dp)
-
-
-
                 ) {
 
 
@@ -4332,29 +4070,15 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
                 Box(
-
-
-
                     modifier = Modifier
-
-
-
                         .fillMaxWidth()
-
-
-
                         .weight(0.48f)
-
-
-
-                        .background(if (isDarkPlayer) Color(0xFF34434E) else Color(0xFFE7EDF3))
-
-
-
+                        .liquidGlassIfActive(borderRadius = 28.dp, tintColor = Color(0x5609120D))
+                        .then(
+                            if (isLiquidGlass) Modifier
+                            else Modifier.background(if (isDarkPlayer) Color(0xFF34434E) else Color(0xFFE7EDF3))
+                        )
                         .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = if (isPreviewMode) 24.dp else 104.dp)
-
-
-
                 ) {
 
 
@@ -4670,6 +4394,10 @@ fun MyPlayerPlayerStylesPickerScreen(
 
 
 
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (ThemeState.isLiquidGlassTheme) {
+            com.myplayer.app.ui.theme.LiquidGlassBackdropLayer(modifier = Modifier.fillMaxSize())
+        }
     Column(
 
 
@@ -4682,7 +4410,7 @@ fun MyPlayerPlayerStylesPickerScreen(
 
 
 
-            .background(MyPlayerBlack)
+            .background(if (ThemeState.isLiquidGlassTheme) Color.Transparent else MyPlayerBlack)
 
 
 
@@ -4719,33 +4447,13 @@ fun MyPlayerPlayerStylesPickerScreen(
 
 
             IconButton(
-
-
-
                 onClick = onBack,
-
-
-
                 modifier = Modifier
-
-
-
                     .align(Alignment.CenterStart)
-
-
-
                     .size(42.dp)
-
-
-
+                    .liquidGlassPill(shape = CircleShape)
                     .clip(CircleShape)
-
-
-
-                    .background(MyPlayerSurface)
-
-
-
+                    .background(if (ThemeState.isLiquidGlassTheme) Color.Transparent else MyPlayerSurface)
             ) {
 
 
@@ -4846,7 +4554,9 @@ fun MyPlayerPlayerStylesPickerScreen(
 
 
 
-                    color = if (isSelected) NeonLimePrimary else MyPlayerCardBorder
+                    color = if (isSelected) {
+                        if (ThemeState.isLiquidGlassTheme) ThemeState.liquidGlassBackdrop.primaryAccent else NeonLimePrimary
+                    } else MyPlayerCardBorder
 
 
 
@@ -5118,6 +4828,7 @@ fun MyPlayerPlayerStylesPickerScreen(
 
 
 
+    }
     }
 
 

@@ -111,25 +111,35 @@ fun SearchScreen(
 
             // ── Search bar (Neumorphic Card OR Neo-Brutalist Square in Crimson UI) ──
             val isCrimsonSearch = ThemeState.isCrimsonTheme
+            val isLiquidGlassSearch = ThemeState.isLiquidGlassTheme
             val searchShape = com.myplayer.app.ui.theme.themeShape(24.dp)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(
-                        if (isCrimsonSearch) {
-                            Modifier.brutalistShadow(offsetX = 4.dp, offsetY = 4.dp, enabled = true)
-                        } else {
-                            Modifier.shadow(4.dp, searchShape, spotColor = Color(0x12000000))
+                        when {
+                            isLiquidGlassSearch -> Modifier.liquidGlassIfActive(borderRadius = 24.dp, shape = searchShape)
+                            isCrimsonSearch -> Modifier.brutalistShadow(offsetX = 4.dp, offsetY = 4.dp, enabled = true)
+                            else -> Modifier.shadow(4.dp, searchShape, spotColor = Color(0x12000000))
                         }
                     )
                     .clip(searchShape)
-                    .background(if (isCrimsonSearch) Color.White else MaterialTheme.colorScheme.surfaceVariant)
-                    .border(
-                        BorderStroke(
-                            if (isCrimsonSearch) 2.5.dp else 1.dp,
-                            if (isCrimsonSearch) com.myplayer.app.ui.theme.CrimsonDayInk else MaterialTheme.colorScheme.outlineVariant
-                        ),
-                        searchShape
+                    .background(
+                        when {
+                            isLiquidGlassSearch -> Color.Transparent
+                            isCrimsonSearch -> Color.White
+                            else -> MaterialTheme.colorScheme.surfaceVariant
+                        }
+                    )
+                    .then(
+                        if (isLiquidGlassSearch) Modifier
+                        else Modifier.border(
+                            BorderStroke(
+                                if (isCrimsonSearch) 2.5.dp else 1.dp,
+                                if (isCrimsonSearch) com.myplayer.app.ui.theme.CrimsonDayInk else MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            searchShape
+                        )
                     )
             ) {
                 TextField(
@@ -202,6 +212,10 @@ fun SearchScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 10.dp)
+                        .liquidGlassIfActive(
+                            borderRadius = 16.dp,
+                            tintColor = ThemeState.liquidGlassBackdrop.primaryAccent.copy(alpha = 0.24f)
+                        )
                         .clip(RoundedCornerShape(16.dp))
                         .clickable {
                             clipboardLink?.let { link ->
@@ -211,8 +225,8 @@ fun SearchScreen(
                             clipboardLink = null
                         },
                     shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+                    color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.primaryContainer,
+                    border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),

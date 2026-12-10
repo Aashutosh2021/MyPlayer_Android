@@ -1,5 +1,7 @@
 package com.myplayer.app.ui.components
 
+import com.myplayer.app.ui.theme.liquidGlassDialogSurface
+
 import androidx.compose.ui.graphics.RectangleShape
 import com.myplayer.app.ui.theme.CrimsonDayBg
 import com.myplayer.app.ui.theme.CrimsonDayInk
@@ -124,13 +126,23 @@ fun MyPlayerInAppUpdateSheet(
             if (!isDownloading) onDismiss()
         },
         sheetState = sheetState,
-        containerColor = SheetBg,
+        containerColor = if (ThemeState.isLiquidGlassTheme) Color.Transparent else SheetBg,
         contentColor = Color.White,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(
+                    if (ThemeState.isLiquidGlassTheme) {
+                        Modifier.liquidGlassDialogSurface(
+                            borderRadius = 28.dp,
+                            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 22.dp)
                 .padding(bottom = 28.dp)

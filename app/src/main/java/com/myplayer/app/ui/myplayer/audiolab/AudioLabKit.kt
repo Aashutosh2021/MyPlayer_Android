@@ -2,6 +2,9 @@
 
 package com.myplayer.app.ui.myplayer.audiolab
 
+import com.myplayer.app.ui.theme.liquidGlassIfActive
+import com.myplayer.app.ui.theme.liquidGlassPill
+
 import android.graphics.RenderNode
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -132,16 +135,52 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 object LabColors {
-    val Card: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDaySurface else Color(0xFF1C1C1E)
-    val Stage: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDaySurfaceLow else Color(0xFF0E0E10)
-    val StageLine: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color(0xFF2E2E32)
-    val Row: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDaySurfaceHigh else Color(0xFF26262A)
-    val RowSelected: Color get() = if (ThemeState.isCrimsonTheme) CrimsonGold else Color(0xFF34343A)
-    val Chip: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDaySurface else Color(0xFF232327)
+    val Card: Color get() = when {
+        ThemeState.isLiquidGlassTheme -> Color(0x520B150E)
+        ThemeState.isCrimsonTheme -> CrimsonDaySurface
+        else -> Color(0xFF1C1C1E)
+    }
+    val Stage: Color get() = when {
+        ThemeState.isLiquidGlassTheme -> Color(0x52050A07)
+        ThemeState.isCrimsonTheme -> CrimsonDaySurfaceLow
+        else -> Color(0xFF0E0E10)
+    }
+    val StageLine: Color get() = when {
+        ThemeState.isLiquidGlassTheme -> Color.White.copy(alpha = 0.16f)
+        ThemeState.isCrimsonTheme -> CrimsonDayInk
+        else -> Color(0xFF2E2E32)
+    }
+    val Row: Color get() = when {
+        ThemeState.isLiquidGlassTheme -> Color(0x3D14261D)
+        ThemeState.isCrimsonTheme -> CrimsonDaySurfaceHigh
+        else -> Color(0xFF26262A)
+    }
+    val RowSelected: Color get() = when {
+        ThemeState.isLiquidGlassTheme -> ThemeState.liquidGlassBackdrop.primaryAccent.copy(alpha = 0.24f)
+        ThemeState.isCrimsonTheme -> CrimsonGold
+        else -> Color(0xFF34343A)
+    }
+    val Chip: Color get() = when {
+        ThemeState.isLiquidGlassTheme -> Color(0x38132219)
+        ThemeState.isCrimsonTheme -> CrimsonDaySurface
+        else -> Color(0xFF232327)
+    }
     val Primary: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White
-    val Secondary: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayMuted else Color(0xFF9A9AA0)
-    val Faint: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayMuted.copy(alpha = 0.65f) else Color(0xFF5C5C63)
-    val Ink: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color(0xFF8A8A92)
+    val Secondary: Color get() = when {
+        ThemeState.isLiquidGlassTheme -> Color(0xFFD0DED7)
+        ThemeState.isCrimsonTheme -> CrimsonDayMuted
+        else -> Color(0xFF9A9AA0)
+    }
+    val Faint: Color get() = when {
+        ThemeState.isLiquidGlassTheme -> Color(0x99A3B8AD)
+        ThemeState.isCrimsonTheme -> CrimsonDayMuted.copy(alpha = 0.65f)
+        else -> Color(0xFF5C5C63)
+    }
+    val Ink: Color get() = when {
+        ThemeState.isLiquidGlassTheme -> Color(0xFFC2D4CB)
+        ThemeState.isCrimsonTheme -> CrimsonDayInk
+        else -> Color(0xFF8A8A92)
+    }
 
     /** the equalizer's node colours, soft enough to sit on MyPlayer's greys and apart enough to tell */
     val Nodes = listOf(
@@ -160,12 +199,14 @@ fun LabCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val isCrimson = ThemeState.isCrimsonTheme
+    val isLiquidGlass = ThemeState.isLiquidGlassTheme
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .liquidGlassIfActive(borderRadius = 26.dp, shape = themeShape(26.dp), elevation = 14.dp)
             .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
             .clip(themeShape(26.dp))
-            .background(LabColors.Card)
+            .background(if (isLiquidGlass) Color.Transparent else LabColors.Card)
             .then(if (isCrimson) Modifier.border(2.dp, CrimsonDayInk, RectangleShape) else Modifier)
             .padding(padding),
         content = content,
@@ -477,8 +518,14 @@ private fun LabChipPill(
     Row(
         modifier = Modifier
             .height(38.dp)
+            .liquidGlassPill(
+                shape = themeShape(19.dp),
+                accentColor = if (selected) ThemeState.liquidGlassBackdrop.primaryAccent else null,
+                active = selected,
+                elevation = 8.dp
+            )
             .clip(themeShape(19.dp))
-            .background(bg)
+            .background(if (ThemeState.isLiquidGlassTheme) Color.Transparent else bg)
             .then(
                 if (onLongPress != null) {
                     Modifier.combinedClickableCompat(
@@ -543,9 +590,13 @@ fun LabSegmented(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
+            .liquidGlassIfActive(borderRadius = height / 2, shape = themeShape(height / 2), elevation = 10.dp)
             .clip(themeShape(height / 2))
-            .background(LabColors.Card)
-            .border(1.dp, LabColors.StageLine, themeShape(height / 2))
+            .background(if (ThemeState.isLiquidGlassTheme) Color.Transparent else LabColors.Card)
+            .then(
+                if (ThemeState.isLiquidGlassTheme) Modifier
+                else Modifier.border(1.dp, LabColors.StageLine, themeShape(height / 2))
+            )
             .padding(4.dp),
     ) {
         val segment = maxWidth / options.size
@@ -878,9 +929,13 @@ fun LabSelect(
         modifier
             .fillMaxWidth()
             .bringIntoViewRequester(bringIntoView)
+            .liquidGlassIfActive(borderRadius = 16.dp, shape = LabSelectShape, elevation = 10.dp)
             .clip(LabSelectShape)
-            .background(LabSelectColor)
-            .border(1.dp, edge, LabSelectShape),
+            .background(if (ThemeState.isLiquidGlassTheme) Color.Transparent else LabSelectColor)
+            .then(
+                if (ThemeState.isLiquidGlassTheme) Modifier
+                else Modifier.border(1.dp, edge, LabSelectShape)
+            ),
     ) {
         Row(
             modifier = Modifier

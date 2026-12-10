@@ -53,6 +53,8 @@ import com.myplayer.app.ui.theme.ThemeState
 import com.myplayer.app.ui.theme.bouncyPopClick
 import com.myplayer.app.ui.theme.brutalistShadow
 import com.myplayer.app.ui.theme.crimsonPosterBand
+import com.myplayer.app.ui.theme.liquidGlassPill
+import com.myplayer.app.ui.theme.liquidGlassSurface
 import com.myplayer.app.ui.myplayer.MyPlayerAnimatedCanvasOverlay
 import com.myplayer.app.ui.myplayer.MyPlayerAtmosphereBlurBox
 import com.myplayer.app.ui.myplayer.MyPlayerFormatBadge
@@ -150,19 +152,42 @@ fun NowPlayingVisual(
     )
 
     val isDark = ThemeState.isDarkMode
+    val isLiquidGlass = ThemeState.isLiquidGlassTheme
+    val liquidAccent = ThemeState.liquidGlassBackdrop.primaryAccent
     val myplayerState = rememberMyPlayerUiStateHolder()
 
-    val bgMain = if (isDark) (if (myplayerState.amoledBlack) Color.Black else PlayerBlack) else PureWhite
-    val textPrimary = if (isDark) PlayerWhite else CharcoalPrimary
-    val textMuted = if (isDark) PlayerMuted else SlateSecondary
-    val controlPrimary = if (isDark) PlayerWhite else CharcoalPrimary
-    val trackInactive = if (isDark) PlayerGrey.copy(alpha = 0.35f) else Color(0xFFD6DBE4)
-    val playBtnBg = if (isDark) PlayerWhite else CharcoalPrimary
-    val playBtnIcon = if (isDark) PlayerBlack else PureWhite
-    val pillBtnBg = if (isDark) PlayerSurface else Color(0xFFEEF2F6)
-    val topBtnBg = if (isDark) Color.Black.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.85f)
-    val topBtnBorder = if (isDark) PlayerWhite.copy(alpha = 0.22f) else CharcoalPrimary.copy(alpha = 0.15f)
-    val topBtnTint = if (isDark) PlayerWhite else CharcoalPrimary
+    val bgMain = when {
+        isLiquidGlass -> Color.Transparent
+        isDark -> if (myplayerState.amoledBlack) Color.Black else PlayerBlack
+        else -> PureWhite
+    }
+    val fadeTarget = if (isLiquidGlass) Color(0x88060D09) else bgMain
+    val textPrimary = if (isDark || isLiquidGlass) PlayerWhite else CharcoalPrimary
+    val textMuted = if (isDark || isLiquidGlass) PlayerMuted else SlateSecondary
+    val controlPrimary = if (isLiquidGlass) Color.White else if (isDark) PlayerWhite else CharcoalPrimary
+    val trackInactive = if (isDark || isLiquidGlass) PlayerGrey.copy(alpha = 0.35f) else Color(0xFFD6DBE4)
+    val playBtnBg = when {
+        isLiquidGlass -> Color.Transparent
+        isDark -> PlayerWhite
+        else -> CharcoalPrimary
+    }
+    val playBtnIcon = when {
+        isLiquidGlass -> Color.White
+        isDark -> PlayerBlack
+        else -> PureWhite
+    }
+    val pillBtnBg = when {
+        isLiquidGlass -> Color.Transparent
+        isDark -> PlayerSurface
+        else -> Color(0xFFEEF2F6)
+    }
+    val topBtnBg = when {
+        isLiquidGlass -> Color.Transparent
+        isDark -> Color.Black.copy(alpha = 0.35f)
+        else -> Color.White.copy(alpha = 0.85f)
+    }
+    val topBtnBorder = if (isDark || isLiquidGlass) PlayerWhite.copy(alpha = 0.22f) else CharcoalPrimary.copy(alpha = 0.15f)
+    val topBtnTint = if (isDark || isLiquidGlass) PlayerWhite else CharcoalPrimary
 
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
 
@@ -214,6 +239,7 @@ fun NowPlayingVisual(
                     model = imgReq,
                     contentDescription = title,
                     contentScale = ContentScale.Crop,
+                    alpha = if (isLiquidGlass) 0.72f else 1f,
                     modifier = Modifier
                         .fillMaxWidth()
                         .fillMaxHeight(0.64f)
@@ -246,7 +272,7 @@ fun NowPlayingVisual(
                 }
             }
 
-            // Cinematic Gradient Overlay (blends artwork smoothly into background)
+            // Cinematic Gradient Overlay (blends artwork smoothly into background / live silk)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -254,13 +280,22 @@ fun NowPlayingVisual(
                     .align(Alignment.TopCenter)
                     .background(
                         Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0f to bgMain.copy(alpha = 0.40f),
-                                0.22f to Color.Transparent,
-                                0.50f to bgMain.copy(alpha = 0.45f),
-                                0.78f to bgMain.copy(alpha = 0.88f),
-                                1f to bgMain
-                            )
+                            colorStops = if (isLiquidGlass) {
+                                arrayOf(
+                                    0f to Color(0x4D050A07),
+                                    0.26f to Color.Transparent,
+                                    0.62f to Color(0x40050A07),
+                                    1f to Color.Transparent
+                                )
+                            } else {
+                                arrayOf(
+                                    0f to fadeTarget.copy(alpha = 0.40f),
+                                    0.22f to Color.Transparent,
+                                    0.50f to fadeTarget.copy(alpha = 0.45f),
+                                    0.78f to fadeTarget.copy(alpha = 0.88f),
+                                    1f to fadeTarget
+                                )
+                            }
                         )
                     )
             )
@@ -290,9 +325,10 @@ fun NowPlayingVisual(
                 Box(
                     modifier = Modifier
                         .size(46.dp)
+                        .liquidGlassPill(shape = CircleShape)
                         .clip(CircleShape)
                         .background(topBtnBg)
-                        .border(BorderStroke(1.dp, topBtnBorder), CircleShape)
+                        .then(if (!isLiquidGlass) Modifier.border(BorderStroke(1.dp, topBtnBorder), CircleShape) else Modifier)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = ripple(color = controlPrimary),
@@ -316,9 +352,10 @@ fun NowPlayingVisual(
                     Box(
                         modifier = Modifier
                             .size(46.dp)
+                            .liquidGlassPill(shape = CircleShape)
                             .clip(CircleShape)
                             .background(topBtnBg)
-                            .border(BorderStroke(1.dp, topBtnBorder), CircleShape)
+                            .then(if (!isLiquidGlass) Modifier.border(BorderStroke(1.dp, topBtnBorder), CircleShape) else Modifier)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = ripple(color = controlPrimary),
@@ -338,9 +375,10 @@ fun NowPlayingVisual(
                     Box(
                         modifier = Modifier
                             .size(46.dp)
+                            .liquidGlassPill(shape = CircleShape)
                             .clip(CircleShape)
                             .background(topBtnBg)
-                            .border(BorderStroke(1.dp, topBtnBorder), CircleShape)
+                            .then(if (!isLiquidGlass) Modifier.border(BorderStroke(1.dp, topBtnBorder), CircleShape) else Modifier)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = ripple(color = controlPrimary),
@@ -516,18 +554,22 @@ fun NowPlayingVisual(
                         close()
                     }
 
-                    // Fill dome with radial gradient
+                    // Fill dome with radial gradient (optical translucent smoked glass in Liquid Glass mode)
                     drawPath(
                         path = domePath,
                         brush = Brush.radialGradient(
-                            colors = if (isDark) {
-                                listOf(
+                            colors = when {
+                                isLiquidGlass -> listOf(
+                                    Color(0x701B3224),
+                                    Color(0x960D1A12),
+                                    Color(0xBC060C09)
+                                )
+                                isDark -> listOf(
                                     Color(0xFF263346),
                                     PlayerDarkNavy,
                                     PlayerBlack
                                 )
-                            } else {
-                                listOf(
+                                else -> listOf(
                                     Color(0xFFDCE2EC),
                                     Color(0xFFEEF2F6),
                                     PureWhite
@@ -538,15 +580,26 @@ fun NowPlayingVisual(
                         )
                     )
 
-                    // B. Subtle outer edge rim on the dome boundary
+                    // B. Outer specular meniscus rim on the dome boundary
                     drawArc(
-                        color = if (isDark) PlayerWhite.copy(alpha = 0.08f) else CharcoalPrimary.copy(alpha = 0.08f),
+                        brush = if (isLiquidGlass) {
+                            Brush.horizontalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.25f),
+                                    Color.White.copy(alpha = 0.65f),
+                                    liquidAccent.copy(alpha = 0.45f),
+                                    Color.White.copy(alpha = 0.30f)
+                                )
+                            )
+                        } else {
+                            SolidColor(if (isDark) PlayerWhite.copy(alpha = 0.08f) else CharcoalPrimary.copy(alpha = 0.08f))
+                        },
                         startAngle = edgeAngleLeft,
                         sweepAngle = edgeSweep,
                         useCenter = false,
                         topLeft = Offset(cx - radius, cy - radius),
                         size = Size(radius * 2f, radius * 2f),
-                        style = Stroke(width = 1.dp.toPx())
+                        style = Stroke(width = if (isLiquidGlass) 1.6.dp.toPx() else 1.dp.toPx())
                     )
 
                     // C. Inactive Music Bar Track on the Dome Circle Border
@@ -621,14 +674,23 @@ fun NowPlayingVisual(
                     Box(
                         modifier = Modifier
                             .size(46.dp)
+                            .liquidGlassPill(
+                                shape = CircleShape,
+                                accentColor = liquidAccent,
+                                active = isShuffleEnabled
+                            )
                             .clip(CircleShape)
                             .background(pillBtnBg)
-                            .border(
-                                BorderStroke(
-                                    1.dp,
-                                    if (isShuffleEnabled) controlPrimary.copy(alpha = 0.45f) else controlPrimary.copy(alpha = 0.12f)
-                                ),
-                                CircleShape
+                            .then(
+                                if (!isLiquidGlass) {
+                                    Modifier.border(
+                                        BorderStroke(
+                                            1.dp,
+                                            if (isShuffleEnabled) controlPrimary.copy(alpha = 0.45f) else controlPrimary.copy(alpha = 0.12f)
+                                        ),
+                                        CircleShape
+                                    )
+                                } else Modifier
                             )
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
@@ -640,7 +702,7 @@ fun NowPlayingVisual(
                         Icon(
                             imageVector = Icons.Filled.Shuffle,
                             contentDescription = "Shuffle",
-                            tint = if (isShuffleEnabled) controlPrimary else textMuted,
+                            tint = if (isShuffleEnabled) (if (isLiquidGlass) liquidAccent else controlPrimary) else textMuted,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -650,22 +712,37 @@ fun NowPlayingVisual(
                         modifier = Modifier
                             .width(46.dp)
                             .height(7.dp)
+                            .liquidGlassPill(
+                                shape = RoundedCornerShape(3.5.dp),
+                                borderRadius = 3.5.dp,
+                                accentColor = liquidAccent,
+                                active = true
+                            )
                             .clip(RoundedCornerShape(3.5.dp))
-                            .background(if (isDark) AccentPillColor.copy(alpha = 0.70f) else Color(0xFF88B8E6).copy(alpha = 0.50f))
+                            .background(if (isLiquidGlass) Color.Transparent else if (isDark) AccentPillColor.copy(alpha = 0.70f) else Color(0xFF88B8E6).copy(alpha = 0.50f))
                     )
 
                     // Circular Repeat Button
                     Box(
                         modifier = Modifier
                             .size(46.dp)
+                            .liquidGlassPill(
+                                shape = CircleShape,
+                                accentColor = liquidAccent,
+                                active = repeatMode > 0
+                            )
                             .clip(CircleShape)
                             .background(pillBtnBg)
-                            .border(
-                                BorderStroke(
-                                    1.dp,
-                                    if (repeatMode > 0) controlPrimary.copy(alpha = 0.45f) else controlPrimary.copy(alpha = 0.12f)
-                                ),
-                                CircleShape
+                            .then(
+                                if (!isLiquidGlass) {
+                                    Modifier.border(
+                                        BorderStroke(
+                                            1.dp,
+                                            if (repeatMode > 0) controlPrimary.copy(alpha = 0.45f) else controlPrimary.copy(alpha = 0.12f)
+                                        ),
+                                        CircleShape
+                                    )
+                                } else Modifier
                             )
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
@@ -678,7 +755,7 @@ fun NowPlayingVisual(
                         Icon(
                             imageVector = repeatIcon,
                             contentDescription = "Repeat",
-                            tint = if (repeatMode > 0) controlPrimary else textMuted,
+                            tint = if (repeatMode > 0) (if (isLiquidGlass) liquidAccent else controlPrimary) else textMuted,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -697,13 +774,15 @@ fun NowPlayingVisual(
                     // Skip Previous
                     IconButton(
                         onClick = onPrevious,
-                        modifier = Modifier.size(48.dp)
+                        modifier = Modifier
+                            .size(48.dp)
+                            .liquidGlassPill(shape = CircleShape)
                     ) {
                         Icon(
                             imageVector = Icons.Filled.SkipPrevious,
                             contentDescription = "Previous",
                             tint = controlPrimary,
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(if (isLiquidGlass) 30.dp else 36.dp)
                         )
                     }
 
@@ -742,15 +821,21 @@ fun NowPlayingVisual(
                             )
                         }
 
-                        // Inner Solid Circle Button
+                        // Inner Solid / Optical Glass Circle Button
                         Box(
                             modifier = Modifier
                                 .size(78.dp)
                                 .shadow(
                                     elevation = 22.dp,
                                     shape = CircleShape,
-                                    spotColor = if (isDark) GlowCyan else Color(0x33000000),
-                                    ambientColor = if (isDark) PlayerWhite.copy(alpha = 0.5f) else Color(0x1A000000)
+                                    spotColor = if (isLiquidGlass) liquidAccent else if (isDark) GlowCyan else Color(0x33000000),
+                                    ambientColor = if (isDark || isLiquidGlass) PlayerWhite.copy(alpha = 0.5f) else Color(0x1A000000)
+                                )
+                                .liquidGlassPill(
+                                    shape = CircleShape,
+                                    accentColor = liquidAccent,
+                                    active = true,
+                                    elevation = 18.dp
                                 )
                                 .clip(CircleShape)
                                 .background(playBtnBg)
@@ -773,13 +858,15 @@ fun NowPlayingVisual(
                     // Skip Next
                     IconButton(
                         onClick = onNext,
-                        modifier = Modifier.size(48.dp)
+                        modifier = Modifier
+                            .size(48.dp)
+                            .liquidGlassPill(shape = CircleShape)
                     ) {
                         Icon(
                             imageVector = Icons.Filled.SkipNext,
                             contentDescription = "Next",
                             tint = controlPrimary,
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(if (isLiquidGlass) 30.dp else 36.dp)
                         )
                     }
                 }

@@ -2,6 +2,8 @@
 
 package com.myplayer.app.ui.myplayer.audiolab
 
+import com.myplayer.app.ui.theme.liquidGlassIfActive
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -45,9 +47,17 @@ internal val LabCardBars = Color(0xFF5A5A60)
 internal val LabCardInk = Color(0xFF7E7E84)
 
 private val CardShape get() = themeShape(26.dp)
-private val CardColor: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDaySurface else Color(0xFF1C1C1F)
+private val CardColor: Color get() = when {
+    ThemeState.isLiquidGlassTheme -> Color.Transparent
+    ThemeState.isCrimsonTheme -> CrimsonDaySurface
+    else -> Color(0xFF1C1C1F)
+}
 private val CardEdge: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color(0xFF36363C)
-private val PanelColor: Color get() = if (ThemeState.isCrimsonTheme) CrimsonDaySurfaceLow else Color(0xFF141416)
+private val PanelColor: Color get() = when {
+    ThemeState.isLiquidGlassTheme -> Color(0x3D070F0A)
+    ThemeState.isCrimsonTheme -> CrimsonDaySurfaceLow
+    else -> Color(0xFF141416)
+}
 
 /** the card itself, before what's on it */
 @Composable
@@ -55,9 +65,13 @@ fun LabHeaderCardFrame(modifier: Modifier = Modifier, content: @Composable BoxSc
     Box(
         modifier = modifier
             .size(LabCardWidth, LabCardHeight)
+            .liquidGlassIfActive(borderRadius = 26.dp, shape = CardShape, elevation = 12.dp)
             .clip(CardShape)
             .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp).background(CardColor)
-            .border(1.5.dp, CardEdge, CardShape),
+            .then(
+                if (ThemeState.isLiquidGlassTheme) Modifier
+                else Modifier.border(1.5.dp, CardEdge, CardShape)
+            ),
         content = content,
     )
 }

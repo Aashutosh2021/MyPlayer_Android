@@ -373,6 +373,7 @@ fun PlaylistDetailScreen(
 
                     // Main Action Buttons: [> Play] and [Shuffle] + Mix It
                     val isCrimsonActions = ThemeState.isCrimsonTheme
+                    val isLiquidGlassActions = ThemeState.isLiquidGlassTheme
                     val actionBtnShape = themeShape(24.dp)
                     Row(
                         modifier = Modifier
@@ -389,15 +390,20 @@ fun PlaylistDetailScreen(
                                 .weight(1f)
                                 .height(46.dp)
                                 .then(
-                                    if (isCrimsonActions) {
-                                        Modifier.brutalistShadow(offsetX = 3.dp, offsetY = 3.dp, enabled = true)
-                                    } else {
-                                        Modifier.shadow(8.dp, actionBtnShape, spotColor = Color(0x28000000))
+                                    when {
+                                        isLiquidGlassActions -> Modifier.liquidGlassPill(
+                                            shape = actionBtnShape,
+                                            borderRadius = 24.dp,
+                                            accentColor = ThemeState.liquidGlassBackdrop.primaryAccent,
+                                            active = true
+                                        )
+                                        isCrimsonActions -> Modifier.brutalistShadow(offsetX = 3.dp, offsetY = 3.dp, enabled = true)
+                                        else -> Modifier.shadow(8.dp, actionBtnShape, spotColor = Color(0x28000000))
                                     }
                                 ),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
+                                containerColor = if (isLiquidGlassActions) Color.Transparent else MaterialTheme.colorScheme.primary,
+                                contentColor = if (isLiquidGlassActions) Color.White else MaterialTheme.colorScheme.onPrimary
                             ),
                             border = if (isCrimsonActions) BorderStroke(2.dp, CrimsonDayInk) else null,
                             shape = actionBtnShape,
@@ -417,26 +423,26 @@ fun PlaylistDetailScreen(
                                 .weight(1f)
                                 .height(46.dp)
                                 .then(
-                                    if (isCrimsonActions) {
-                                        Modifier.brutalistShadow(offsetX = 3.dp, offsetY = 3.dp, enabled = true)
-                                    } else {
-                                        Modifier.shadow(2.dp, actionBtnShape, spotColor = Color(0x0F000000))
+                                    when {
+                                        isLiquidGlassActions -> Modifier.liquidGlassPill(shape = actionBtnShape, borderRadius = 24.dp)
+                                        isCrimsonActions -> Modifier.brutalistShadow(offsetX = 3.dp, offsetY = 3.dp, enabled = true)
+                                        else -> Modifier.shadow(2.dp, actionBtnShape, spotColor = Color(0x0F000000))
                                     }
                                 ),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                contentColor = MaterialTheme.colorScheme.primary
+                                containerColor = if (isLiquidGlassActions) Color.Transparent else MaterialTheme.colorScheme.surface,
+                                contentColor = if (isLiquidGlassActions) Color.White else MaterialTheme.colorScheme.primary
                             ),
-                            border = BorderStroke(
+                            border = if (isLiquidGlassActions) null else BorderStroke(
                                 if (isCrimsonActions) 2.dp else 1.dp,
                                 if (isCrimsonActions) CrimsonDayInk else MaterialTheme.colorScheme.outlineVariant
                             ),
                             shape = actionBtnShape,
                             contentPadding = PaddingValues(horizontal = 8.dp)
                         ) {
-                            Icon(Icons.Filled.Shuffle, contentDescription = null, tint = if (isCrimsonActions) CrimsonDayInk else MaterialTheme.colorScheme.secondary, modifier = Modifier.size(17.dp))
+                            Icon(Icons.Filled.Shuffle, contentDescription = null, tint = if (isLiquidGlassActions) Color.White else if (isCrimsonActions) CrimsonDayInk else MaterialTheme.colorScheme.secondary, modifier = Modifier.size(17.dp))
                             Spacer(Modifier.width(5.dp))
-                            Text("Shuffle", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary, maxLines = 1, softWrap = false)
+                            Text("Shuffle", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (isLiquidGlassActions) Color.White else MaterialTheme.colorScheme.primary, maxLines = 1, softWrap = false)
                         }
 
                         if (localSongs.size >= 2) {
@@ -448,14 +454,20 @@ fun PlaylistDetailScreen(
                                 },
                                 modifier = Modifier
                                     .height(46.dp)
-                                    .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp),
+                                    .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                                    .liquidGlassPill(
+                                        shape = actionBtnShape,
+                                        borderRadius = 24.dp,
+                                        accentColor = Color(0xFFFFC145),
+                                        active = isMixItMode || mixActive
+                                    ),
                                 shape = actionBtnShape,
                                 colors = ButtonDefaults.outlinedButtonColors(
                                     containerColor = if (isCrimsonActions) {
                                         if (isMixItMode || mixActive) CrimsonGold else Color.White
                                     } else Color.Transparent
                                 ),
-                                border = BorderStroke(
+                                border = if (isLiquidGlassActions) null else BorderStroke(
                                     if (isCrimsonActions) 2.dp else 1.dp,
                                     when {
                                         isCrimsonActions -> CrimsonDayInk
@@ -792,7 +804,10 @@ fun PlaylistSongRow(
             DropdownMenu(
                 expanded = showMenu,
                 onDismissRequest = { showMenu = false },
-                modifier = Modifier.background(MaterialTheme.colorScheme.surface)
+                containerColor = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .liquidGlassDialogSurface(borderRadius = 16.dp)
+                    .then(if (!ThemeState.isLiquidGlassTheme) Modifier.background(MaterialTheme.colorScheme.surface) else Modifier)
             ) {
                 DropdownMenuItem(
                     text = { Text("Play Next", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold) },
@@ -872,9 +887,17 @@ fun AddSongsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.background
+        containerColor = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.background,
+        dragHandle = if (ThemeState.isLiquidGlassTheme) null else ({ BottomSheetDefaults.DragHandle() })
     ) {
-        Column(modifier = Modifier.fillMaxHeight(0.88f)) {
+        Column(
+            modifier = Modifier
+                .fillMaxHeight(0.88f)
+                .liquidGlassDialogSurface(
+                    borderRadius = 28.dp,
+                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+                )
+        ) {
             // Header
             Row(
                 modifier = Modifier

@@ -72,6 +72,7 @@ fun LyricsTab(
     modifier: Modifier = Modifier
 ) {
     val isCrimson = ThemeState.isCrimsonTheme
+    val isLiquidGlass = ThemeState.isLiquidGlassTheme
     val isDark = ThemeState.effectiveDarkMode
     val textColor = when {
         isCrimson -> PureWhite
@@ -84,16 +85,19 @@ fun LyricsTab(
         else -> SlateSecondary
     }
     val iconBg = when {
+        isLiquidGlass -> Color.Transparent
         isCrimson -> CrimsonGold
         isDark -> Color.White.copy(alpha = 0.08f)
         else -> CharcoalPrimary.copy(alpha = 0.06f)
     }
     val iconTint = when {
         isCrimson -> CrimsonDayInk
+        isLiquidGlass -> Color.White
         isDark -> Color.White.copy(alpha = 0.6f)
         else -> CharcoalPrimary.copy(alpha = 0.6f)
     }
     val btnBg = when {
+        isLiquidGlass -> Color.Transparent
         isCrimson -> CrimsonGold
         isDark -> Color.White.copy(alpha = 0.15f)
         else -> CharcoalPrimary
@@ -129,6 +133,7 @@ fun LyricsTab(
                             modifier = Modifier
                                 .size(64.dp)
                                 .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                                .liquidGlassPill(shape = iconCircleShape)
                                 .clip(iconCircleShape)
                                 .background(iconBg)
                                 .then(if (isCrimson) Modifier.border(BorderStroke(2.dp, CrimsonDayInk), iconCircleShape) else Modifier),
@@ -154,6 +159,7 @@ fun LyricsTab(
                         modifier = Modifier
                             .size(64.dp)
                             .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                            .liquidGlassPill(shape = iconCircleShape)
                             .clip(iconCircleShape)
                             .background(iconBg)
                             .then(if (isCrimson) Modifier.border(BorderStroke(2.dp, CrimsonDayInk), iconCircleShape) else Modifier),
@@ -183,7 +189,14 @@ fun LyricsTab(
                             border = if (isCrimson) BorderStroke(2.dp, CrimsonDayInk) else null,
                             shape = btnShape,
                             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-                            modifier = Modifier.brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                            modifier = Modifier
+                                .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                                .liquidGlassPill(
+                                    shape = btnShape,
+                                    borderRadius = 14.dp,
+                                    accentColor = ThemeState.liquidGlassBackdrop.primaryAccent,
+                                    active = true
+                                )
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Refresh,
@@ -205,13 +218,15 @@ fun LyricsTab(
                                 containerColor = if (isCrimson) PureWhite else Color.Transparent,
                                 contentColor = if (isCrimson) CrimsonDayInk else textColor
                             ),
-                            border = BorderStroke(
+                            border = if (isLiquidGlass) null else BorderStroke(
                                 if (isCrimson) 2.dp else 1.dp,
                                 if (isCrimson) CrimsonDayInk else textColor.copy(alpha = 0.3f)
                             ),
                             shape = btnShape,
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                            modifier = Modifier.brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                            modifier = Modifier
+                                .brutalistShadow(offsetX = 3.dp, offsetY = 3.dp)
+                                .liquidGlassPill(shape = btnShape, borderRadius = 14.dp)
                         ) {
                             Icon(
                                 Icons.Filled.EditNote,
@@ -241,7 +256,7 @@ fun LyricsTab(
                     ) {
                         LyricsScriptPicker(modifier = Modifier.weight(1f))
                         Spacer(Modifier.width(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             IconButton(
                                 onClick = {
                                     val lines = if (lyricsState.syncedLines.isNotEmpty()) {
@@ -260,24 +275,28 @@ fun LyricsTab(
                                         )
                                     }
                                 },
-                                modifier = Modifier.size(32.dp)
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .liquidGlassPill(shape = CircleShape)
                             ) {
                                 Icon(
                                     Icons.Filled.Share,
                                     contentDescription = "Share Lyric Card",
-                                    tint = textMuted,
-                                    modifier = Modifier.size(18.dp)
+                                    tint = if (isLiquidGlass) Color.White else textMuted,
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
                             IconButton(
                                 onClick = onAddCustomLyrics,
-                                modifier = Modifier.size(32.dp)
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .liquidGlassPill(shape = CircleShape)
                             ) {
                                 Icon(
                                     Icons.Filled.Edit,
                                     contentDescription = "Edit Lyrics",
-                                    tint = textMuted,
-                                    modifier = Modifier.size(18.dp)
+                                    tint = if (isLiquidGlass) Color.White else textMuted,
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
                         }
@@ -307,6 +326,7 @@ private fun SyncedLyricsView(
     onSeek: (Long) -> Unit
 ) {
     val isCrimson = ThemeState.isCrimsonTheme
+    val isLiquidGlass = ThemeState.isLiquidGlassTheme
     val isDark = ThemeState.effectiveDarkMode
     val baseColor = if (isCrimson || isDark) Color.White else CharcoalPrimary
     val myplayerState = rememberMyPlayerUiStateHolder()
@@ -381,37 +401,50 @@ private fun SyncedLyricsView(
                 label = "lyricColor"
             )
 
-            val lyricBoxShape = themeShape(14.dp)
+            val lyricBoxShape = themeShape(16.dp)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(
-                        if (isCrimson && isActive) {
-                            Modifier
-                                .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp, shadowColor = CrimsonDayInk, enabled = true)
-                                .background(CrimsonGold, lyricBoxShape)
-                                .border(BorderStroke(2.dp, CrimsonDayInk), lyricBoxShape)
-                        } else {
-                            Modifier
-                                .clip(lyricBoxShape)
-                                .then(
-                                    if (!isCrimson && isActive && myplayerState.highQualityBloom) {
-                                        Modifier.background(
-                                            Brush.horizontalGradient(
-                                                colors = listOf(
-                                                    Color.Transparent,
-                                                    MyPlayerAccentGreen.copy(alpha = 0.18f),
-                                                    MyPlayerAccentPurple.copy(alpha = 0.16f),
-                                                    Color.Transparent
+                        when {
+                            isCrimson && isActive -> {
+                                Modifier
+                                    .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp, shadowColor = CrimsonDayInk, enabled = true)
+                                    .background(CrimsonGold, lyricBoxShape)
+                                    .border(BorderStroke(2.dp, CrimsonDayInk), lyricBoxShape)
+                            }
+                            isLiquidGlass && isActive -> {
+                                Modifier.liquidGlassSurface(
+                                    borderRadius = 18.dp,
+                                    shape = lyricBoxShape,
+                                    tintColor = ThemeState.liquidGlassBackdrop.primaryAccent.copy(alpha = 0.22f),
+                                    refractionStrength = 1.15f,
+                                    dispersionStrength = 1.2f,
+                                    elevation = 10.dp
+                                )
+                            }
+                            else -> {
+                                Modifier
+                                    .clip(lyricBoxShape)
+                                    .then(
+                                        if (!isCrimson && isActive && myplayerState.highQualityBloom) {
+                                            Modifier.background(
+                                                Brush.horizontalGradient(
+                                                    colors = listOf(
+                                                        Color.Transparent,
+                                                        MyPlayerAccentGreen.copy(alpha = 0.18f),
+                                                        MyPlayerAccentPurple.copy(alpha = 0.16f),
+                                                        Color.Transparent
+                                                    )
                                                 )
                                             )
-                                        )
-                                    } else Modifier
-                                )
+                                        } else Modifier
+                                    )
+                            }
                         }
                     )
                     .clickable { onSeek(timestampMs) }
-                    .padding(vertical = if (isCrimson && isActive) 10.dp else 6.dp, horizontal = 12.dp),
+                    .padding(vertical = if ((isCrimson || isLiquidGlass) && isActive) 10.dp else 6.dp, horizontal = 14.dp),
                 contentAlignment = Alignment.Center
             ) {
                 val activeShadow = if (!isCrimson && isActive && myplayerState.highQualityBloom) {
@@ -499,6 +532,7 @@ private fun LyricsScriptPicker(modifier: Modifier = Modifier, viewModel: LyricsV
     val mode by viewModel.scriptMode.collectAsStateWithLifecycle()
     val converting by viewModel.converting.collectAsStateWithLifecycle()
     val isCrimson = ThemeState.isCrimsonTheme
+    val isLiquidGlass = ThemeState.isLiquidGlassTheme
     val isDark = ThemeState.effectiveDarkMode
     val fg = if (isCrimson || isDark) Color.White else CharcoalPrimary
     val chipShape = themeShape(50.dp)
@@ -526,9 +560,16 @@ private fun LyricsScriptPicker(modifier: Modifier = Modifier, viewModel: LyricsV
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = Modifier
                     .brutalistShadow(offsetX = 2.dp, offsetY = 2.dp)
+                    .liquidGlassPill(
+                        shape = chipShape,
+                        borderRadius = 50.dp,
+                        accentColor = ThemeState.liquidGlassBackdrop.primaryAccent,
+                        active = isTranslated
+                    )
                     .clip(chipShape)
                     .background(
                         when {
+                            isLiquidGlass -> Color.Transparent
                             isCrimson && isTranslated -> CrimsonGold
                             isCrimson -> PureWhite
                             isTranslated -> fg.copy(alpha = 0.20f)
@@ -536,7 +577,7 @@ private fun LyricsScriptPicker(modifier: Modifier = Modifier, viewModel: LyricsV
                         }
                     )
                     .then(
-                        if (isCrimson || isTranslated) {
+                        if (!isLiquidGlass && (isCrimson || isTranslated)) {
                             Modifier.border(
                                 BorderStroke(if (isCrimson) 2.dp else 1.dp, if (isCrimson) CrimsonDayInk else fg.copy(alpha = 0.40f)),
                                 chipShape
@@ -572,10 +613,12 @@ private fun LyricsScriptPicker(modifier: Modifier = Modifier, viewModel: LyricsV
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
                 containerColor = when {
+                    isLiquidGlass -> Color.Transparent
                     isCrimson -> PureWhite
                     isDark -> Color(0xFF1F1F23)
                     else -> PureWhite
-                }
+                },
+                modifier = Modifier.liquidGlassDialogSurface(borderRadius = 16.dp)
             ) {
                 options.forEach { option ->
                     val selected = option == effectiveMode
