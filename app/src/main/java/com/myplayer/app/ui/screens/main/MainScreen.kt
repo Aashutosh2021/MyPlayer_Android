@@ -291,6 +291,21 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                         artist = parts.getOrNull(2)
                     )
                 }
+                action.startsWith("PLAY_PLAYLIST:") -> {
+                    val playlistId = action.removePrefix("PLAY_PLAYLIST:")
+                    viewModel.playExternalYouTubePlaylist(playlistId)
+                    navController.navigate(Screen.NowPlaying.route) { launchSingleTop = true }
+                }
+                action.startsWith("PLAY_QUERY:") -> {
+                    val query = action.removePrefix("PLAY_QUERY:")
+                    viewModel.searchAndPlayExternalQuery(query)
+                    navController.navigate(Screen.NowPlaying.route) { launchSingleTop = true }
+                }
+                action.startsWith("LOCAL_URI:") -> {
+                    val uriStr = action.removePrefix("LOCAL_URI:")
+                    viewModel.playLocalAudioUri(context, uriStr)
+                    navController.navigate(Screen.NowPlaying.route) { launchSingleTop = true }
+                }
             }
         }
     }
@@ -522,6 +537,10 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                 }
             ) {
                 val sleepTimerRemaining by viewModel.sleepTimerRemainingSeconds.collectAsStateWithLifecycle()
+                val sleepTimerPauseWhenSongEnd by viewModel.sleepTimerPauseWhenSongEnd.collectAsStateWithLifecycle()
+                val sleepTimerFadeSeconds by viewModel.sleepTimerFadeSeconds.collectAsStateWithLifecycle()
+                val sleepTimerStopAfterSong by viewModel.sleepTimerStopAfterSong.collectAsStateWithLifecycle()
+                val btCodecTelemetry by viewModel.bluetoothCodecTelemetry.collectAsStateWithLifecycle()
                 val isFavorite by viewModel.isFavorite.collectAsStateWithLifecycle()
                 val isShuffleOn by viewModel.isShuffleOn.collectAsStateWithLifecycle()
                 val repeatMode by viewModel.repeatMode.collectAsStateWithLifecycle()
@@ -550,6 +569,7 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                     onRemoveDownloadClick = { viewModel.removeCurrentSongDownload() },
                     onExportAudioFileClick = { fmt -> viewModel.exportCurrentSongAsFile(fmt) },
                     audioQuality = currentAudioQuality,
+                    btCodecTelemetry = btCodecTelemetry,
                     phoneHiResSampleRateHz = phoneHiResSampleRateHz,
                     onSelectPhoneHiResSampleRate = { viewModel.setPhoneHiResSampleRateHz(it) },
                     automixTelemetry = automixTelemetry,
@@ -567,7 +587,13 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                     isFavorite = isFavorite,
                     onToggleFavorite = { viewModel.toggleFavorite() },
                     sleepTimerRemaining = sleepTimerRemaining,
+                    sleepTimerPauseWhenSongEnd = sleepTimerPauseWhenSongEnd,
+                    sleepTimerFadeSeconds = sleepTimerFadeSeconds,
+                    sleepTimerStopAfterSong = sleepTimerStopAfterSong,
                     onStartSleepTimer = { viewModel.startSleepTimer(it) },
+                    onStartEndOfTrackSleepTimer = { viewModel.startEndOfTrackSleepTimer() },
+                    onSleepFadeSecondsChange = { viewModel.setSleepTimerFadeSeconds(it) },
+                    onSleepStopAfterSongChange = { viewModel.setSleepTimerStopAfterSong(it) },
                     onCancelSleepTimer = { viewModel.cancelSleepTimer() },
                     isShuffleOn = isShuffleOn,
                     onToggleShuffle = { viewModel.toggleShuffle() },
@@ -580,7 +606,10 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                     onMoveQueueItem = { from, to -> viewModel.moveQueueItem(from, to) },
                     onPlayNextInQueue = { viewModel.playNextInQueue(it) },
                     onOpenCustomizeStyles = { showStylePicker = true },
-                    onOpenStemStudio = { navController.navigate(Screen.StemStudio.route) { launchSingleTop = true } }
+                    onOpenStemStudio = { navController.navigate(Screen.StemStudio.route) { launchSingleTop = true } },
+                    currentLocalPath = currentSong?.path?.takeIf {
+                        it.startsWith("/") || it.startsWith("content://") || it.startsWith("file://")
+                    }
                 )
             }
             composable(Screen.Settings.route) {

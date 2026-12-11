@@ -22,7 +22,8 @@ class MainViewModel @Inject constructor(
     private val musicRepository: MusicRepository,
     private val downloadRepository: DownloadRepository,
     private val innertubeApi: InnertubeApi,
-    private val audioPlaybackStore: com.myplayer.app.data.preferences.AudioPlaybackStore
+    private val audioPlaybackStore: com.myplayer.app.data.preferences.AudioPlaybackStore,
+    private val settingsDataStore: com.myplayer.app.data.local.datastore.SettingsDataStore
 ) : ViewModel() {
 
     init {
@@ -41,6 +42,12 @@ class MainViewModel @Inject constructor(
     val currentPosition = musicController.currentPosition
     val currentDuration = musicController.currentDuration
     val sleepTimerRemainingSeconds = musicController.sleepTimerRemainingSeconds
+    val sleepTimerPauseWhenSongEnd = musicController.sleepTimerPauseWhenSongEnd
+    val bluetoothCodecTelemetry = musicController.bluetoothCodecTelemetry
+    val sleepTimerFadeSeconds: StateFlow<Int> = settingsDataStore.sleepTimerFadeSeconds
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 45)
+    val sleepTimerStopAfterSong: StateFlow<Boolean> = settingsDataStore.sleepTimerStopAfterSong
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
     val isShuffleOn = musicController.isShuffleOn
     val repeatMode = musicController.repeatMode
     val currentAudioQuality = musicController.currentAudioQuality
@@ -64,15 +71,123 @@ class MainViewModel @Inject constructor(
     fun playOnlineTrackById(videoId: String, title: String? = null, artist: String? = null) {
         val cleanId = videoId.trim()
         if (cleanId.isBlank()) return
-        val track = OnlineSong(
-            videoId = cleanId,
-            title = title?.takeIf { it.isNotBlank() } ?: "Track",
-            artist = artist?.takeIf { it.isNotBlank() } ?: "YouTube Music",
-            thumbnailUrl = "https://img.youtube.com/vi/$cleanId/hqdefault.jpg",
-            durationMs = 0L,
-            streamUrl = "online://$cleanId"
-        )
-        musicController.playOnlineSongs(listOf(track), 0)
+        if (!title.isNullOrBlank()) {
+            val track = OnlineSong(
+                videoId = cleanId,
+                title = title,
+                artist = artist?.takeIf { it.isNotBlank() } ?: "YouTube Music",
+                thumbnailUrl = "https://img.youtube.com/vi/$cleanId/hqdefault.jpg",
+                durationMs = 0L,
+                streamUrl = "online://$cleanId"
+            )
+            musicController.playOnlineSongs(listOf(track), 0)
+            return
+        }
+        viewModelScope.launch {
+            val resolved = runCatching { innertubeApi.getSongByVideoId(cleanId) }.getOrNull()
+            val track = resolved ?: OnlineSong(
+                videoId = cleanId,
+                title = "Track",
+                artist = artist?.takeIf { it.isNotBlank() } ?: "YouTube Music",
+                thumbnailUrl = "https://img.youtube.com/vi/$cleanId/hqdefault.jpg",
+                durationMs = 0L,
+                streamUrl = "online://$cleanId"
+            )
+            musicController.playOnlineSongs(listOf(track), 0)
+        }
+    }
+
+    fun playExternalYouTubePlaylist(playlistId: String) {
+        val clean = playlistId.trim()
+        if (clean.isBlank()) return
+        viewModelScope.launch {
+            val browseId = if (clean.startsWith("VL")) clean else "VL$clean"
+            val item = InnertubeApi.ExploreShelfItem(
+                title = "YouTube Playlist",
+                subtitle = "YouTube Music",
+                thumbnailUrl = "",
+                browseId = browseId,
+                playlistId = clean.removePrefix("VL")
+            )
+            val page = runCatching { innertubeApi.fetchCollectionSongs(item) }.getOrNull()
+            if (page != null && page.songs.isNotEmpty()) {
+                musicController.playOnlineSongs(page.songs, 0)
+            }
+        }
+    }
+
+    fun searchAndPlayExternalQuery(query: String) {
+        val clean = query.trim()
+        if (clean.isBlank()) return
+        viewModelScope.launch {
+            val page = runCatching { innertubeApi.search(clean, filtered = false) }.getOrNull()
+            val songs = page?.songs.orEmpty()
+            if (songs.isNotEmpty()) {
+                musicController.playOnlineSongs(songs, 0)
+            }
+        }
+    }
+
+    fun playLocalAudioUri(context: android.content.Context, uriString: String) {
+        val clean = uriString.trim()
+        if (clean.isBlank()) return
+        viewModelScope.launch {
+            val app = context.applicationContext
+            val song = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val uri = android.net.Uri.parse(clean)
+                var title: String? = null
+                var artist: String? = null
+                var album: String? = null
+                var durationMs = 0L
+                val retriever = android.media.MediaMetadataRetriever()
+                try {
+                    if (clean.startsWith("/")) {
+                        retriever.setDataSource(clean)
+                    } else {
+                        retriever.setDataSource(app, uri)
+                    }
+                    title = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE)
+                    artist = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                    album = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUM)
+                    durationMs = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
+                        ?.toLongOrNull() ?: 0L
+                } catch (_: Throwable) {
+                } finally {
+                    runCatching { retriever.release() }
+                }
+
+                if (title.isNullOrBlank()) {
+                    runCatching {
+                        app.contentResolver.query(
+                            uri,
+                            arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                            null,
+                            null,
+                            null
+                        )?.use { cursor ->
+                            if (cursor.moveToFirst()) {
+                                val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                                if (idx >= 0) {
+                                    title = cursor.getString(idx)?.substringBeforeLast('.')
+                                }
+                            }
+                        }
+                    }
+                }
+
+                SongEntity(
+                    id = "ext_${clean.hashCode()}",
+                    title = title?.takeIf { it.isNotBlank() } ?: "Audio Track",
+                    artist = artist?.takeIf { it.isNotBlank() } ?: "Local Audio",
+                    album = album?.takeIf { it.isNotBlank() } ?: "External",
+                    duration = durationMs.coerceAtLeast(0L),
+                    path = clean,
+                    albumArt = null,
+                    dateAdded = System.currentTimeMillis()
+                )
+            }
+            musicController.playSong(PlayableSong.Local(song))
+        }
     }
     fun playQueueIndex(index: Int) = musicController.playQueueIndex(index)
     fun removeFromQueue(index: Int) = musicController.removeFromQueue(index)
@@ -82,7 +197,20 @@ class MainViewModel @Inject constructor(
     fun skipToNext() = musicController.skipToNext()
     fun skipToPrevious() = musicController.skipToPrevious()
     fun seekTo(positionMs: Long) = musicController.seekTo(positionMs)
-    fun startSleepTimer(minutes: Int) = musicController.startSleepTimer(minutes)
+    fun startSleepTimer(minutes: Int) = musicController.startSleepTimer(
+        minutes = minutes,
+        fadeOutSeconds = sleepTimerFadeSeconds.value,
+        stopAfterCurrentSong = sleepTimerStopAfterSong.value
+    )
+    fun startEndOfTrackSleepTimer() = musicController.startEndOfTrackSleepTimer(
+        fadeOutSeconds = sleepTimerFadeSeconds.value
+    )
+    fun setSleepTimerFadeSeconds(seconds: Int) {
+        viewModelScope.launch { settingsDataStore.setSleepTimerFadeSeconds(seconds) }
+    }
+    fun setSleepTimerStopAfterSong(enabled: Boolean) {
+        viewModelScope.launch { settingsDataStore.setSleepTimerStopAfterSong(enabled) }
+    }
     fun cancelSleepTimer() = musicController.cancelSleepTimer()
     fun toggleShuffle() = musicController.setShuffleEnabled(!musicController.isShuffleOn.value)
     fun cycleRepeatMode() = musicController.cycleRepeatMode()

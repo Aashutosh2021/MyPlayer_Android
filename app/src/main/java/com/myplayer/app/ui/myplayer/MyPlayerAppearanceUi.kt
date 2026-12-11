@@ -531,6 +531,60 @@ fun MyPlayerFormatBadge(formatText: String, sampleRateHz: Int? = null) {
     }
 }
 
+@Composable
+fun MyPlayerBluetoothCodecBadge(telemetry: com.myplayer.app.playback.BluetoothCodecTelemetry) {
+    if (!telemetry.isConnected || telemetry.badgeLabel.isBlank()) return
+    val isDark = ThemeState.isDarkMode
+    val isCrimson = ThemeState.isCrimsonTheme
+    val isLiquidGlass = ThemeState.isLiquidGlassTheme
+    val tintColor = when {
+        isCrimson -> CrimsonDayInk
+        isLiquidGlass -> Color.White
+        isDark -> Color(0xFF7DD3FC)
+        else -> CharcoalPrimary
+    }
+    Surface(
+        shape = themeShape(6.dp),
+        color = when {
+            isLiquidGlass -> Color.Transparent
+            isCrimson -> Color.White
+            isDark -> Color(0xFF38BDF8).copy(alpha = 0.16f)
+            else -> Color.Black.copy(alpha = 0.08f)
+        },
+        border = if (isLiquidGlass) null else BorderStroke(
+            width = if (isCrimson) 1.5.dp else 0.8.dp,
+            color = if (isCrimson) CrimsonDayInk else Color(0xFF38BDF8).copy(alpha = 0.45f)
+        ),
+        modifier = Modifier.liquidGlassPill(
+            shape = themeShape(6.dp),
+            borderRadius = 6.dp,
+            accentColor = Color(0xFF38BDF8),
+            active = true,
+            elevation = 4.dp
+        )
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.BluetoothAudio,
+                contentDescription = "Bluetooth Codec",
+                tint = tintColor,
+                modifier = Modifier.size(11.dp)
+            )
+            Text(
+                text = telemetry.badgeLabel,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = tintColor,
+                maxLines = 1
+            )
+        }
+    }
+}
+
 
 
 

@@ -102,6 +102,7 @@ fun NowPlayingVisual(
     onOptions: () -> Unit = {},
     onOpenQueue: () -> Unit = {},
     audioQuality: com.myplayer.app.playback.AudioQualityInfo = com.myplayer.app.playback.AudioQualityInfo(),
+    btCodecTelemetry: com.myplayer.app.playback.BluetoothCodecTelemetry = com.myplayer.app.playback.BluetoothCodecTelemetry(),
     onQualityBadgeClick: () -> Unit = {},
     modifier: Modifier = Modifier,
     lyricsContent: @Composable () -> Unit = {}
@@ -128,6 +129,7 @@ fun NowPlayingVisual(
             onOptions = onOptions,
             onOpenQueue = onOpenQueue,
             audioQuality = audioQuality,
+            btCodecTelemetry = btCodecTelemetry,
             onQualityBadgeClick = onQualityBadgeClick,
             modifier = modifier
         )
@@ -431,13 +433,24 @@ fun NowPlayingVisual(
                     } else {
                         audioQuality.format.ifBlank { "HI-RES" }
                     }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onQualityBadgeClick)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        MyPlayerFormatBadge(formatText = badgeLabel, sampleRateHz = displayRateHz)
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = onQualityBadgeClick)
+                        ) {
+                            MyPlayerFormatBadge(formatText = badgeLabel, sampleRateHz = displayRateHz)
+                        }
+                        if (btCodecTelemetry.isConnected) {
+                            com.myplayer.app.ui.myplayer.MyPlayerBluetoothCodecBadge(telemetry = btCodecTelemetry)
+                        }
                     }
+                } else if (btCodecTelemetry.isConnected) {
+                    Spacer(Modifier.height(6.dp))
+                    com.myplayer.app.ui.myplayer.MyPlayerBluetoothCodecBadge(telemetry = btCodecTelemetry)
                 }
             }
 
@@ -980,6 +993,7 @@ private fun CrimsonBrutalistNowPlaying(
     onOptions: () -> Unit,
     onOpenQueue: () -> Unit,
     audioQuality: com.myplayer.app.playback.AudioQualityInfo,
+    btCodecTelemetry: com.myplayer.app.playback.BluetoothCodecTelemetry = com.myplayer.app.playback.BluetoothCodecTelemetry(),
     onQualityBadgeClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1065,10 +1079,15 @@ private fun CrimsonBrutalistNowPlaying(
                         .padding(horizontal = 12.dp, vertical = 7.dp)
                 ) {
                     val displayRateHz = audioQuality.sampleRateHz?.takeIf { it > 0 } ?: 48_000
-                    val qualityLabel = if (displayRateHz >= 48_000 || audioQuality.isLossless) {
+                    val baseQualityLabel = if (displayRateHz >= 48_000 || audioQuality.isLossless) {
                         "HI-RES • ${displayRateHz / 1000}kHz"
                     } else {
                         "NOW PLAYING"
+                    }
+                    val qualityLabel = if (btCodecTelemetry.isConnected && btCodecTelemetry.codecName.isNotBlank()) {
+                        "$baseQualityLabel • ${btCodecTelemetry.codecName}"
+                    } else {
+                        baseQualityLabel
                     }
                     Text(
                         text = qualityLabel,

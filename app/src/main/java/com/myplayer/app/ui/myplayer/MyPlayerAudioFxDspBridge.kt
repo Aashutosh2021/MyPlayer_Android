@@ -12,6 +12,8 @@ import com.myplayer.app.myplayerfx.PlaybackSettings
 import com.myplayer.app.myplayerfx.ReverbSettings
 import com.myplayer.app.myplayerfx.SpatialSettings
 import com.myplayer.app.myplayerfx.VolumeSettings
+import com.myplayer.app.myplayerfx.audio.AutoSenseLoudnessParams
+import com.myplayer.app.myplayerfx.audio.AutoSenseTargetMode
 import com.myplayer.app.myplayerfx.audio.EightDParams
 import com.myplayer.app.myplayerfx.audio.LoudnessParams
 import com.myplayer.app.myplayerfx.audio.ReplayGainMode
@@ -82,6 +84,32 @@ object MyPlayerAudioFxDspBridge {
     @Volatile var evenOutSongs: Boolean = true
     @Volatile var replayGainMode: ReplayGainMode = ReplayGainMode.Track
     @Volatile var replayGainPreampDb: Float = 3.0f
+
+    // ---- 2b. Auto-Sense Loudness Match (Real-Time K-Weighted LUFS Normalizer) ----
+    @Volatile var autoSenseEnabled: Boolean = true
+    @Volatile var autoSenseMode: AutoSenseTargetMode = AutoSenseTargetMode.BALANCED
+    @Volatile var autoSenseTargetLufs: Float = -14.0f
+    @Volatile var autoSenseMaxBoostDb: Float = 9.0f
+    @Volatile var autoSenseMaxCutDb: Float = 12.0f
+    @Volatile var autoSenseLockedLabel: String? = null
+
+    val liveAutoSenseMeasuredLufs: Float
+        get() = audioFx?.autoSenseMeasuredLufs ?: -14.0f
+
+    val liveAutoSenseAppliedGainDb: Float
+        get() = audioFx?.autoSenseAppliedGainDb ?: 0.0f
+
+    /** Locks the currently playing song's perceived loudness as the reference target for all songs. */
+    fun lockCurrentSongLoudness(context: Context, trackTitle: String? = null): Float {
+        val measured = liveAutoSenseMeasuredLufs.coerceIn(-24.0f, -8.0f)
+        autoSenseEnabled = true
+        autoSenseMode = AutoSenseTargetMode.USER_LOCK
+        autoSenseTargetLufs = measured
+        autoSenseLockedLabel = trackTitle?.takeIf { it.isNotBlank() }
+        saveFineTune(context)
+        pushFx()
+        return measured
+    }
 
     // ---- 3. Spatial / surround / mono ----
     @Volatile var spatialEnabled: Boolean = false
@@ -594,6 +622,16 @@ object MyPlayerAudioFxDspBridge {
             putFloat("fx_loud_boost", loudnessBoostDb)
             putFloat("fx_loud_comp", loudnessCompression)
             putString("fx_loud_preset", loudnessPresetName)
+            putBoolean("fx_autosense_on", autoSenseEnabled)
+            putString("fx_autosense_mode", autoSenseMode.id)
+            putFloat("fx_autosense_target_lufs", autoSenseTargetLufs)
+            putFloat("fx_autosense_max_boost", autoSenseMaxBoostDb)
+            putFloat("fx_autosense_max_cut", autoSenseMaxCutDb)
+            if (autoSenseLockedLabel != null) {
+                putString("fx_autosense_locked_label", autoSenseLockedLabel)
+            } else {
+                remove("fx_autosense_locked_label")
+            }
             putFloat("fx_speaker_angle", speakerAngleDeg)
             putString("fx_atmos_mode", dolbyAtmosMode.id)
             putFloat("fx_atmos_sep", atmosObjectSeparation)
@@ -651,6 +689,12 @@ object MyPlayerAudioFxDspBridge {
         loudnessBoostDb = p.getFloat("fx_loud_boost", loudnessBoostDb)
         loudnessCompression = p.getFloat("fx_loud_comp", loudnessCompression)
         loudnessPresetName = p.getString("fx_loud_preset", loudnessPresetName) ?: loudnessPresetName
+        autoSenseEnabled = p.getBoolean("fx_autosense_on", autoSenseEnabled)
+        autoSenseMode = AutoSenseTargetMode.fromId(p.getString("fx_autosense_mode", autoSenseMode.id))
+        autoSenseTargetLufs = p.getFloat("fx_autosense_target_lufs", autoSenseTargetLufs).coerceIn(-24.0f, -8.0f)
+        autoSenseMaxBoostDb = p.getFloat("fx_autosense_max_boost", autoSenseMaxBoostDb).coerceIn(0.0f, 12.0f)
+        autoSenseMaxCutDb = p.getFloat("fx_autosense_max_cut", autoSenseMaxCutDb).coerceIn(0.0f, 18.0f)
+        autoSenseLockedLabel = p.getString("fx_autosense_locked_label", null)?.takeIf { it.isNotBlank() }
         speakerAngleDeg = p.getFloat("fx_speaker_angle", speakerAngleDeg)
         dolbyAtmosMode = DolbyAtmosMode.fromId(p.getString("fx_atmos_mode", dolbyAtmosMode.id))
         atmosObjectSeparation = p.getFloat("fx_atmos_sep", atmosObjectSeparation).coerceIn(0f, 1f)
@@ -736,6 +780,14 @@ object MyPlayerAudioFxDspBridge {
             reverbDry, reverbWidth, reverbPreDelayMs, reverbLowCutHz,
         )
         fx.loudness = LoudnessParams(loudnessEnabled, loudnessBoostDb, loudnessCompression)
+        fx.autoSense = AutoSenseLoudnessParams(
+            enabled = autoSenseEnabled,
+            mode = autoSenseMode,
+            targetLufs = autoSenseTargetLufs.coerceIn(-24.0f, -8.0f),
+            maxBoostDb = autoSenseMaxBoostDb.coerceIn(0.0f, 12.0f),
+            maxCutDb = autoSenseMaxCutDb.coerceIn(0.0f, 18.0f),
+            lockedReferenceLabel = autoSenseLockedLabel
+        )
         fx.spatial = SpatialParams(
             enabled = spatialEnabled,
             mode = if (spatialIsSpeakersMode) SpatialMode.Speakers else SpatialMode.Crossfeed,

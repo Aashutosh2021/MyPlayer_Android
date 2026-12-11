@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Animation
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.BluetoothAudio
 import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Celebration
@@ -97,7 +98,9 @@ import androidx.compose.material.icons.filled.Speaker
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -323,6 +326,16 @@ fun SettingsScreen(
     val isYouTubeLoggedIn by viewModel.isYouTubeLoggedIn.collectAsStateWithLifecycle()
     val youtubeUsername by viewModel.youtubeUsername.collectAsStateWithLifecycle()
     val isYouTubeSyncing by viewModel.isYouTubeSyncing.collectAsStateWithLifecycle()
+
+    val zeroVolumeAutoPause by viewModel.zeroVolumeAutoPause.collectAsStateWithLifecycle()
+    val resumeOnBtConnect by viewModel.resumeOnBluetoothConnect.collectAsStateWithLifecycle()
+    val sleepFadeSec by viewModel.sleepTimerFadeSeconds.collectAsStateWithLifecycle()
+    val sleepStopAfterSong by viewModel.sleepTimerStopAfterSong.collectAsStateWithLifecycle()
+    val sleepScheduleEnabled by viewModel.sleepTimerScheduleEnabled.collectAsStateWithLifecycle()
+    val sleepScheduleMode by viewModel.sleepTimerScheduleMode.collectAsStateWithLifecycle()
+    val sleepScheduleTime by viewModel.sleepTimerScheduleTime.collectAsStateWithLifecycle()
+    val sleepScheduleMinutes by viewModel.sleepTimerScheduleMinutes.collectAsStateWithLifecycle()
+    var showSleepScheduleDialog by remember { mutableStateOf(false) }
 
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var openCategoryKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -745,6 +758,132 @@ fun SettingsScreen(
             }
             BackupRestoreState.Idle -> {}
         }
+    }
+
+    if (showSleepScheduleDialog) {
+        var schedEnabled by remember(sleepScheduleEnabled) { mutableStateOf(sleepScheduleEnabled) }
+        var schedMode by remember(sleepScheduleMode) { mutableStateOf(sleepScheduleMode) }
+        var schedTime by remember(sleepScheduleTime) { mutableStateOf(sleepScheduleTime) }
+        var schedMins by remember(sleepScheduleMinutes) { mutableIntStateOf(sleepScheduleMinutes) }
+        var schedFade by remember(sleepFadeSec) { mutableIntStateOf(sleepFadeSec) }
+        var schedStopAfter by remember(sleepStopAfterSong) { mutableStateOf(sleepStopAfterSong) }
+
+        AlertDialog(
+            onDismissRequest = { showSleepScheduleDialog = false },
+            containerColor = com.myplayer.app.ui.theme.liquidGlassDialogColor(MaterialTheme.colorScheme.surface),
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            shape = RoundedCornerShape(24.dp),
+            icon = { Icon(Icons.Filled.Timer, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+            title = { Text("Sleep Timer & Schedule", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OpenTuneToggleRow(
+                        title = "Scheduled Auto Sleep Timer",
+                        summary = "Arms automatically when playback starts during bedtime window",
+                        icon = Icons.Filled.Timer,
+                        checked = schedEnabled,
+                        onChange = { schedEnabled = it }
+                    )
+                    Text("Repeat Days", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("daily" to "Daily", "weekdays" to "Weekdays", "weekends" to "Weekends").forEach { (id, label) ->
+                            val selected = schedMode == id
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier.weight(1f).clickable { schedMode = id }
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                    Text("Bedtime Start", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("21:30", "22:30", "23:30", "00:00").forEach { t ->
+                            val selected = schedTime == t
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier.weight(1f).clickable { schedTime = t }
+                            ) {
+                                Text(
+                                    text = t,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                    Text("Duration & Fade-Out", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(15, 30, 45, 60).forEach { mins ->
+                            val selected = schedMins == mins
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier.weight(1f).clickable { schedMins = mins }
+                            ) {
+                                Text(
+                                    text = "${mins}m",
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0 to "No fade", 30 to "30s", 45 to "45s", 60 to "60s").forEach { (sec, label) ->
+                            val selected = schedFade == sec
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier.weight(1f).clickable { schedFade = sec }
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                    OpenTuneToggleRow(
+                        title = "Stop after current song finishes",
+                        summary = "Finishes playing track instead of cutting mid-chorus",
+                        icon = Icons.Filled.PlayArrow,
+                        checked = schedStopAfter,
+                        onChange = { schedStopAfter = it }
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.setSleepTimerFadeSeconds(schedFade)
+                        viewModel.setSleepTimerStopAfterSong(schedStopAfter)
+                        viewModel.updateSleepTimerSchedule(schedEnabled, schedMode, schedTime, schedMins)
+                        showSleepScheduleDialog = false
+                    },
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("Save", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSleepScheduleDialog = false }) { Text("Cancel") }
+            }
+        )
     }
 
     if (showDonateDialog) {
@@ -1480,6 +1619,62 @@ fun SettingsScreen(
                     icon = Icons.Filled.FastForward,
                     checked = audioConfig.skipSilence,
                     onChange = { viewModel.updateSkipSilence(it) }
+                )
+            }
+        ),
+        SearchableSettingEntry(
+            categoryKey = "playback",
+            categoryTitle = "Playback & SponsorBlock",
+            groupTitle = "Smart playback essentials",
+            title = "Zero-Volume Auto-Pause & Resume",
+            summary = "Auto-pause when media volume hits 0 and resume cleanly when turned back up",
+            render = {
+                OpenTuneToggleRow(
+                    title = "Zero-Volume Auto-Pause & Resume",
+                    summary = "Pause when muted/0 and resume at safe level on volume up",
+                    icon = Icons.Filled.VolumeOff,
+                    checked = zeroVolumeAutoPause,
+                    onChange = { viewModel.setZeroVolumeAutoPause(it) }
+                )
+            }
+        ),
+        SearchableSettingEntry(
+            categoryKey = "playback",
+            categoryTitle = "Playback & SponsorBlock",
+            groupTitle = "Smart playback essentials",
+            title = "Resume on Bluetooth Connect",
+            summary = "Automatically resume paused playback when Bluetooth headphones connect",
+            render = {
+                OpenTuneToggleRow(
+                    title = "Resume on Bluetooth Connect",
+                    summary = "Auto-resume paused queue when BT earbuds/speakers connect",
+                    icon = Icons.Filled.BluetoothAudio,
+                    checked = resumeOnBtConnect,
+                    onChange = { viewModel.setResumeOnBluetoothConnect(it) }
+                )
+            }
+        ),
+        SearchableSettingEntry(
+            categoryKey = "playback",
+            categoryTitle = "Playback & SponsorBlock",
+            groupTitle = "Smart playback essentials",
+            title = "Sleep Timer Fade & Schedule",
+            summary = if (sleepScheduleEnabled) {
+                "Scheduled $sleepScheduleMode @ $sleepScheduleTime (${sleepScheduleMinutes}m • ${sleepFadeSec}s fade)"
+            } else {
+                "Configure ${sleepFadeSec}s fade-out, stop-after-song & daily/weekday schedule"
+            },
+            render = {
+                OpenTuneNavRow(
+                    title = "Sleep Timer Fade & Schedule",
+                    summary = if (sleepScheduleEnabled) {
+                        "Active: $sleepScheduleMode at $sleepScheduleTime (${sleepScheduleMinutes}m)"
+                    } else {
+                        "Smooth ${sleepFadeSec}s fade-out • Daily / weekday scheduler"
+                    },
+                    icon = Icons.Filled.Timer,
+                    dot = sleepScheduleEnabled,
+                    onClick = { showSleepScheduleDialog = true }
                 )
             }
         ),

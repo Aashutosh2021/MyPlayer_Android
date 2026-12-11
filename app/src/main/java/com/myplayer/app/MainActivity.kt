@@ -357,16 +357,46 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleNotificationIntent(intent: Intent?) {
-        val deepLinkUrl = intent?.dataString?.takeIf { it.startsWith("myplayer://", ignoreCase = true) }
-            ?: intent?.getStringExtra("action_url")?.trim()?.takeIf { it.startsWith("myplayer://", ignoreCase = true) }
-        if (!deepLinkUrl.isNullOrBlank()) {
-            com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.dispatch(deepLinkUrl)
-            return
-        }
         if (intent?.getBooleanExtra("open_donate", false) == true ||
             intent?.getStringExtra("action_url")?.contains("donate", ignoreCase = true) == true) {
             com.myplayer.app.ui.myplayer.MyPlayerRemoteNotificationManager.highlightDonateSection = true
             com.myplayer.app.ui.myplayer.MyPlayerRemoteNotificationManager.pendingNavigateToSettings = true
+        }
+
+        val parsed = com.myplayer.app.ui.navigation.ExternalIntentParser.parseIntent(intent) ?: return
+        com.myplayer.app.ui.navigation.ExternalIntentParser.markConsumed(intent)
+
+        when (parsed) {
+            is com.myplayer.app.ui.navigation.ParsedExternalIntent.MyPlayerDeepLink -> {
+                com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.dispatch(parsed.url)
+            }
+            is com.myplayer.app.ui.navigation.ParsedExternalIntent.YouTubeVideo -> {
+                com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.dispatch(
+                    "myplayer://play?id=${android.net.Uri.encode(parsed.videoId)}"
+                )
+            }
+            is com.myplayer.app.ui.navigation.ParsedExternalIntent.YouTubePlaylist -> {
+                com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.dispatchExternalPlaybackAction(
+                    "PLAY_PLAYLIST:${parsed.playlistId}"
+                )
+            }
+            is com.myplayer.app.ui.navigation.ParsedExternalIntent.SearchQuery -> {
+                com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.dispatchExternalPlaybackAction(
+                    "PLAY_QUERY:${parsed.query}"
+                )
+            }
+            is com.myplayer.app.ui.navigation.ParsedExternalIntent.LocalAudioFile -> {
+                runCatching {
+                    val uri = android.net.Uri.parse(parsed.uriString)
+                    val takeFlags = (intent?.flags ?: 0) and android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    if (takeFlags != 0) {
+                        contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                }
+                com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.dispatchExternalPlaybackAction(
+                    "LOCAL_URI:${parsed.uriString}"
+                )
+            }
         }
     }
 }

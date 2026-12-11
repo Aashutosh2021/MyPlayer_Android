@@ -59,7 +59,9 @@ class MusicController @Inject constructor(
     private val playedSongHistoryDao: PlayedSongHistoryDao,
     private val playbackSourceResolver: PlaybackSourceResolver,
     private val mediaItemFactory: MediaItemFactory,
-    private val audioFeatureManagers: AudioFeatureManagers
+    private val audioFeatureManagers: AudioFeatureManagers,
+    private val bluetoothAudioMonitor: BluetoothAudioMonitor,
+    private val audioFxService: com.myplayer.app.myplayerfx.AudioFxService
 ) : PlaybackRouterDelegate {
     // IMPORTANT: MediaController.verifyApplicationThread() enforces that ALL MediaController
     // API calls (currentPosition, duration, seekTo, play, pause, setMediaItem, etc.) must
@@ -159,6 +161,8 @@ class MusicController @Inject constructor(
     val isShuffleOn: StateFlow<Boolean> = playbackStateManager.isShuffleOn
     val repeatMode: StateFlow<Int> = playbackStateManager.repeatMode
     val sleepTimerRemainingSeconds: StateFlow<Long> = sleepTimerManager.sleepTimerRemainingSeconds
+    val sleepTimerPauseWhenSongEnd: StateFlow<Boolean> = sleepTimerManager.pauseWhenSongEnd
+    val bluetoothCodecTelemetry: StateFlow<BluetoothCodecTelemetry> = bluetoothAudioMonitor.telemetry
     val currentAudioQuality: StateFlow<AudioQualityInfo> = playbackRouter.currentAudioQuality
     val automixTelemetry: StateFlow<com.myplayer.app.playback.automix.AutoMixTelemetry> = audioFeatureManagers.automixTelemetry
 
@@ -1477,10 +1481,36 @@ class MusicController @Inject constructor(
 
     // ── Sleep Timer ───────────────────────────────────────────────────────────
 
-    fun startSleepTimer(minutes: Int) {
-        sleepTimerManager.startSleepTimer(scope, minutes) {
-            pause()
-        }
+    private fun remainingSongMsForSleepTimer(): Long {
+        val dur = playbackStateManager.currentDuration.value
+        val pos = playbackStateManager.currentPosition.value
+        return if (dur > 0L && dur != C.TIME_UNSET) (dur - pos).coerceAtLeast(0L) else -1L
+    }
+
+    fun startSleepTimer(
+        minutes: Int,
+        fadeOutSeconds: Int = 45,
+        stopAfterCurrentSong: Boolean = false
+    ) {
+        sleepTimerManager.startSleepTimer(
+            scope = scope,
+            minutes = minutes,
+            fadeOutSeconds = fadeOutSeconds,
+            stopAfterCurrentSongOnTimeout = stopAfterCurrentSong,
+            remainingSongMsProvider = ::remainingSongMsForSleepTimer,
+            onFadeGainChanged = { gain -> audioFxService.sleepTimerGainMultiplier = gain },
+            onTimerEnd = { pause() }
+        )
+    }
+
+    fun startEndOfTrackSleepTimer(fadeOutSeconds: Int = 45) {
+        sleepTimerManager.startEndOfTrackTimer(
+            scope = scope,
+            fadeOutSeconds = fadeOutSeconds,
+            remainingSongMsProvider = ::remainingSongMsForSleepTimer,
+            onFadeGainChanged = { gain -> audioFxService.sleepTimerGainMultiplier = gain },
+            onTimerEnd = { pause() }
+        )
     }
 
     fun cancelSleepTimer() {

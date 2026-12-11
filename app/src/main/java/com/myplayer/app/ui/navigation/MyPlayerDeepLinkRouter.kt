@@ -110,6 +110,13 @@ object MyPlayerDeepLinkRouter {
         }
     }
 
+    fun dispatchExternalPlaybackAction(action: String?) {
+        val clean = action?.trim().orEmpty()
+        if (clean.isNotBlank()) {
+            pendingPlaybackAction = clean
+        }
+    }
+
     fun consume(): String? {
         val current = pendingDeepLink
         pendingDeepLink = null

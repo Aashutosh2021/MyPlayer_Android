@@ -1,5 +1,6 @@
 package com.myplayer.app.myplayerfx
 
+import com.myplayer.app.myplayerfx.audio.AutoSenseLoudnessParams
 import com.myplayer.app.myplayerfx.audio.EightDParams
 import com.myplayer.app.myplayerfx.audio.LoudnessParams
 import com.myplayer.app.myplayerfx.audio.ReplayGainParams
@@ -23,6 +24,22 @@ class AudioFxService @Inject constructor() {
 
     @Volatile
     var loudness: LoudnessParams = LoudnessParams()
+
+    /** Smooth sleep-timer fade-out gain multiplier (0f..1f), applied uniformly across playback decks. */
+    @Volatile
+    var sleepTimerGainMultiplier: Float = 1.0f
+
+    /** Real-time K-weighted Auto-Sense loudness normalizer (matches quiet & loud songs automatically). */
+    @Volatile
+    var autoSense: AutoSenseLoudnessParams = AutoSenseLoudnessParams()
+
+    /** Live measured K-weighted loudness of the currently playing song (in LUFS). */
+    @Volatile
+    var autoSenseMeasuredLufs: Float = -14.0f
+
+    /** Live gain currently applied by Auto-Sense Loudness in dB (+ boost for quiet songs, - cut for loud songs). */
+    @Volatile
+    var autoSenseAppliedGainDb: Float = 0.0f
 
     @Volatile
     var spatial: SpatialParams = SpatialParams()

@@ -412,6 +412,7 @@ class MyPlayerDeckFactory @Inject constructor(
             com.myplayer.app.myplayerfx.audio.Multiband8d16dAudioProcessor(audioFx),
             com.myplayer.app.myplayerfx.audio.SpatialAudioProcessor(audioFx),
             com.myplayer.app.myplayerfx.audio.ReverbAudioProcessor(audioFx),
+            com.myplayer.app.myplayerfx.audio.AutoSenseLoudnessAudioProcessor(audioFx),
             com.myplayer.app.myplayerfx.audio.LoudnessAudioProcessor(audioFx),
         )
 

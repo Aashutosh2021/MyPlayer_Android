@@ -74,10 +74,26 @@ class MusicService : MediaSessionService() {
     lateinit var audioFx: com.myplayer.app.myplayerfx.AudioFxService
     @Inject
     lateinit var mixerStore: com.myplayer.app.myplayerfx.mixer.MixerStore
+    @Inject
+    lateinit var settingsDataStore: com.myplayer.app.data.local.datastore.SettingsDataStore
+    @Inject
+    lateinit var sleepTimerManager: SleepTimerManager
+    @Inject
+    lateinit var bluetoothAudioMonitor: BluetoothAudioMonitor
+    @Inject
+    lateinit var localCastManager: com.myplayer.app.cast.LocalCastManager
 
     @Volatile private var currentAudioPlaybackState = AudioPlaybackState()
     @Volatile private var currentAudioConfig: com.myplayer.app.data.preferences.AudioPlaybackConfig? = null
     @Volatile private var desiredPlaybackParameters = androidx.media3.common.PlaybackParameters.DEFAULT
+    @Volatile private var zeroVolumeAutoPauseEnabled = false
+    @Volatile private var sleepFadeSeconds = 45
+    @Volatile private var sleepStopAfterSong = false
+    @Volatile private var sleepScheduleEnabled = false
+    @Volatile private var sleepScheduleMode = "daily"
+    @Volatile private var sleepScheduleTime = "22:30"
+    @Volatile private var sleepScheduleMinutes = 30
+    private var zeroVolumeObserver: ZeroVolumePlaybackObserver? = null
 
     private fun isStrictDirectPath(
         state: AudioPlaybackState,
@@ -149,16 +165,42 @@ class MusicService : MediaSessionService() {
     private val servicePlayerListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             super.onMediaItemTransition(mediaItem, reason)
+            if (sleepTimerManager.notifySongTransitionOrEnded()) {
+                player.pause()
+                playbackStateManager.updatePlayingState(false)
+            }
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             super.onIsPlayingChanged(isPlaying)
-            if (isPlaying && !audioFeatureManagers.isCrossfading && player.volume < 0.99f) {
+            if (isPlaying && !audioFeatureManagers.isCrossfading && !sleepTimerManager.isFading && player.volume < 0.99f) {
                 // Guard against silent-playback volume leak after pause-fade, Doze, or transient ducking
                 player.volume = 1.0f
             }
+            if (isPlaying) {
+                sleepTimerManager.tryArmScheduledTimer(
+                    enabled = sleepScheduleEnabled,
+                    mode = sleepScheduleMode,
+                    startHHmm = sleepScheduleTime,
+                    durationMinutes = sleepScheduleMinutes,
+                    fadeOutSeconds = sleepFadeSeconds,
+                    stopAfterCurrentSong = sleepStopAfterSong,
+                    scope = serviceScope,
+                    remainingSongMsProvider = {
+                        val dur = player.duration
+                        val pos = player.currentPosition
+                        if (dur > 0L && dur != C.TIME_UNSET) (dur - pos).coerceAtLeast(0L) else -1L
+                    },
+                    onFadeGainChanged = { gain -> audioFx.sleepTimerGainMultiplier = gain },
+                    onTimerEnd = {
+                        player.pause()
+                        playbackStateManager.updatePlayingState(false)
+                    }
+                )
+            }
             updateServiceLocks(isPlaying || player.playWhenReady)
             musicHapticsController.onIsPlayingChanged(isPlaying, player.volume)
+            syncWidgetAndTileSnapshot(isPlaying)
         }
 
         override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
@@ -183,6 +225,10 @@ class MusicService : MediaSessionService() {
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             super.onPlaybackStateChanged(playbackState)
+            if (playbackState == Player.STATE_ENDED && sleepTimerManager.notifySongTransitionOrEnded()) {
+                player.pause()
+                playbackStateManager.updatePlayingState(false)
+            }
             val active = player.playWhenReady &&
                 (playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_READY)
             if (active) {
@@ -421,6 +467,7 @@ class MusicService : MediaSessionService() {
             }
 
             override fun play() {
+                zeroVolumeObserver?.onManualPlaybackAction()
                 if (android.os.SystemClock.elapsedRealtime() - audioFeatureManagers.lastInterceptedSetMediaItemsMs < 1_500L &&
                     audioFeatureManagers.isCrossfading
                 ) {
@@ -434,6 +481,7 @@ class MusicService : MediaSessionService() {
             }
 
             override fun pause() {
+                zeroVolumeObserver?.onManualPlaybackAction()
                 if (this@MusicService.player !== deckPlayer) {
                     this@MusicService.player.pause()
                     return
@@ -442,6 +490,7 @@ class MusicService : MediaSessionService() {
             }
 
             override fun seekToNext() {
+                zeroVolumeObserver?.onManualPlaybackAction()
                 val active = this@MusicService.player
                 if (audioFeatureManagers.isCrossfading || audioFeatureManagers.awaitingOnlineCrossfadeNext) {
                     audioFeatureManagers.abortActiveCrossfade(serviceScope)
@@ -458,6 +507,7 @@ class MusicService : MediaSessionService() {
             }
 
             override fun seekToPrevious() {
+                zeroVolumeObserver?.onManualPlaybackAction()
                 val active = this@MusicService.player
                 if (audioFeatureManagers.isCrossfading || audioFeatureManagers.awaitingOnlineCrossfadeNext) {
                     audioFeatureManagers.abortActiveCrossfade(serviceScope)
@@ -809,6 +859,93 @@ class MusicService : MediaSessionService() {
                 )
             }
         }
+
+        // 4. Phase 1 Smart Playback Essentials: Zero-Volume Pause/Resume, Bluetooth Codec + Resume, Sleep Timer Schedules
+        serviceScope.launch {
+            settingsDataStore.zeroVolumeAutoPause.collect { zeroVolumeAutoPauseEnabled = it }
+        }
+        serviceScope.launch {
+            settingsDataStore.resumeOnBluetoothConnect.collect { bluetoothAudioMonitor.resumeOnConnectEnabled = it }
+        }
+        serviceScope.launch {
+            settingsDataStore.sleepTimerFadeSeconds.collect { sleepFadeSeconds = it }
+        }
+        serviceScope.launch {
+            settingsDataStore.sleepTimerStopAfterSong.collect { sleepStopAfterSong = it }
+        }
+        serviceScope.launch {
+            settingsDataStore.sleepTimerScheduleEnabled.collect { sleepScheduleEnabled = it }
+        }
+        serviceScope.launch {
+            settingsDataStore.sleepTimerScheduleMode.collect { sleepScheduleMode = it }
+        }
+        serviceScope.launch {
+            settingsDataStore.sleepTimerScheduleTime.collect { sleepScheduleTime = it }
+        }
+        serviceScope.launch {
+            settingsDataStore.sleepTimerScheduleMinutes.collect { sleepScheduleMinutes = it }
+        }
+        zeroVolumeObserver = ZeroVolumePlaybackObserver(
+            context = applicationContext,
+            isEnabled = { zeroVolumeAutoPauseEnabled },
+            isPlaying = { ::player.isInitialized && player.isPlaying },
+            isCasting = { localCastManager.activeDevice.value != null },
+            onAutoPause = {
+                if (::player.isInitialized && player.isPlaying) {
+                    player.pause()
+                }
+            },
+            onAutoResume = {
+                if (::player.isInitialized && !player.isPlaying && player.mediaItemCount > 0) {
+                    if (player.playbackState == Player.STATE_IDLE) player.prepare()
+                    player.play()
+                }
+            }
+        ).also { it.start() }
+
+        bluetoothAudioMonitor.onBluetoothConnectedForResume = {
+            if (::player.isInitialized &&
+                player.playbackState == Player.STATE_READY &&
+                player.mediaItemCount > 0 &&
+                !player.isPlaying
+            ) {
+                player.play()
+            }
+        }
+        bluetoothAudioMonitor.start()
+
+        serviceScope.launch {
+            kotlinx.coroutines.flow.combine(
+                playbackStateManager.currentSong,
+                playbackStateManager.currentOnlineSong,
+                playbackStateManager.isPlaying
+            ) { local, online, playing ->
+                Triple(local, online, playing)
+            }.collect { (local, online, playing) ->
+                val title = local?.title ?: online?.title
+                val artist = local?.artist ?: online?.artist
+                val art = local?.albumArt ?: online?.thumbnailUrl
+                com.myplayer.app.widget.MyPlayerWidgetSnapshot.update(
+                    context = applicationContext,
+                    title = title,
+                    artist = artist,
+                    artUri = art,
+                    isPlaying = playing
+                )
+            }
+        }
+    }
+
+    private fun syncWidgetAndTileSnapshot(playing: Boolean) {
+        val local = playbackStateManager.currentSong.value
+        val online = playbackStateManager.currentOnlineSong.value
+        com.myplayer.app.widget.MyPlayerWidgetSnapshot.update(
+            context = applicationContext,
+            title = local?.title ?: online?.title,
+            artist = local?.artist ?: online?.artist,
+            artUri = local?.albumArt ?: online?.thumbnailUrl,
+            isPlaying = playing
+        )
     }
 
     private fun isSpeakerOutputActive(): Boolean {
@@ -963,6 +1100,10 @@ class MusicService : MediaSessionService() {
         com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.onUpdateEightDReverb = null
         bitPerfectUsbController.onOutputConfigChanged = null
         bitPerfectUsbController.onServiceDestroyed()
+        zeroVolumeObserver?.stop()
+        zeroVolumeObserver = null
+        bluetoothAudioMonitor.stop()
+        audioFx.sleepTimerGainMultiplier = 1.0f
         releaseEightDReverb()
         releaseLocks()
         try {

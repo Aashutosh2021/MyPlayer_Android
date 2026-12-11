@@ -60,9 +60,15 @@ fun NowPlayingScreen(
     onSeek: (Long) -> Unit,
     onBackClick: () -> Unit,
     sleepTimerRemaining: Long = -1L,
+    sleepTimerPauseWhenSongEnd: Boolean = false,
+    sleepTimerFadeSeconds: Int = 45,
+    sleepTimerStopAfterSong: Boolean = false,
     isFavorite: Boolean = false,
     onToggleFavorite: () -> Unit = {},
     onStartSleepTimer: (Int) -> Unit = {},
+    onStartEndOfTrackSleepTimer: () -> Unit = {},
+    onSleepFadeSecondsChange: (Int) -> Unit = {},
+    onSleepStopAfterSongChange: (Boolean) -> Unit = {},
     onCancelSleepTimer: () -> Unit = {},
     isShuffleOn: Boolean = false,
     onToggleShuffle: () -> Unit = {},
@@ -76,6 +82,7 @@ fun NowPlayingScreen(
     onRemoveDownloadClick: () -> Unit = {},
     onExportAudioFileClick: (String) -> Unit = {},
     audioQuality: AudioQualityInfo = AudioQualityInfo(),
+    btCodecTelemetry: com.myplayer.app.playback.BluetoothCodecTelemetry = com.myplayer.app.playback.BluetoothCodecTelemetry(),
     automixTelemetry: com.myplayer.app.playback.automix.AutoMixTelemetry = com.myplayer.app.playback.automix.AutoMixTelemetry(),
     lyricsViewModel: LyricsViewModel = hiltViewModel(),
     queue: List<com.myplayer.app.data.local.entity.SongEntity> = emptyList(),
@@ -86,6 +93,8 @@ fun NowPlayingScreen(
     myplayerState: MyPlayerUiStateHolder = rememberMyPlayerUiStateHolder(),
     onOpenCustomizeStyles: () -> Unit = {},
     onOpenStemStudio: () -> Unit = {},
+    currentLocalPath: String? = null,
+    onOpenRingtoneDialog: (() -> Unit)? = null,
     phoneHiResSampleRateHz: Int = 0,
     onSelectPhoneHiResSampleRate: (Int) -> Unit = {}
 ) {
@@ -96,6 +105,7 @@ fun NowPlayingScreen(
     var showMoreSheet by remember { mutableStateOf(false) }
     var showLyricsDialog by remember { mutableStateOf(false) }
     var showMultiOutputStudio by remember { mutableStateOf(false) }
+    var showRingtoneDialog by remember { mutableStateOf(false) }
     var overlayMode by remember { mutableStateOf(NowPlayingOverlayMode.PLAYER) }
 
     BackHandler(enabled = overlayMode != NowPlayingOverlayMode.PLAYER) {
@@ -148,9 +158,24 @@ fun NowPlayingScreen(
         }
     }
 
+    if (showRingtoneDialog) {
+        com.myplayer.app.ui.components.RingtoneDialog(
+            localPathOrUri = currentLocalPath,
+            title = title,
+            artist = artist,
+            onDismiss = { showRingtoneDialog = false }
+        )
+    }
+
     if (showSleepTimer) {
         SleepTimerDialog(
             currentRemaining = sleepTimerRemaining,
+            pauseWhenSongEnd = sleepTimerPauseWhenSongEnd,
+            fadeOutSeconds = sleepTimerFadeSeconds,
+            stopAfterSong = sleepTimerStopAfterSong,
+            onFadeOutSecondsChange = onSleepFadeSecondsChange,
+            onStopAfterSongChange = onSleepStopAfterSongChange,
+            onStartEndOfTrack = { onStartEndOfTrackSleepTimer(); showSleepTimer = false },
             onDismiss = { showSleepTimer = false },
             onStart = { minutes -> onStartSleepTimer(minutes); showSleepTimer = false },
             onCancel = { onCancelSleepTimer(); showSleepTimer = false }
@@ -300,6 +325,7 @@ fun NowPlayingScreen(
                 onOptions = { showMoreSheet = true },
                 onOpenQueue = { overlayMode = NowPlayingOverlayMode.QUEUE },
                 audioQuality = effectiveAudioQuality,
+                btCodecTelemetry = btCodecTelemetry,
                 onQualityBadgeClick = { showQualityDetails = true },
                 lyricsContent = {
                     val lyricsState by lyricsViewModel.lyricsState.collectAsStateWithLifecycle()
@@ -333,9 +359,15 @@ fun NowPlayingScreen(
                 onSeek = onSeek,
                 onBackClick = onBackClick,
                 sleepTimerRemaining = sleepTimerRemaining,
+                sleepTimerPauseWhenSongEnd = sleepTimerPauseWhenSongEnd,
+                sleepTimerFadeSeconds = sleepTimerFadeSeconds,
+                sleepTimerStopAfterSong = sleepTimerStopAfterSong,
                 isFavorite = isFavorite,
                 onToggleFavorite = onToggleFavorite,
                 onStartSleepTimer = onStartSleepTimer,
+                onStartEndOfTrackSleepTimer = onStartEndOfTrackSleepTimer,
+                onSleepFadeSecondsChange = onSleepFadeSecondsChange,
+                onSleepStopAfterSongChange = onSleepStopAfterSongChange,
                 onCancelSleepTimer = onCancelSleepTimer,
                 isShuffleOn = isShuffleOn,
                 onToggleShuffle = onToggleShuffle,
@@ -349,10 +381,12 @@ fun NowPlayingScreen(
                 onRemoveDownloadClick = onRemoveDownloadClick,
                 onExportAudioFileClick = onExportAudioFileClick,
                 audioQuality = effectiveAudioQuality,
+                btCodecTelemetry = btCodecTelemetry,
                 automixTelemetry = automixTelemetry,
                 lyricsViewModel = lyricsViewModel,
                 onOpenCustomizeStyles = onOpenCustomizeStyles,
-                onOpenQueue = { overlayMode = NowPlayingOverlayMode.QUEUE }
+                onOpenQueue = { overlayMode = NowPlayingOverlayMode.QUEUE },
+                onOpenRingtoneDialog = onOpenRingtoneDialog ?: { showRingtoneDialog = true }
             )
         }
 
@@ -457,6 +491,11 @@ fun NowPlayingScreen(
                         leadingIcon = { Icon(Icons.Filled.Timer, null, tint = MaterialTheme.colorScheme.onSurface) },
                         onClick = { showMoreSheet = false; showSleepTimer = true }
                     )
+                    DropdownMenuItem(
+                        text = { Text("Set as Ringtone / Alarm", color = MaterialTheme.colorScheme.onSurface) },
+                        leadingIcon = { Icon(Icons.Filled.NotificationsActive, null, tint = MaterialTheme.colorScheme.onSurface) },
+                        onClick = { showMoreSheet = false; (onOpenRingtoneDialog ?: { showRingtoneDialog = true })() }
+                    )
                     if (com.myplayer.app.playback.AudioOutputRouterManager.MULTI_OUTPUT_ENABLED) {
                         DropdownMenuItem(
                             text = { Text("Multi-Output & Separate Sound (Speaker / Buds)", color = MaterialTheme.colorScheme.onSurface) },
@@ -545,12 +584,19 @@ fun NowPlayingScreen(
 @Composable
 fun SleepTimerDialog(
     currentRemaining: Long,
+    pauseWhenSongEnd: Boolean = false,
+    fadeOutSeconds: Int = 45,
+    stopAfterSong: Boolean = false,
+    onFadeOutSecondsChange: (Int) -> Unit = {},
+    onStopAfterSongChange: (Boolean) -> Unit = {},
+    onStartEndOfTrack: () -> Unit = {},
     onDismiss: () -> Unit,
     onStart: (Int) -> Unit,
     onCancel: () -> Unit
 ) {
     val options = listOf(5, 10, 15, 30, 45, 60)
-    val isActive = currentRemaining > 0
+    val fadeOptions = listOf(0, 30, 45, 60)
+    val isActive = currentRemaining > 0 || pauseWhenSongEnd
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -560,17 +606,22 @@ fun SleepTimerDialog(
         icon = { Icon(Icons.Filled.Timer, null, tint = MaterialTheme.colorScheme.primary) },
         title = { Text(if (isActive) "Sleep Timer Active" else "Set Sleep Timer") },
         text = {
-            Column {
-                if (isActive) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (pauseWhenSongEnd && currentRemaining <= 0) {
                     Text(
-                        text = "Pausing in ${currentRemaining / 60}m ${currentRemaining % 60}s",
+                        text = "Pausing smoothly when the current song ends",
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold
                     )
-                    Spacer(Modifier.height(12.dp))
+                } else if (currentRemaining > 0) {
+                    val suffix = if (stopAfterSong) " + end of track" else ""
+                    Text(
+                        text = "Pausing in ${currentRemaining / 60}m ${currentRemaining % 60}s$suffix",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
-                Text("Music will pause automatically after the selected time.")
-                Spacer(Modifier.height(16.dp))
+                Text("Select duration or finish cleanly after the current track.")
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     options.chunked(3).forEach { row ->
                         Row(
@@ -595,6 +646,50 @@ fun SleepTimerDialog(
                                 }
                             }
                         }
+                    }
+                    OutlinedButton(
+                        onClick = onStartEndOfTrack,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .brutalistShadow(offsetX = 2.5.dp, offsetY = 2.5.dp)
+                            .liquidGlassPill(shape = themeShape(12.dp), borderRadius = 12.dp),
+                        shape = themeShape(12.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (ThemeState.isCrimsonTheme) Color.White else Color.Transparent,
+                            contentColor = if (ThemeState.isLiquidGlassTheme) Color.White else MaterialTheme.colorScheme.primary
+                        ),
+                        border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(if (ThemeState.isCrimsonTheme) 2.dp else 1.dp, CardBorderOlive)
+                    ) {
+                        Text("Stop After Current Song", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        "Finish playing current song",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = stopAfterSong,
+                        onCheckedChange = onStopAfterSongChange
+                    )
+                }
+                Text("Smooth fade-out", style = MaterialTheme.typography.labelMedium)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    fadeOptions.forEach { sec ->
+                        FilterChip(
+                            selected = fadeOutSeconds == sec,
+                            onClick = { onFadeOutSecondsChange(sec) },
+                            label = { Text(if (sec == 0) "Off" else "${sec}s") },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }

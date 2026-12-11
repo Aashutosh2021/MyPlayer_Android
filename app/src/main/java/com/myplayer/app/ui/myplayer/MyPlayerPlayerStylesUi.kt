@@ -408,6 +408,9 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
     sleepTimerRemaining: Long = -1L,
+    sleepTimerPauseWhenSongEnd: Boolean = false,
+    sleepTimerFadeSeconds: Int = 45,
+    sleepTimerStopAfterSong: Boolean = false,
 
 
 
@@ -420,6 +423,9 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
     onStartSleepTimer: (Int) -> Unit = {},
+    onStartEndOfTrackSleepTimer: () -> Unit = {},
+    onSleepFadeSecondsChange: (Int) -> Unit = {},
+    onSleepStopAfterSongChange: (Boolean) -> Unit = {},
 
 
 
@@ -476,8 +482,14 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
+    btCodecTelemetry: com.myplayer.app.playback.BluetoothCodecTelemetry =
+        com.myplayer.app.playback.BluetoothCodecTelemetry(),
+
+
+
     onOpenCustomizeStyles: () -> Unit = {},
     onOpenQueue: () -> Unit = {},
+    onOpenRingtoneDialog: (() -> Unit)? = null,
 
 
 
@@ -672,6 +684,12 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
                 currentRemaining = sleepTimerRemaining,
+                pauseWhenSongEnd = sleepTimerPauseWhenSongEnd,
+                fadeOutSeconds = sleepTimerFadeSeconds,
+                stopAfterSong = sleepTimerStopAfterSong,
+                onFadeOutSecondsChange = onSleepFadeSecondsChange,
+                onStopAfterSongChange = onSleepStopAfterSongChange,
+                onStartEndOfTrack = { onStartEndOfTrackSleepTimer(); showSleepTimer = false },
 
 
 
@@ -1049,6 +1067,16 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
                     )
+                    if (onOpenRingtoneDialog != null) {
+                        DropdownMenuItem(
+                            text = { Text("Set as Ringtone / Alarm", color = onBg) },
+                            leadingIcon = { Icon(Icons.Filled.NotificationsActive, contentDescription = null, tint = NeonLimePrimary) },
+                            onClick = {
+                                showOptionsMenu = false
+                                onOpenRingtoneDialog()
+                            }
+                        )
+                    }
 
 
 
@@ -1788,6 +1816,10 @@ fun MyPlayerMultiStyleNowPlayingScreen(
                                     ) {
                                         MyPlayerFormatBadge(audioQuality.format.ifBlank { "AAC" }, audioQuality.sampleRateHz)
                                     }
+                                }
+                                if (btCodecTelemetry.isConnected) {
+                                    Spacer(Modifier.width(6.dp))
+                                    MyPlayerBluetoothCodecBadge(telemetry = btCodecTelemetry)
                                 }
 
 
@@ -2834,6 +2866,10 @@ fun MyPlayerMultiStyleNowPlayingScreen(
                                     onOpenQualityDetails = { showQualityDetails = true },
                                 ) {
                                     MyPlayerFormatBadge(audioQuality.format.ifBlank { "AAC" }, audioQuality.sampleRateHz)
+                                }
+                                if (btCodecTelemetry.isConnected) {
+                                    Spacer(Modifier.width(6.dp))
+                                    MyPlayerBluetoothCodecBadge(telemetry = btCodecTelemetry)
                                 }
 
 

@@ -1,3 +1,16 @@
 <resources>
     <string name="app_name">MyPlayer</string>
+    <string name="widget_pill_label">MyPlayer Compact Pill (4x1)</string>
+    <string name="widget_square_label">MyPlayer Square Card (2x2)</string>
+    <string name="widget_wide_label">MyPlayer Wide Card (4x2)</string>
+    <string name="tile_playback_label">MyPlayer</string>
+    <string name="tile_recognize_label">Identify Song</string>
+    <string name="shortcut_search_short">Search</string>
+    <string name="shortcut_search_long">Search Music</string>
+    <string name="shortcut_nowplaying_short">Now Playing</string>
+    <string name="shortcut_nowplaying_long">Open Now Playing</string>
+    <string name="shortcut_liked_short">Liked</string>
+    <string name="shortcut_liked_long">Liked Songs</string>
+    <string name="shortcut_library_short">Library</string>
+    <string name="shortcut_library_long">Your Library</string>
 </resources>

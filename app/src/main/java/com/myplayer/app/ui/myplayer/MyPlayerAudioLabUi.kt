@@ -2,6 +2,7 @@ package com.myplayer.app.ui.myplayer
 
 import com.myplayer.app.ui.theme.liquidGlassIfActive
 import com.myplayer.app.ui.theme.liquidGlassPill
+import com.myplayer.app.myplayerfx.audio.AutoSenseTargetMode
 
 
 
@@ -602,6 +603,21 @@ fun MyPlayerAudioFxScreen(
     var dolbyAtmosMode by remember { mutableStateOf(MyPlayerAudioFxDspBridge.dolbyAtmosMode) }
     var atmosObjectSeparation by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.atmosObjectSeparation) }
     var atmosDomeImmersion by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.atmosDomeImmersion) }
+    var autoSenseEnabled by remember { mutableStateOf(MyPlayerAudioFxDspBridge.autoSenseEnabled) }
+    var autoSenseMode by remember { mutableStateOf(MyPlayerAudioFxDspBridge.autoSenseMode) }
+    var autoSenseTargetLufs by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.autoSenseTargetLufs) }
+    var autoSenseMaxBoostDb by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.autoSenseMaxBoostDb) }
+    var autoSenseLockedLabel by remember { mutableStateOf(MyPlayerAudioFxDspBridge.autoSenseLockedLabel) }
+    var liveAutoSenseLufs by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.liveAutoSenseMeasuredLufs) }
+    var liveAutoSenseGainDb by remember { mutableFloatStateOf(MyPlayerAudioFxDspBridge.liveAutoSenseAppliedGainDb) }
+
+    LaunchedEffect(autoSenseEnabled) {
+        while (autoSenseEnabled) {
+            liveAutoSenseLufs = MyPlayerAudioFxDspBridge.liveAutoSenseMeasuredLufs
+            liveAutoSenseGainDb = MyPlayerAudioFxDspBridge.liveAutoSenseAppliedGainDb
+            kotlinx.coroutines.delay(350L)
+        }
+    }
 
     // Sync any state change straight into the real-time DSP bridge!
     LaunchedEffect(
@@ -622,7 +638,8 @@ fun MyPlayerAudioFxScreen(
         customBands,
         eightDEnabled, eightDRotationSpeedHz, eightDDepth, eightDReverbLevel,
         volumeExponent, volumeLimit,
-        dolbyAtmosMode, atmosObjectSeparation, atmosDomeImmersion
+        dolbyAtmosMode, atmosObjectSeparation, atmosDomeImmersion,
+        autoSenseEnabled, autoSenseMode, autoSenseTargetLufs, autoSenseMaxBoostDb, autoSenseLockedLabel
     ) {
         MyPlayerAudioFxDspBridge.reverbDry = reverbDry
         MyPlayerAudioFxDspBridge.reverbWidth = reverbWidth
@@ -661,6 +678,11 @@ fun MyPlayerAudioFxScreen(
         MyPlayerAudioFxDspBridge.dolbyAtmosMode = dolbyAtmosMode
         MyPlayerAudioFxDspBridge.atmosObjectSeparation = atmosObjectSeparation
         MyPlayerAudioFxDspBridge.atmosDomeImmersion = atmosDomeImmersion
+        MyPlayerAudioFxDspBridge.autoSenseEnabled = autoSenseEnabled
+        MyPlayerAudioFxDspBridge.autoSenseMode = autoSenseMode
+        MyPlayerAudioFxDspBridge.autoSenseTargetLufs = autoSenseTargetLufs
+        MyPlayerAudioFxDspBridge.autoSenseMaxBoostDb = autoSenseMaxBoostDb
+        MyPlayerAudioFxDspBridge.autoSenseLockedLabel = autoSenseLockedLabel
         MyPlayerAudioFxDspBridge.syncFromUiState(myplayerState, selectedLoudnessPreset)
         MyPlayerAudioFxDspBridge.saveFineTune(fxContext)
     }
@@ -2931,6 +2953,143 @@ fun MyPlayerAudioFxScreen(
 
 
                     )
+
+                    Spacer(Modifier.height(14.dp))
+
+                    // ── Auto-Sense Loudness Match (Real-Time dB / LUFS Matcher) ──
+                    Surface(
+                        shape = themeShape(20.dp),
+                        color = if (autoSenseEnabled) MyPlayerAccentGreen.copy(alpha = 0.08f) else MyPlayerSurfaceHigh,
+                        border = BorderStroke(
+                            width = if (autoSenseEnabled) 1.5.dp else 1.dp,
+                            color = if (autoSenseEnabled) MyPlayerAccentGreen.copy(alpha = 0.65f) else MyPlayerCardBorder
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            MyPlayerSwitchRow(
+                                title = "Auto-Sense Loudness Match",
+                                subtitle = "Auto-boosts quiet songs & tames loud songs to match your preferred dB level",
+                                checked = autoSenseEnabled,
+                                onCheckedChange = { autoSenseEnabled = it }
+                            )
+
+                            if (autoSenseEnabled) {
+                                // Live LUFS & Gain Adjustment Readout Pill
+                                val targetShow = if (autoSenseMode == AutoSenseTargetMode.USER_LOCK) {
+                                    autoSenseTargetLufs
+                                } else {
+                                    autoSenseMode.defaultTargetLufs
+                                }
+                                val gainPrefix = if (liveAutoSenseGainDb >= 0f) "+" else ""
+                                Surface(
+                                    shape = themeShape(12.dp),
+                                    color = MyPlayerSurface,
+                                    border = BorderStroke(1.dp, MyPlayerCardBorder),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Song: ${"%.1f".format(liveAutoSenseLufs)} LUFS  •  Target: ${"%.1f".format(targetShow)}",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MyPlayerTextSecondary
+                                        )
+                                        Text(
+                                            text = "${gainPrefix}${"%.1f".format(liveAutoSenseGainDb)} dB",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = MyPlayerAccentGreen
+                                        )
+                                    }
+                                }
+
+                                // 4 Target Mode Chips
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(AutoSenseTargetMode.entries) { mode ->
+                                        val selected = autoSenseMode == mode
+                                        Surface(
+                                            shape = themeShape(18.dp),
+                                            color = if (selected) MyPlayerAccentGreen else MyPlayerSurface,
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (selected) MyPlayerAccentGreen else MyPlayerCardBorder
+                                            ),
+                                            modifier = Modifier.clickable {
+                                                autoSenseMode = mode
+                                                if (mode != AutoSenseTargetMode.USER_LOCK) {
+                                                    autoSenseTargetLufs = mode.defaultTargetLufs
+                                                }
+                                            }
+                                        ) {
+                                            Text(
+                                                text = mode.label,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (selected) MyPlayerBlack else MyPlayerTextPrimary,
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Text(
+                                    text = if (autoSenseMode == AutoSenseTargetMode.USER_LOCK && !autoSenseLockedLabel.isNullOrBlank()) {
+                                        "Locked to \"$autoSenseLockedLabel\" (${"%.1f".format(autoSenseTargetLufs)} LUFS)"
+                                    } else {
+                                        autoSenseMode.subtitle
+                                    },
+                                    fontSize = 11.sp,
+                                    color = MyPlayerTextSecondary
+                                )
+
+                                // 1-Tap "Lock Current Song Level" button
+                                OutlinedButton(
+                                    onClick = {
+                                        val locked = MyPlayerAudioFxDspBridge.lockCurrentSongLoudness(fxContext)
+                                        autoSenseEnabled = true
+                                        autoSenseMode = AutoSenseTargetMode.USER_LOCK
+                                        autoSenseTargetLufs = locked
+                                        autoSenseLockedLabel = null
+                                    },
+                                    shape = themeShape(14.dp),
+                                    border = BorderStroke(1.dp, MyPlayerAccentGreen),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.GraphicEq,
+                                        contentDescription = null,
+                                        tint = MyPlayerAccentGreen,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = "Lock Current Song's Loudness (${"%.1f".format(liveAutoSenseLufs)} LUFS)",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MyPlayerTextPrimary
+                                    )
+                                }
+
+                                MyPlayerLabeledSlider(
+                                    label = "Max Quiet-Song Boost",
+                                    valueText = "+${"%.1f".format(autoSenseMaxBoostDb)} dB",
+                                    value = autoSenseMaxBoostDb,
+                                    valueRange = 0f..12f,
+                                    onValueChange = { autoSenseMaxBoostDb = it }
+                                )
+                            }
+                        }
+                    }
 
 
 

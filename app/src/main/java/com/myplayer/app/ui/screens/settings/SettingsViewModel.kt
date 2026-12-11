@@ -345,6 +345,55 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    val zeroVolumeAutoPause = settingsDataStore.zeroVolumeAutoPause
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val resumeOnBluetoothConnect = settingsDataStore.resumeOnBluetoothConnect
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val sleepTimerFadeSeconds = settingsDataStore.sleepTimerFadeSeconds
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 45)
+
+    val sleepTimerStopAfterSong = settingsDataStore.sleepTimerStopAfterSong
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val sleepTimerScheduleEnabled = settingsDataStore.sleepTimerScheduleEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val sleepTimerScheduleMode = settingsDataStore.sleepTimerScheduleMode
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "daily")
+
+    val sleepTimerScheduleTime = settingsDataStore.sleepTimerScheduleTime
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "22:30")
+
+    val sleepTimerScheduleMinutes = settingsDataStore.sleepTimerScheduleMinutes
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 30)
+
+    fun setZeroVolumeAutoPause(enabled: Boolean) {
+        viewModelScope.launch { settingsDataStore.setZeroVolumeAutoPause(enabled) }
+    }
+
+    fun setResumeOnBluetoothConnect(enabled: Boolean) {
+        viewModelScope.launch { settingsDataStore.setResumeOnBluetoothConnect(enabled) }
+    }
+
+    fun setSleepTimerFadeSeconds(seconds: Int) {
+        viewModelScope.launch { settingsDataStore.setSleepTimerFadeSeconds(seconds) }
+    }
+
+    fun setSleepTimerStopAfterSong(enabled: Boolean) {
+        viewModelScope.launch { settingsDataStore.setSleepTimerStopAfterSong(enabled) }
+    }
+
+    fun updateSleepTimerSchedule(enabled: Boolean, mode: String, timeHHmm: String, minutes: Int) {
+        viewModelScope.launch {
+            settingsDataStore.setSleepTimerScheduleEnabled(enabled)
+            settingsDataStore.setSleepTimerScheduleMode(mode)
+            settingsDataStore.setSleepTimerScheduleTime(timeHHmm)
+            settingsDataStore.setSleepTimerScheduleMinutes(minutes)
+        }
+    }
+
     fun setUserName(name: String) {
         viewModelScope.launch {
             settingsDataStore.setUserName(name)

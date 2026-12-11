@@ -1,0 +1,159 @@
+package com.myplayer.app.playback
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.database.ContentObserver
+import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import androidx.core.content.ContextCompat
+import kotlin.math.ceil
+
+/**
+ * Pure unit-testable state machine preventing spurious auto-pause/auto-resume loops.
+ */
+class ZeroVolumeGate {
+    enum class Action { NONE, PAUSE, RESUME }
+
+    private var lastIsZero: Boolean? = null
+    var pausedByZeroVolume: Boolean = false
+        private set
+
+    fun onVolumeSample(
+        volume: Int,
+        isMuted: Boolean,
+        isPlaying: Boolean,
+        isCasting: Boolean
+    ): Action {
+        val nowZero = volume <= 0 || isMuted
+        val prevZero = lastIsZero
+        lastIsZero = nowZero
+
+        if (prevZero == null) return Action.NONE
+        if (isCasting) {
+            if (!nowZero) pausedByZeroVolume = false
+            return Action.NONE
+        }
+        if (!prevZero && nowZero) {
+            return if (isPlaying) {
+                pausedByZeroVolume = true
+                Action.PAUSE
+            } else {
+                Action.NONE
+            }
+        }
+        if (prevZero && !nowZero && pausedByZeroVolume) {
+            pausedByZeroVolume = false
+            return if (!isPlaying) Action.RESUME else Action.NONE
+        }
+        return Action.NONE
+    }
+
+    /** Clears pending auto-resume whenever the user manually plays, pauses, skips, or changes route. */
+    fun onManualAction() {
+        pausedByZeroVolume = false
+    }
+
+    fun reset() {
+        lastIsZero = null
+        pausedByZeroVolume = false
+    }
+}
+
+/**
+ * Dual-signal (ContentObserver + VOLUME_CHANGED_ACTION) observer that auto-pauses playback when
+ * media volume hits 0 and cleanly auto-resumes when volume is turned back up.
+ */
+class ZeroVolumePlaybackObserver(
+    private val context: Context,
+    private val isEnabled: () -> Boolean,
+    private val isPlaying: () -> Boolean,
+    private val isCasting: () -> Boolean,
+    private val onAutoPause: () -> Unit,
+    private val onAutoResume: () -> Unit
+) {
+    companion object {
+        private const val ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
+        private const val EXTRA_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
+    }
+
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val gate = ZeroVolumeGate()
+    private var registered = false
+
+    private val settingsObserver = object : ContentObserver(mainHandler) {
+        override fun onChange(selfChange: Boolean) {
+            evaluateCurrentVolume()
+        }
+    }
+
+    private val volumeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            if (intent?.action != ACTION_VOLUME_CHANGED) return
+            val stream = intent.getIntExtra(EXTRA_STREAM_TYPE, AudioManager.STREAM_MUSIC)
+            if (stream != AudioManager.STREAM_MUSIC) return
+            evaluateCurrentVolume()
+        }
+    }
+
+    fun start() {
+        if (registered) return
+        registered = true
+        gate.reset()
+        runCatching {
+            context.contentResolver.registerContentObserver(
+                Settings.System.CONTENT_URI,
+                true,
+                settingsObserver
+            )
+            val filter = IntentFilter(ACTION_VOLUME_CHANGED)
+            ContextCompat.registerReceiver(
+                context,
+                volumeReceiver,
+                filter,
+                ContextCompat.RECEIVER_EXPORTED
+            )
+        }
+        // Establish initial baseline without triggering pause/resume on startup
+        evaluateCurrentVolume()
+    }
+
+    fun stop() {
+        if (!registered) return
+        registered = false
+        gate.reset()
+        runCatching { context.contentResolver.unregisterContentObserver(settingsObserver) }
+        runCatching { context.unregisterReceiver(volumeReceiver) }
+    }
+
+    fun onManualPlaybackAction() {
+        gate.onManualAction()
+    }
+
+    private fun evaluateCurrentVolume() {
+        val am = audioManager ?: return
+        if (!isEnabled()) {
+            gate.onManualAction()
+            return
+        }
+        val currentVol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val isMuted = runCatching { am.isStreamMute(AudioManager.STREAM_MUSIC) }.getOrDefault(false)
+        when (gate.onVolumeSample(currentVol, isMuted, isPlaying(), isCasting())) {
+            ZeroVolumeGate.Action.PAUSE -> onAutoPause()
+            ZeroVolumeGate.Action.RESUME -> {
+                // Ensure resumed playback lands at least at a 10% audible floor
+                val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                val minAudible = ceil(maxVol * 0.10).toInt().coerceIn(1, maxVol)
+                if (currentVol < minAudible && !isMuted) {
+                    runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, minAudible, 0) }
+                }
+                onAutoResume()
+            }
+            ZeroVolumeGate.Action.NONE -> Unit
+        }
+    }
+}
