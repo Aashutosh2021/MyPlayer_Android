@@ -6,14 +6,9 @@ import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.Typeface
 import android.net.Uri
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.ForegroundColorSpan
-import android.text.style.StyleSpan
-import android.view.View
 import android.widget.RemoteViews
+import androidx.media3.common.Player
 import com.myplayer.app.MainActivity
 import com.myplayer.app.R
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -23,17 +18,20 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * Shared AppWidgetProvider logic for MyPlayer's 4x1 Pill, 2x2 Square, and 4x2 Wide widgets.
+ * Shared AppWidgetProvider logic for MyPlayer's 4x1 Compact, 2x2 Square, and 4x2 Wide widgets.
+ * Renders album-art-adaptive blurred cards, dynamic accent circular transport controls,
+ * and circular/linear playback progress indicators.
  */
 abstract class BaseMyPlayerWidgetProvider : AppWidgetProvider() {
 
+    enum class WidgetStyle {
+        PILL_4X1,
+        SQUARE_2X2,
+        WIDE_4X2
+    }
+
     protected abstract val layoutResId: Int
-    protected abstract val artworkSizeDp: Int
-    protected open val artworkHeightDp: Int
-        get() = artworkSizeDp
-    protected abstract val artworkRadiusDp: Float
-    protected open val supportsBadge: Boolean = true
-    protected open val useMiniPlayerStyle: Boolean = false
+    protected abstract val widgetStyle: WidgetStyle
 
     companion object {
         private val widgetErrorHandler = CoroutineExceptionHandler { _, _ -> }
@@ -47,30 +45,26 @@ abstract class BaseMyPlayerWidgetProvider : AppWidgetProvider() {
     ) {
         val app = context.applicationContext
         val snapshot = MyPlayerWidgetSnapshot.load(app)
-        val density = app.resources.displayMetrics.density
-        val widthPx = (artworkSizeDp * density).toInt().coerceIn(64, 320)
-        val heightPx = (artworkHeightDp * density).toInt().coerceIn(64, 320)
-        val radiusPx = artworkRadiusDp * density
+        val cachedRaw = MyPlayerWidgetArtworkLoader.getCachedRaw(snapshot.artUri)
 
-        val cachedBitmap = MyPlayerWidgetArtworkLoader.getCached(snapshot.artUri, widthPx, radiusPx, heightPx)
         appWidgetIds.forEach { widgetId ->
-            val views = buildViews(app, widgetId, snapshot, cachedBitmap)
+            val views = buildViews(app, widgetId, snapshot, cachedRaw)
             appWidgetManager.updateAppWidget(widgetId, views)
         }
 
         val artUri = snapshot.artUri
-        if (cachedBitmap == null && !artUri.isNullOrBlank()) {
+        if (cachedRaw == null && !artUri.isNullOrBlank()) {
             // goAsync() returns null when onUpdate() is invoked directly (e.g. via refreshAllWidgets)
             // outside an active system BroadcastReceiver dispatch.
             val pendingResult: PendingResult? = runCatching { goAsync() }.getOrNull()
             scope.launch {
                 try {
-                    val fetched = MyPlayerWidgetArtworkLoader.loadRounded(app, artUri, widthPx, radiusPx, heightPx)
-                    if (fetched != null) {
+                    val fetchedRaw = MyPlayerWidgetArtworkLoader.loadRaw(app, artUri)
+                    if (fetchedRaw != null) {
                         val latest = MyPlayerWidgetSnapshot.load(app)
                         if (latest.artUri == artUri) {
                             appWidgetIds.forEach { widgetId ->
-                                val views = buildViews(app, widgetId, latest, fetched)
+                                val views = buildViews(app, widgetId, latest, fetchedRaw)
                                 appWidgetManager.updateAppWidget(widgetId, views)
                             }
                         }
@@ -88,61 +82,162 @@ abstract class BaseMyPlayerWidgetProvider : AppWidgetProvider() {
         context: Context,
         widgetId: Int,
         snapshot: MyPlayerWidgetSnapshotData,
-        artBitmap: Bitmap?
+        rawArt: Bitmap?
     ): RemoteViews {
         val views = RemoteViews(context.packageName, layoutResId)
+        val density = context.resources.displayMetrics.density.coerceIn(1f, 3.5f)
+        val accent = MyPlayerWidgetStyleRenderer.extractAccentColor(rawArt)
+        val progressFraction = if (snapshot.durationMs > 0L) {
+            (snapshot.positionMs.toFloat() / snapshot.durationMs.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+
+        // Clear static picker-preview circular backgrounds before applying dynamic accent bitmaps
+        views.setInt(R.id.widget_btn_prev, "setBackgroundResource", 0)
+        views.setInt(R.id.widget_btn_play_pause, "setBackgroundResource", 0)
+        views.setInt(R.id.widget_btn_next, "setBackgroundResource", 0)
+
+        // Track title (accent-tinted) & artist
         views.setTextViewText(R.id.widget_title, snapshot.title)
-        if (useMiniPlayerStyle && snapshot.hasTrack) {
-            val prefix = "by  "
-            val spannable = SpannableString("$prefix${snapshot.artist}").apply {
-                setSpan(ForegroundColorSpan(0xCCFFFFFF.toInt()), 0, prefix.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                setSpan(StyleSpan(Typeface.BOLD), prefix.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        views.setTextColor(R.id.widget_title, accent)
+        views.setTextViewText(R.id.widget_artist, snapshot.artist)
+
+        val playIcon = if (snapshot.isPlaying) {
+            MyPlayerWidgetStyleRenderer.TransportIcon.PAUSE
+        } else {
+            MyPlayerWidgetStyleRenderer.TransportIcon.PLAY
+        }
+
+        when (widgetStyle) {
+            WidgetStyle.SQUARE_2X2 -> {
+                val bgBmp = MyPlayerWidgetStyleRenderer.renderCardBackground(
+                    source = rawArt,
+                    widthPx = 280,
+                    heightPx = 280,
+                    cornerRadiusPx = 30f,
+                    accentColor = accent,
+                    blurLevel = 1
+                )
+                views.setImageViewBitmap(R.id.widget_bg, bgBmp)
+
+                val smallBtnPx = (34f * density).toInt().coerceIn(56, 112)
+                val playBtnPx = (54f * density).toInt().coerceIn(88, 168)
+                views.setImageViewBitmap(
+                    R.id.widget_btn_prev,
+                    MyPlayerWidgetStyleRenderer.renderCircleTransportButton(
+                        smallBtnPx, accent, MyPlayerWidgetStyleRenderer.TransportIcon.PREV
+                    )
+                )
+                views.setImageViewBitmap(
+                    R.id.widget_btn_play_pause,
+                    MyPlayerWidgetStyleRenderer.renderCircleTransportButton(
+                        playBtnPx, accent, playIcon, progressRingFraction = progressFraction
+                    )
+                )
+                views.setImageViewBitmap(
+                    R.id.widget_btn_next,
+                    MyPlayerWidgetStyleRenderer.renderCircleTransportButton(
+                        smallBtnPx, accent, MyPlayerWidgetStyleRenderer.TransportIcon.NEXT
+                    )
+                )
+
+                bindRepeatAndShuffle(context, views, widgetId, snapshot, accent, (24f * density).toInt())
+
+                views.setImageViewBitmap(
+                    R.id.widget_progress_bar,
+                    MyPlayerWidgetStyleRenderer.renderLinearProgressBar(
+                        widthPx = 240,
+                        heightPx = 10,
+                        progressFraction = progressFraction,
+                        accentColor = accent
+                    )
+                )
             }
-            views.setTextViewText(R.id.widget_artist, spannable)
-        } else {
-            views.setTextViewText(R.id.widget_artist, snapshot.artist)
-        }
 
-        val playIconRes = when {
-            useMiniPlayerStyle && snapshot.isPlaying -> R.drawable.ic_widget_pause_purple
-            useMiniPlayerStyle -> R.drawable.ic_widget_play_purple
-            snapshot.isPlaying -> R.drawable.ic_widget_pause
-            else -> R.drawable.ic_widget_play
-        }
-        views.setImageViewResource(R.id.widget_btn_play_pause, playIconRes)
+            WidgetStyle.WIDE_4X2 -> {
+                val bgBmp = MyPlayerWidgetStyleRenderer.renderCardBackground(
+                    source = rawArt,
+                    widthPx = 360,
+                    heightPx = 210,
+                    cornerRadiusPx = 28f,
+                    accentColor = accent,
+                    blurLevel = 2
+                )
+                views.setImageViewBitmap(R.id.widget_bg, bgBmp)
 
-        if (useMiniPlayerStyle) {
-            views.setProgressBar(
-                R.id.widget_progress,
-                1000,
-                MyPlayerWidgetSnapshot.progressThousandths(snapshot.positionMs, snapshot.durationMs),
-                false
-            )
-            views.setTextViewText(R.id.widget_time_current, MyPlayerWidgetSnapshot.formatTime(snapshot.positionMs))
-            views.setTextViewText(R.id.widget_time_total, MyPlayerWidgetSnapshot.formatTime(snapshot.durationMs))
-            views.setOnClickPendingIntent(
-                R.id.widget_btn_shuffle,
-                actionPendingIntent(context, widgetId, 4, MyPlayerWidgetActionReceiver.ACTION_SHUFFLE)
-            )
-            views.setOnClickPendingIntent(
-                R.id.widget_btn_repeat,
-                actionPendingIntent(context, widgetId, 5, MyPlayerWidgetActionReceiver.ACTION_REPEAT)
-            )
-        }
+                val artRingPx = (86f * density).toInt().coerceIn(130, 220)
+                views.setImageViewBitmap(
+                    R.id.widget_art,
+                    MyPlayerWidgetStyleRenderer.renderCircularArtWithProgress(
+                        source = rawArt,
+                        sizePx = artRingPx,
+                        progressFraction = progressFraction,
+                        accentColor = accent
+                    )
+                )
 
-        if (artBitmap != null) {
-            views.setImageViewBitmap(R.id.widget_art, artBitmap)
-        } else {
-            views.setImageViewResource(R.id.widget_art, R.drawable.ic_widget_note)
-        }
+                val playBtnPx = (44f * density).toInt().coerceIn(72, 140)
+                val smallBtnPx = (34f * density).toInt().coerceIn(56, 112)
+                views.setImageViewBitmap(
+                    R.id.widget_btn_play_pause,
+                    MyPlayerWidgetStyleRenderer.renderCircleTransportButton(playBtnPx, accent, playIcon)
+                )
+                views.setImageViewBitmap(
+                    R.id.widget_btn_prev,
+                    MyPlayerWidgetStyleRenderer.renderCircleTransportButton(
+                        smallBtnPx, accent, MyPlayerWidgetStyleRenderer.TransportIcon.PREV
+                    )
+                )
+                views.setImageViewBitmap(
+                    R.id.widget_btn_next,
+                    MyPlayerWidgetStyleRenderer.renderCircleTransportButton(
+                        smallBtnPx, accent, MyPlayerWidgetStyleRenderer.TransportIcon.NEXT
+                    )
+                )
 
-        if (supportsBadge) {
-            val badgeText = if (snapshot.hasTrack) "NOW PLAYING" else ""
-            if (badgeText.isNotEmpty()) {
-                views.setViewVisibility(R.id.widget_badge, View.VISIBLE)
-                views.setTextViewText(R.id.widget_badge, badgeText)
-            } else {
-                views.setViewVisibility(R.id.widget_badge, View.GONE)
+                bindRepeatAndShuffle(context, views, widgetId, snapshot, accent, (28f * density).toInt())
+            }
+
+            WidgetStyle.PILL_4X1 -> {
+                val bgBmp = MyPlayerWidgetStyleRenderer.renderCardBackground(
+                    source = rawArt,
+                    widthPx = 360,
+                    heightPx = 108,
+                    cornerRadiusPx = 24f,
+                    accentColor = accent,
+                    blurLevel = 1
+                )
+                views.setImageViewBitmap(R.id.widget_bg, bgBmp)
+
+                val smallBtnPx = (32f * density).toInt().coerceIn(52, 108)
+                val playBtnPx = (42f * density).toInt().coerceIn(68, 136)
+                views.setImageViewBitmap(
+                    R.id.widget_btn_prev,
+                    MyPlayerWidgetStyleRenderer.renderCircleTransportButton(
+                        smallBtnPx, accent, MyPlayerWidgetStyleRenderer.TransportIcon.PREV
+                    )
+                )
+                views.setImageViewBitmap(
+                    R.id.widget_btn_play_pause,
+                    MyPlayerWidgetStyleRenderer.renderCircleTransportButton(playBtnPx, accent, playIcon)
+                )
+                views.setImageViewBitmap(
+                    R.id.widget_btn_next,
+                    MyPlayerWidgetStyleRenderer.renderCircleTransportButton(
+                        smallBtnPx, accent, MyPlayerWidgetStyleRenderer.TransportIcon.NEXT
+                    )
+                )
+
+                views.setImageViewBitmap(
+                    R.id.widget_progress_bar,
+                    MyPlayerWidgetStyleRenderer.renderLinearProgressBar(
+                        widthPx = 320,
+                        heightPx = 10,
+                        progressFraction = progressFraction,
+                        accentColor = accent
+                    )
+                )
             }
         }
 
@@ -163,6 +258,44 @@ abstract class BaseMyPlayerWidgetProvider : AppWidgetProvider() {
             actionPendingIntent(context, widgetId, 3, MyPlayerWidgetActionReceiver.ACTION_NEXT)
         )
         return views
+    }
+
+    private fun bindRepeatAndShuffle(
+        context: Context,
+        views: RemoteViews,
+        widgetId: Int,
+        snapshot: MyPlayerWidgetSnapshotData,
+        accent: Int,
+        iconSizePx: Int
+    ) {
+        val mutedAccent = MyPlayerWidgetStyleRenderer.setAlpha(accent, 0x7A)
+        val repeatActive = snapshot.repeatMode != Player.REPEAT_MODE_OFF
+        val repeatRes = if (snapshot.repeatMode == Player.REPEAT_MODE_ONE) {
+            R.drawable.ic_widget_repeat_one
+        } else {
+            R.drawable.ic_widget_repeat
+        }
+        views.setImageViewBitmap(
+            R.id.widget_btn_repeat,
+            MyPlayerWidgetStyleRenderer.renderTintedDrawable(
+                context, repeatRes, iconSizePx, if (repeatActive) accent else mutedAccent
+            )
+        )
+        views.setImageViewBitmap(
+            R.id.widget_btn_shuffle,
+            MyPlayerWidgetStyleRenderer.renderTintedDrawable(
+                context, R.drawable.ic_widget_shuffle, iconSizePx,
+                if (snapshot.shuffleEnabled) accent else mutedAccent
+            )
+        )
+        views.setOnClickPendingIntent(
+            R.id.widget_btn_shuffle,
+            actionPendingIntent(context, widgetId, 4, MyPlayerWidgetActionReceiver.ACTION_SHUFFLE)
+        )
+        views.setOnClickPendingIntent(
+            R.id.widget_btn_repeat,
+            actionPendingIntent(context, widgetId, 5, MyPlayerWidgetActionReceiver.ACTION_REPEAT)
+        )
     }
 
     private fun openNowPlayingPendingIntent(context: Context, widgetId: Int): PendingIntent {

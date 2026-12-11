@@ -4,22 +4,15 @@ import com.myplayer.app.R
 
 class MyPlayerPillWidgetProvider : BaseMyPlayerWidgetProvider() {
     override val layoutResId: Int = R.layout.widget_myplayer_pill
-    override val artworkSizeDp: Int = 44
-    override val artworkRadiusDp: Float = 22f
-    override val supportsBadge: Boolean = false
+    override val widgetStyle: WidgetStyle = WidgetStyle.PILL_4X1
 }
 
 class MyPlayerSquareWidgetProvider : BaseMyPlayerWidgetProvider() {
     override val layoutResId: Int = R.layout.widget_myplayer_square
-    override val artworkSizeDp: Int = 52
-    override val artworkRadiusDp: Float = 14f
+    override val widgetStyle: WidgetStyle = WidgetStyle.SQUARE_2X2
 }
 
 class MyPlayerWideWidgetProvider : BaseMyPlayerWidgetProvider() {
     override val layoutResId: Int = R.layout.widget_myplayer_wide
-    override val artworkSizeDp: Int = 102
-    override val artworkHeightDp: Int = 70
-    override val artworkRadiusDp: Float = 18f
-    override val supportsBadge: Boolean = false
-    override val useMiniPlayerStyle: Boolean = true
+    override val widgetStyle: WidgetStyle = WidgetStyle.WIDE_4X2
 }

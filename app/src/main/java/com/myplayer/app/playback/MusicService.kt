@@ -247,12 +247,14 @@ class MusicService : MediaSessionService() {
             }
             getSharedPreferences("playback_preferences", Context.MODE_PRIVATE)
                 .edit().putInt("playback_repeat_mode", repeatMode).apply()
+            syncWidgetAndTileSnapshot(runCatching { player.isPlaying }.getOrDefault(false))
         }
 
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
             super.onShuffleModeEnabledChanged(shuffleModeEnabled)
             getSharedPreferences("playback_preferences", Context.MODE_PRIVATE)
                 .edit().putBoolean("playback_shuffle_mode", shuffleModeEnabled).apply()
+            syncWidgetAndTileSnapshot(runCatching { player.isPlaying }.getOrDefault(false))
         }
 
         override fun onAudioSessionIdChanged(audioSessionId: Int) {
@@ -937,7 +939,9 @@ class MusicService : MediaSessionService() {
                     artUri = art,
                     isPlaying = playing,
                     positionMs = positionMs,
-                    durationMs = durationMs
+                    durationMs = durationMs,
+                    shuffleEnabled = runCatching { player.shuffleModeEnabled }.getOrDefault(false),
+                    repeatMode = runCatching { player.repeatMode }.getOrDefault(Player.REPEAT_MODE_OFF)
                 )
             }
         }
@@ -958,7 +962,9 @@ class MusicService : MediaSessionService() {
             artUri = local?.albumArt ?: online?.thumbnailUrl,
             isPlaying = playing,
             positionMs = positionMs,
-            durationMs = durationMs
+            durationMs = durationMs,
+            shuffleEnabled = runCatching { player.shuffleModeEnabled }.getOrDefault(false),
+            repeatMode = runCatching { player.repeatMode }.getOrDefault(Player.REPEAT_MODE_OFF)
         )
     }
 

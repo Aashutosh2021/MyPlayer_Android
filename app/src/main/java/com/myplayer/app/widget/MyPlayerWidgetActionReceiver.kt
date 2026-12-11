@@ -118,7 +118,9 @@ class MyPlayerWidgetActionReceiver : BroadcastReceiver() {
                                 artUri = snap.artUri,
                                 isPlaying = controller.isPlaying,
                                 positionMs = controller.currentPosition.coerceAtLeast(0L),
-                                durationMs = controller.duration.takeIf { it > 0L } ?: snap.durationMs
+                                durationMs = controller.duration.takeIf { it > 0L } ?: snap.durationMs,
+                                shuffleEnabled = controller.shuffleModeEnabled,
+                                repeatMode = controller.repeatMode
                             )
                             refreshAllWidgets(app)
                         }

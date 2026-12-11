@@ -14,7 +14,9 @@ data class MyPlayerWidgetSnapshotData(
     val isPlaying: Boolean = false,
     val hasTrack: Boolean = false,
     val positionMs: Long = 0L,
-    val durationMs: Long = 0L
+    val durationMs: Long = 0L,
+    val shuffleEnabled: Boolean = false,
+    val repeatMode: Int = 0
 )
 
 object MyPlayerWidgetSnapshot {
@@ -26,6 +28,8 @@ object MyPlayerWidgetSnapshot {
     private const val KEY_HAS_TRACK = "has_track"
     private const val KEY_POSITION_MS = "position_ms"
     private const val KEY_DURATION_MS = "duration_ms"
+    private const val KEY_SHUFFLE_ENABLED = "shuffle_enabled"
+    private const val KEY_REPEAT_MODE = "repeat_mode"
 
     const val ACTION_REFRESH_WIDGETS = "com.myplayer.app.widget.ACTION_REFRESH"
 
@@ -39,7 +43,9 @@ object MyPlayerWidgetSnapshot {
             isPlaying = sp.getBoolean(KEY_IS_PLAYING, false),
             hasTrack = hasTrack,
             positionMs = sp.getLong(KEY_POSITION_MS, 0L).coerceAtLeast(0L),
-            durationMs = sp.getLong(KEY_DURATION_MS, 0L).coerceAtLeast(0L)
+            durationMs = sp.getLong(KEY_DURATION_MS, 0L).coerceAtLeast(0L),
+            shuffleEnabled = sp.getBoolean(KEY_SHUFFLE_ENABLED, false),
+            repeatMode = sp.getInt(KEY_REPEAT_MODE, 0)
         )
     }
 
@@ -50,7 +56,9 @@ object MyPlayerWidgetSnapshot {
         artUri: String?,
         isPlaying: Boolean,
         positionMs: Long = 0L,
-        durationMs: Long = 0L
+        durationMs: Long = 0L,
+        shuffleEnabled: Boolean? = null,
+        repeatMode: Int? = null
     ) {
         val app = context.applicationContext
         val cleanTitle = title?.trim()?.takeIf { it.isNotEmpty() } ?: "MyPlayer"
@@ -62,12 +70,17 @@ object MyPlayerWidgetSnapshot {
         val safePos = positionMs.coerceAtLeast(0L)
 
         val prev = load(app)
+        val resolvedShuffle = shuffleEnabled ?: prev.shuffleEnabled
+        val resolvedRepeat = repeatMode ?: prev.repeatMode
+
         if (prev.title == cleanTitle &&
             prev.artist == cleanArtist &&
             prev.artUri == cleanArt &&
             prev.isPlaying == isPlaying &&
             prev.hasTrack == hasTrack &&
             prev.durationMs == safeDur &&
+            prev.shuffleEnabled == resolvedShuffle &&
+            prev.repeatMode == resolvedRepeat &&
             kotlin.math.abs(prev.positionMs - safePos) < 2_000L
         ) {
             return
@@ -81,6 +94,8 @@ object MyPlayerWidgetSnapshot {
             .putBoolean(KEY_HAS_TRACK, hasTrack)
             .putLong(KEY_POSITION_MS, safePos)
             .putLong(KEY_DURATION_MS, safeDur)
+            .putBoolean(KEY_SHUFFLE_ENABLED, resolvedShuffle)
+            .putInt(KEY_REPEAT_MODE, resolvedRepeat)
             .apply()
 
         app.sendBroadcast(
