@@ -2,7 +2,9 @@ package com.myplayer.app.stems.ui
 
 import com.myplayer.app.ui.theme.liquidGlassIfActive
 
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -22,12 +25,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
-import android.widget.Toast
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -37,6 +40,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,7 +50,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,6 +64,9 @@ import com.myplayer.app.stems.model.StemMixPreset
 import com.myplayer.app.stems.model.StemMixState
 import com.myplayer.app.stems.model.StemModelTier
 import com.myplayer.app.stems.model.StemSeparationState
+import com.myplayer.app.stems.model.StemSpatial8dConfig
+import com.myplayer.app.stems.model.StemSpatialMotionMode
+import com.myplayer.app.stems.model.StemSpatialTelemetry
 import com.myplayer.app.stems.model.StemType
 import com.myplayer.app.ui.myplayer.MyPlayerAccentGreen
 import com.myplayer.app.ui.myplayer.MyPlayerCardBorder
@@ -68,10 +79,12 @@ import com.myplayer.app.ui.theme.ThemeState
 import com.myplayer.app.ui.theme.contrastInkFor
 import com.myplayer.app.ui.theme.themeCircleOrSquare
 import com.myplayer.app.ui.theme.themeShape
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * On-Device 4-Stem Mixer Card (Vocals, Drums, Bass, Music & BG).
+ * On-Device 4-Stem Mixer Card (Vocals, Drums, Bass, Music & BG) with integrated
+ * 3D / 8D Binaural Spatial Audio controls for earbuds, earphones, and IEMs.
  *
  * IMPORTANT: Intentionally does NOT apply its own `verticalScroll` so it can be embedded safely
  * inside [StemStudioScreen]'s scrollable Column without triggering Compose's nested-scroll
@@ -90,6 +103,8 @@ fun StemMixerBottomSheet(
     val context = LocalContext.current
     val state by viewModel.separationState.collectAsState()
     val mixState by viewModel.mixState.collectAsState()
+    val spatialConfig by viewModel.spatial8dConfig.collectAsState()
+    val spatialTelemetry by viewModel.spatialTelemetry.collectAsState()
     val isPlaying by viewModel.isPlaying.collectAsState()
     val positionMs by viewModel.positionMs.collectAsState()
     val durationMs by viewModel.durationMs.collectAsState()
@@ -444,6 +459,18 @@ fun StemMixerBottomSheet(
                         )
                     }
 
+                    // 3D / 8D Binaural Spatial Audio Card (Optimized for Earbuds, Earphones & IEMs)
+                    StemSpatial8dCard(
+                        config = spatialConfig,
+                        telemetry = spatialTelemetry,
+                        mixState = mixState,
+                        onToggleEnabled = { viewModel.setSpatial8dEnabled(it) },
+                        onSelectMode = { viewModel.setSpatial8dMode(it) },
+                        onSpeedChange = { viewModel.setSpatial8dSpeed(it) },
+                        onDepthChange = { viewModel.setSpatial8dDepth(it) },
+                        onRoomChange = { viewModel.setSpatial8dRoomAmbience(it) }
+                    )
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -486,6 +513,404 @@ fun StemMixerBottomSheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun StemSpatial8dCard(
+    config: StemSpatial8dConfig,
+    telemetry: StemSpatialTelemetry,
+    mixState: StemMixState,
+    onToggleEnabled: (Boolean) -> Unit,
+    onSelectMode: (StemSpatialMotionMode) -> Unit,
+    onSpeedChange: (Float) -> Unit,
+    onDepthChange: (Float) -> Unit,
+    onRoomChange: (Float) -> Unit
+) {
+    Surface(
+        shape = themeShape(16.dp),
+        color = if (config.enabled) MyPlayerAccentGreen.copy(alpha = 0.10f) else MyPlayerSurfaceHigh,
+        border = BorderStroke(
+            width = if (config.enabled) 1.5.dp else 1.dp,
+            color = if (config.enabled) MyPlayerAccentGreen else MyPlayerCardBorder
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(themeCircleOrSquare())
+                            .background(
+                                if (config.enabled) MyPlayerAccentGreen.copy(alpha = 0.24f)
+                                else MyPlayerSurface
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Headphones,
+                            contentDescription = "8D Spatial Audio",
+                            tint = if (config.enabled) MyPlayerAccentGreen else MyPlayerTextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Column {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "8D Spatial Audio",
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 14.sp,
+                                color = MyPlayerTextPrimary
+                            )
+                            if (config.enabled) {
+                                Surface(
+                                    shape = themeShape(6.dp),
+                                    color = MyPlayerAccentGreen
+                                ) {
+                                    Text(
+                                        text = telemetry.directionLabel,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = contrastInkFor(MyPlayerAccentGreen),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = "Best with Earbuds / IEMs • L↔R, Front↔Back & Overhead",
+                            fontSize = 11.sp,
+                            color = MyPlayerTextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Switch(
+                    checked = config.enabled,
+                    onCheckedChange = onToggleEnabled,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = contrastInkFor(MyPlayerAccentGreen),
+                        checkedTrackColor = MyPlayerAccentGreen,
+                        uncheckedThumbColor = MyPlayerTextSecondary,
+                        uncheckedTrackColor = MyPlayerSurface
+                    )
+                )
+            }
+
+            if (config.enabled) {
+                // Live 3D Head-Stage Radar showing Left/Right, Front/Back & Overhead elevation
+                StemSpatialRadarView(
+                    telemetry = telemetry,
+                    mixState = mixState
+                )
+
+                // Motion Pattern Selector
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(StemSpatialMotionMode.entries) { mode ->
+                        val selected = config.mode == mode
+                        Surface(
+                            shape = themeShape(14.dp),
+                            color = if (selected) MyPlayerAccentGreen else MyPlayerSurface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) MyPlayerAccentGreen else MyPlayerCardBorder
+                            ),
+                            modifier = Modifier.clickable { onSelectMode(mode) }
+                        ) {
+                            Text(
+                                text = mode.label,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (selected) contrastInkFor(MyPlayerAccentGreen) else MyPlayerTextPrimary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = config.mode.description,
+                    fontSize = 11.sp,
+                    color = MyPlayerTextSecondary
+                )
+
+                // Orbit Speed Slider
+                SpatialSliderRow(
+                    label = "Orbit Speed",
+                    valueLabel = String.format("%.2f Hz", config.speedHz),
+                    value = config.speedHz,
+                    valueRange = 0.04f..0.45f,
+                    onValueChange = onSpeedChange
+                )
+
+                // 3D Depth Slider (ITD / ILD / Front-Back / Overhead)
+                SpatialSliderRow(
+                    label = "3D Depth (L/R • F/B • Overhead)",
+                    valueLabel = "${(config.depth * 100).roundToInt()}%",
+                    value = config.depth,
+                    valueRange = 0.10f..1.0f,
+                    onValueChange = onDepthChange
+                )
+
+                // Room Ambience / Out-of-Head Externalization Slider
+                SpatialSliderRow(
+                    label = "IEM Room Space",
+                    valueLabel = "${(config.roomAmbience * 100).roundToInt()}%",
+                    value = config.roomAmbience,
+                    valueRange = 0f..1.0f,
+                    onValueChange = onRoomChange
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StemSpatialRadarView(
+    telemetry: StemSpatialTelemetry,
+    mixState: StemMixState
+) {
+    val ringColor = MyPlayerCardBorder
+    val accentColor = MyPlayerAccentGreen
+    val headColor = MyPlayerTextPrimary
+
+    Surface(
+        shape = themeShape(14.dp),
+        color = MyPlayerSurface,
+        border = BorderStroke(1.dp, MyPlayerCardBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(136.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val cx = size.width * 0.5f
+                    val cy = size.height * 0.5f
+                    val maxR = min(size.width, size.height) * 0.42f
+
+                    // Outer ear-level horizon ring
+                    drawCircle(
+                        color = ringColor.copy(alpha = 0.65f),
+                        radius = maxR,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 1.5f)
+                    )
+                    // Inner overhead dome ring
+                    drawCircle(
+                        color = accentColor.copy(alpha = 0.30f),
+                        radius = maxR * 0.52f,
+                        center = Offset(cx, cy),
+                        style = Stroke(
+                            width = 1.2f,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
+                        )
+                    )
+                    // Crosshairs (Left-Right & Front-Back axes)
+                    drawLine(
+                        color = ringColor.copy(alpha = 0.35f),
+                        start = Offset(cx - maxR, cy),
+                        end = Offset(cx + maxR, cy),
+                        strokeWidth = 1f
+                    )
+                    drawLine(
+                        color = ringColor.copy(alpha = 0.35f),
+                        start = Offset(cx, cy - maxR),
+                        end = Offset(cx, cy + maxR),
+                        strokeWidth = 1f
+                    )
+
+                    // Listener head center marker + nose indicator pointing Front (up)
+                    drawCircle(
+                        color = headColor.copy(alpha = 0.22f),
+                        radius = 11f,
+                        center = Offset(cx, cy)
+                    )
+                    drawCircle(
+                        color = headColor.copy(alpha = 0.85f),
+                        radius = 11f,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 1.8f)
+                    )
+                    drawCircle(
+                        color = accentColor,
+                        radius = 3.2f,
+                        center = Offset(cx, cy - 13f)
+                    )
+
+                    // Draw active stem orbs in 3D projection:
+                    // (x, -z) maps Left/Right and Front/Back; y (overhead height) scales glow & halo
+                    for (stem in StemType.ORDERED) {
+                        if (mixState.effectiveGain(stem) <= 0.01f) continue
+                        val pt = telemetry.positions[stem] ?: continue
+                        val px = cx + pt.x * maxR * 0.92f
+                        val py = cy - pt.z * maxR * 0.92f
+                        val stemColor = Color(stem.accentHex)
+                        val elevBoost = pt.y.coerceIn(0f, 1f)
+                        val orbRadius = 6.5f + elevBoost * 4.5f
+
+                        // Outer overhead halo
+                        drawCircle(
+                            color = stemColor.copy(alpha = 0.22f + elevBoost * 0.28f),
+                            radius = orbRadius + 5f + elevBoost * 5f,
+                            center = Offset(px, py)
+                        )
+                        // Core orb
+                        drawCircle(
+                            color = stemColor,
+                            radius = orbRadius,
+                            center = Offset(px, py)
+                        )
+                        // Bright top ring when stem rises overhead
+                        if (elevBoost > 0.35f) {
+                            drawCircle(
+                                color = Color.White.copy(alpha = elevBoost * 0.85f),
+                                radius = orbRadius + 2.5f,
+                                center = Offset(px, py),
+                                style = Stroke(width = 1.4f)
+                            )
+                        }
+                    }
+                }
+
+                // Cardinal direction labels
+                Text(
+                    text = "FRONT",
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MyPlayerTextSecondary,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+                Text(
+                    text = "BACK",
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MyPlayerTextSecondary,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+                Text(
+                    text = "L",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MyPlayerTextSecondary,
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 6.dp)
+                )
+                Text(
+                    text = "R",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MyPlayerTextSecondary,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 6.dp)
+                )
+            }
+
+            // Legend row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StemType.ORDERED.forEach { stem ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(themeCircleOrSquare())
+                                    .background(Color(stem.accentHex))
+                            )
+                            Text(
+                                text = stem.shortLabel,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MyPlayerTextSecondary
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = "Glow = Overhead",
+                    fontSize = 10.sp,
+                    color = MyPlayerTextSecondary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpatialSliderRow(
+    label: String,
+    valueLabel: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MyPlayerTextPrimary
+            )
+            Text(
+                text = valueLabel,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = MyPlayerAccentGreen
+            )
+        }
+        Slider(
+            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            colors = SliderDefaults.colors(
+                thumbColor = MyPlayerAccentGreen,
+                activeTrackColor = MyPlayerAccentGreen
+            )
+        )
     }
 }
 

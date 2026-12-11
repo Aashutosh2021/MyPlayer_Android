@@ -282,6 +282,12 @@ fun StemStudioScreen(
                             }
                         }
                     }
+
+                    Text(
+                        text = "Note: Stem separation works only with .mp3 or .m4a audio files.",
+                        fontSize = 11.sp,
+                        color = MyPlayerTextSecondary
+                    )
                 }
             }
 

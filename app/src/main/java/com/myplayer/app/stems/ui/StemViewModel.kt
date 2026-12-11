@@ -22,6 +22,9 @@ import com.myplayer.app.stems.model.StemMixPreset
 import com.myplayer.app.stems.model.StemMixState
 import com.myplayer.app.stems.model.StemModelTier
 import com.myplayer.app.stems.model.StemSeparationState
+import com.myplayer.app.stems.model.StemSpatial8dConfig
+import com.myplayer.app.stems.model.StemSpatialMotionMode
+import com.myplayer.app.stems.model.StemSpatialTelemetry
 import com.myplayer.app.stems.model.StemType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -46,6 +49,8 @@ class StemViewModel @Inject constructor(
 
     val separationState: StateFlow<StemSeparationState> = coordinator.state
     val mixState: StateFlow<StemMixState> = mixer.mixState
+    val spatial8dConfig: StateFlow<StemSpatial8dConfig> = mixer.spatial8dConfig
+    val spatialTelemetry: StateFlow<StemSpatialTelemetry> = mixer.spatialTelemetry
     val isPlaying: StateFlow<Boolean> = mixer.isPlaying
     val positionMs: StateFlow<Long> = mixer.positionMs
     val durationMs: StateFlow<Long> = mixer.durationMs
@@ -243,6 +248,12 @@ class StemViewModel @Inject constructor(
     fun toggleMute(type: StemType) = mixer.toggleMute(type)
     fun toggleSolo(type: StemType) = mixer.toggleSolo(type)
     fun applyPreset(preset: StemMixPreset) = mixer.applyPreset(preset)
+
+    fun setSpatial8dEnabled(enabled: Boolean) = mixer.setSpatial8dEnabled(enabled)
+    fun setSpatial8dMode(mode: StemSpatialMotionMode) = mixer.setSpatial8dMode(mode)
+    fun setSpatial8dSpeed(speedHz: Float) = mixer.setSpatial8dSpeed(speedHz)
+    fun setSpatial8dDepth(depth: Float) = mixer.setSpatial8dDepth(depth)
+    fun setSpatial8dRoomAmbience(roomAmbience: Float) = mixer.setSpatial8dRoomAmbience(roomAmbience)
 
     /**
      * Exports a single separated stem WAV file to `/Music/MyPlayer/Stems/` via MediaStore (API 29+)

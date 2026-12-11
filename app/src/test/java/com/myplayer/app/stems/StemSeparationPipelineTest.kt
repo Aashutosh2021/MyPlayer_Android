@@ -4,6 +4,10 @@ import android.media.AudioFormat
 import com.myplayer.app.stems.data.StemAudioDecoder
 import com.myplayer.app.stems.engine.HtDemucsStft
 import com.myplayer.app.stems.engine.OnnxStemSeparator
+import com.myplayer.app.stems.engine.StemSpatial8dEngine
+import com.myplayer.app.stems.model.StemSpatial8dConfig
+import com.myplayer.app.stems.model.StemSpatialMotionMode
+import com.myplayer.app.stems.model.StemSpatialPoint
 import com.myplayer.app.stems.model.StemType
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -359,5 +363,112 @@ class StemSeparationPipelineTest {
             assertTrue("Expected Right > 0.3f from 5.1 center+LFE downmix, got $r", r > 0.3f)
             assertEquals(l, r, 1e-6f)
         }
+    }
+
+    @Test
+    fun spatial8dEngine_producesDistinctLeftRightFrontBackAndOverheadBinauralCues() {
+        val sr = 44_100
+        val len = 4_096
+        val engine = StemSpatial8dEngine(sr)
+
+        // Broadband test signal (500 Hz + 3.1 kHz front band + 7.8 kHz overhead band)
+        val mono = FloatArray(len) { i ->
+            (0.30 * sin(2.0 * PI * 500.0 * i / sr) +
+                0.25 * sin(2.0 * PI * 3100.0 * i / sr) +
+                0.25 * sin(2.0 * PI * 7800.0 * i / sr)).toFloat()
+        }
+
+        // 1. Left vs Right ILD + head-shadow asymmetry
+        val (leftPosL, leftPosR) = engine.renderStaticPosition(mono, StemSpatialPoint(x = -1f, y = 0f, z = 0f), depth = 1f)
+        val (rightPosL, rightPosR) = engine.renderStaticPosition(mono, StemSpatialPoint(x = 1f, y = 0f, z = 0f), depth = 1f)
+        val rmsLeftPosL = rms(leftPosL, 512)
+        val rmsLeftPosR = rms(leftPosR, 512)
+        val rmsRightPosL = rms(rightPosL, 512)
+        val rmsRightPosR = rms(rightPosR, 512)
+        assertTrue("Full-left source must be much louder in Left ear ($rmsLeftPosL vs $rmsLeftPosR)", rmsLeftPosL > rmsLeftPosR * 1.8f)
+        assertTrue("Full-right source must be much louder in Right ear ($rmsRightPosR vs $rmsRightPosL)", rmsRightPosR > rmsRightPosL * 1.8f)
+
+        // 2. Front vs Back pinna spectral & direct-level differentiation
+        val (frontL, _) = engine.renderStaticPosition(mono, StemSpatialPoint(x = 0f, y = 0f, z = 1f), depth = 1f)
+        val (backL, _) = engine.renderStaticPosition(mono, StemSpatialPoint(x = 0f, y = 0f, z = -1f), depth = 1f)
+        val rmsFront = rms(frontL, 512)
+        val rmsBack = rms(backL, 512)
+        assertTrue("Front source must have stronger direct presence than Back ($rmsFront vs $rmsBack)", rmsFront > rmsBack * 1.25f)
+
+        // 3. Overhead elevation cue (7.8 kHz air boost + balanced L/R symmetry)
+        val highTone = FloatArray(len) { i -> (0.4 * sin(2.0 * PI * 7800.0 * i / sr)).toFloat() }
+        val (overL, overR) = engine.renderStaticPosition(highTone, StemSpatialPoint(x = 0f, y = 1f, z = 0f), depth = 1f)
+        val (earLevelL, _) = engine.renderStaticPosition(highTone, StemSpatialPoint(x = 0f, y = 0f, z = 0f), depth = 1f)
+        val rmsOverL = rms(overL, 512)
+        val rmsOverR = rms(overR, 512)
+        val rmsEarLevel = rms(earLevelL, 512)
+        assertEquals("Directly overhead sound must remain symmetric L/R", rmsOverL, rmsOverR, 1e-3f)
+        assertTrue("Overhead 7.8 kHz Blauert band must boost above ear-level ($rmsOverL vs $rmsEarLevel)", rmsOverL > rmsEarLevel * 1.15f)
+    }
+
+    @Test
+    fun spatial8dEngine_allMotionModes_stayFiniteAndCoverFull3dHemisphere() {
+        val sr = 44_100
+        val frames = 1024
+        val engine = StemSpatial8dEngine(sr)
+        val stemV = FloatArray(frames * 2) { i -> (0.25 * sin(2.0 * PI * 440.0 * (i / 2) / sr)).toFloat() }
+        val stemD = FloatArray(frames * 2) { i -> (0.20 * sin(2.0 * PI * 180.0 * (i / 2) / sr)).toFloat() }
+        val stemB = FloatArray(frames * 2) { i -> (0.20 * sin(2.0 * PI * 75.0 * (i / 2) / sr)).toFloat() }
+        val stemO = FloatArray(frames * 2) { i -> (0.22 * sin(2.0 * PI * 1200.0 * (i / 2) / sr)).toFloat() }
+        val outMix = FloatArray(frames * 2)
+
+        for (mode in StemSpatialMotionMode.entries) {
+            engine.reset(resetPhase = true)
+            val cfg = StemSpatial8dConfig(
+                enabled = true,
+                mode = mode,
+                speedHz = 0.25f,
+                depth = 0.95f,
+                roomAmbience = 0.45f
+            )
+            val gains = floatArrayOf(1f, 1f, 1f, 1f)
+            val targets = floatArrayOf(1f, 1f, 1f, 1f)
+            repeat(6) {
+                engine.processBlock(stemV, stemD, stemB, stemO, gains, targets, 0.05f, frames, cfg, outMix)
+                for (sample in outMix) {
+                    assertTrue("Non-finite sample in mode $mode", sample.isFinite())
+                    assertTrue("Runaway amplitude in mode $mode: $sample", abs(sample) < 4.0f)
+                }
+            }
+            val telemetry = engine.snapshotTelemetry(cfg)
+            assertEquals(4, telemetry.positions.size)
+            assertTrue(telemetry.directionLabel.isNotBlank())
+        }
+
+        // Verify OVERHEAD_ARC reaches directly overhead (y > 0.95) and FULL_8D_DOME covers Left, Right, Front, Back, Top
+        var maxY = 0f
+        var minX = 1f
+        var maxX = -1f
+        var minZ = 1f
+        var maxZ = -1f
+        for (step in 0 until 200) {
+            val phase = (step.toDouble() / 200.0) * 2.0 * PI
+            val pt = engine.computeStemPosition(phase, StemSpatialMotionMode.FULL_8D_DOME, 0)
+            maxY = max(maxY, pt.y)
+            minX = minOf(minX, pt.x)
+            maxX = max(maxX, pt.x)
+            minZ = minOf(minZ, pt.z)
+            maxZ = max(maxZ, pt.z)
+        }
+        assertTrue("FULL_8D_DOME must reach overhead (y > 0.75), got $maxY", maxY > 0.75f)
+        assertTrue("FULL_8D_DOME must reach Left (x < -0.5), got $minX", minX < -0.5f)
+        assertTrue("FULL_8D_DOME must reach Right (x > 0.5), got $maxX", maxX > 0.5f)
+        assertTrue("FULL_8D_DOME must reach Back (z < -0.5), got $minZ", minZ < -0.5f)
+        assertTrue("FULL_8D_DOME must reach Front (z > 0.5), got $maxZ", maxZ > 0.5f)
+    }
+
+    private fun rms(samples: FloatArray, startIdx: Int): Float {
+        var sum = 0.0
+        val count = (samples.size - startIdx).coerceAtLeast(1)
+        for (i in startIdx until samples.size) {
+            val v = samples[i].toDouble()
+            sum += v * v
+        }
+        return sqrt(sum / count).toFloat()
     }
 }

@@ -93,6 +93,67 @@ enum class StemMixPreset(val label: String) {
     BASS_BOOST("Bass Focus")
 }
 
+/**
+ * 3D / 8D binaural spatial motion trajectories tailored for earbuds, earphones, and IEMs.
+ */
+enum class StemSpatialMotionMode(
+    val label: String,
+    val description: String
+) {
+    FULL_8D_DOME(
+        label = "Full 8D Dome",
+        description = "Left ↔ Right, Front ↔ Back & Overhead arcs around your head"
+    ),
+    ORBIT_360(
+        label = "360° Orbit",
+        description = "Smooth full-circle surround around your ears"
+    ),
+    OVERHEAD_ARC(
+        label = "Overhead Arc",
+        description = "Sweeps above your head Left ↔ Right and Front ↔ Back"
+    ),
+    FRONT_BACK_SWEEP(
+        label = "Front ↔ Back",
+        description = "Passes directly from front to behind your head and back"
+    ),
+    MULTI_STEM_3D(
+        label = "Multi-Stem 3D",
+        description = "Vocals, Drums, Bass & Music move along independent 3D paths"
+    )
+}
+
+/**
+ * Real-time configuration for the 3D/8D binaural stem spatializer.
+ */
+data class StemSpatial8dConfig(
+    val enabled: Boolean = false,
+    val mode: StemSpatialMotionMode = StemSpatialMotionMode.FULL_8D_DOME,
+    val speedHz: Float = 0.14f,
+    val depth: Float = 0.90f,
+    val roomAmbience: Float = 0.42f
+)
+
+/**
+ * Normalized 3D position on the listener's upper hemisphere:
+ * - [x]: -1f = Full Left, +1f = Full Right
+ * - [y]:  0f = Ear level, +1f = Directly Overhead
+ * - [z]: +1f = Front,     -1f = Behind
+ */
+data class StemSpatialPoint(
+    val x: Float = 0f,
+    val y: Float = 0f,
+    val z: Float = 1f
+)
+
+/**
+ * Live 3D position snapshot published by [com.myplayer.app.stems.engine.StemPlaybackMixer]
+ * for rendering the real-time 8D head-stage visualizer in the Stem Studio UI.
+ */
+data class StemSpatialTelemetry(
+    val positions: Map<StemType, StemSpatialPoint> = StemType.ORDERED.associateWith { StemSpatialPoint() },
+    val directionLabel: String = "Center"
+)
+
 data class StemMixState(
     val gains: Map<StemType, Float> = StemType.ORDERED.associateWith { 1.0f },
     val muted: Set<StemType> = emptySet(),
