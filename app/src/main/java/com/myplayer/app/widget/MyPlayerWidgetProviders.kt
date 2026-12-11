@@ -17,6 +17,9 @@ class MyPlayerSquareWidgetProvider : BaseMyPlayerWidgetProvider() {
 
 class MyPlayerWideWidgetProvider : BaseMyPlayerWidgetProvider() {
     override val layoutResId: Int = R.layout.widget_myplayer_wide
-    override val artworkSizeDp: Int = 92
-    override val artworkRadiusDp: Float = 16f
+    override val artworkSizeDp: Int = 102
+    override val artworkHeightDp: Int = 70
+    override val artworkRadiusDp: Float = 18f
+    override val supportsBadge: Boolean = false
+    override val useMiniPlayerStyle: Boolean = true
 }

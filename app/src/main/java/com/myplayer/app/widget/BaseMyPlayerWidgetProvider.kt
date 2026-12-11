@@ -6,11 +6,17 @@ import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Typeface
 import android.net.Uri
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.view.View
 import android.widget.RemoteViews
 import com.myplayer.app.MainActivity
 import com.myplayer.app.R
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,11 +29,15 @@ abstract class BaseMyPlayerWidgetProvider : AppWidgetProvider() {
 
     protected abstract val layoutResId: Int
     protected abstract val artworkSizeDp: Int
+    protected open val artworkHeightDp: Int
+        get() = artworkSizeDp
     protected abstract val artworkRadiusDp: Float
     protected open val supportsBadge: Boolean = true
+    protected open val useMiniPlayerStyle: Boolean = false
 
     companion object {
-        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val widgetErrorHandler = CoroutineExceptionHandler { _, _ -> }
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + widgetErrorHandler)
     }
 
     override fun onUpdate(
@@ -38,10 +48,11 @@ abstract class BaseMyPlayerWidgetProvider : AppWidgetProvider() {
         val app = context.applicationContext
         val snapshot = MyPlayerWidgetSnapshot.load(app)
         val density = app.resources.displayMetrics.density
-        val sizePx = (artworkSizeDp * density).toInt().coerceIn(64, 320)
+        val widthPx = (artworkSizeDp * density).toInt().coerceIn(64, 320)
+        val heightPx = (artworkHeightDp * density).toInt().coerceIn(64, 320)
         val radiusPx = artworkRadiusDp * density
 
-        val cachedBitmap = MyPlayerWidgetArtworkLoader.getCached(snapshot.artUri, sizePx, radiusPx)
+        val cachedBitmap = MyPlayerWidgetArtworkLoader.getCached(snapshot.artUri, widthPx, radiusPx, heightPx)
         appWidgetIds.forEach { widgetId ->
             val views = buildViews(app, widgetId, snapshot, cachedBitmap)
             appWidgetManager.updateAppWidget(widgetId, views)
@@ -49,10 +60,12 @@ abstract class BaseMyPlayerWidgetProvider : AppWidgetProvider() {
 
         val artUri = snapshot.artUri
         if (cachedBitmap == null && !artUri.isNullOrBlank()) {
-            val pendingResult = goAsync()
+            // goAsync() returns null when onUpdate() is invoked directly (e.g. via refreshAllWidgets)
+            // outside an active system BroadcastReceiver dispatch.
+            val pendingResult: PendingResult? = runCatching { goAsync() }.getOrNull()
             scope.launch {
                 try {
-                    val fetched = MyPlayerWidgetArtworkLoader.loadRounded(app, artUri, sizePx, radiusPx)
+                    val fetched = MyPlayerWidgetArtworkLoader.loadRounded(app, artUri, widthPx, radiusPx, heightPx)
                     if (fetched != null) {
                         val latest = MyPlayerWidgetSnapshot.load(app)
                         if (latest.artUri == artUri) {
@@ -62,8 +75,10 @@ abstract class BaseMyPlayerWidgetProvider : AppWidgetProvider() {
                             }
                         }
                     }
+                } catch (_: Throwable) {
+                    // Never let background widget artwork refresh crash the player process.
                 } finally {
-                    pendingResult.finish()
+                    runCatching { pendingResult?.finish() }
                 }
             }
         }
@@ -77,11 +92,43 @@ abstract class BaseMyPlayerWidgetProvider : AppWidgetProvider() {
     ): RemoteViews {
         val views = RemoteViews(context.packageName, layoutResId)
         views.setTextViewText(R.id.widget_title, snapshot.title)
-        views.setTextViewText(R.id.widget_artist, snapshot.artist)
-        views.setImageViewResource(
-            R.id.widget_btn_play_pause,
-            if (snapshot.isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play
-        )
+        if (useMiniPlayerStyle && snapshot.hasTrack) {
+            val prefix = "by  "
+            val spannable = SpannableString("$prefix${snapshot.artist}").apply {
+                setSpan(ForegroundColorSpan(0xCCFFFFFF.toInt()), 0, prefix.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(StyleSpan(Typeface.BOLD), prefix.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            views.setTextViewText(R.id.widget_artist, spannable)
+        } else {
+            views.setTextViewText(R.id.widget_artist, snapshot.artist)
+        }
+
+        val playIconRes = when {
+            useMiniPlayerStyle && snapshot.isPlaying -> R.drawable.ic_widget_pause_purple
+            useMiniPlayerStyle -> R.drawable.ic_widget_play_purple
+            snapshot.isPlaying -> R.drawable.ic_widget_pause
+            else -> R.drawable.ic_widget_play
+        }
+        views.setImageViewResource(R.id.widget_btn_play_pause, playIconRes)
+
+        if (useMiniPlayerStyle) {
+            views.setProgressBar(
+                R.id.widget_progress,
+                1000,
+                MyPlayerWidgetSnapshot.progressThousandths(snapshot.positionMs, snapshot.durationMs),
+                false
+            )
+            views.setTextViewText(R.id.widget_time_current, MyPlayerWidgetSnapshot.formatTime(snapshot.positionMs))
+            views.setTextViewText(R.id.widget_time_total, MyPlayerWidgetSnapshot.formatTime(snapshot.durationMs))
+            views.setOnClickPendingIntent(
+                R.id.widget_btn_shuffle,
+                actionPendingIntent(context, widgetId, 4, MyPlayerWidgetActionReceiver.ACTION_SHUFFLE)
+            )
+            views.setOnClickPendingIntent(
+                R.id.widget_btn_repeat,
+                actionPendingIntent(context, widgetId, 5, MyPlayerWidgetActionReceiver.ACTION_REPEAT)
+            )
+        }
 
         if (artBitmap != null) {
             views.setImageViewBitmap(R.id.widget_art, artBitmap)

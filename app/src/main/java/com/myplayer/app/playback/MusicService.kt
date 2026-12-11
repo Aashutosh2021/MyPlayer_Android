@@ -925,12 +925,19 @@ class MusicService : MediaSessionService() {
                 val title = local?.title ?: online?.title
                 val artist = local?.artist ?: online?.artist
                 val art = local?.albumArt ?: online?.thumbnailUrl
+                val durationMs = local?.duration?.takeIf { it > 0L }
+                    ?: online?.durationMs?.takeIf { it > 0L }
+                    ?: runCatching { player.duration.takeIf { it > 0L } }.getOrNull()
+                    ?: 0L
+                val positionMs = runCatching { player.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
                 com.myplayer.app.widget.MyPlayerWidgetSnapshot.update(
                     context = applicationContext,
                     title = title,
                     artist = artist,
                     artUri = art,
-                    isPlaying = playing
+                    isPlaying = playing,
+                    positionMs = positionMs,
+                    durationMs = durationMs
                 )
             }
         }
@@ -939,12 +946,19 @@ class MusicService : MediaSessionService() {
     private fun syncWidgetAndTileSnapshot(playing: Boolean) {
         val local = playbackStateManager.currentSong.value
         val online = playbackStateManager.currentOnlineSong.value
+        val durationMs = local?.duration?.takeIf { it > 0L }
+            ?: online?.durationMs?.takeIf { it > 0L }
+            ?: runCatching { player.duration.takeIf { it > 0L } }.getOrNull()
+            ?: 0L
+        val positionMs = runCatching { player.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
         com.myplayer.app.widget.MyPlayerWidgetSnapshot.update(
             context = applicationContext,
             title = local?.title ?: online?.title,
             artist = local?.artist ?: online?.artist,
             artUri = local?.albumArt ?: online?.thumbnailUrl,
-            isPlaying = playing
+            isPlaying = playing,
+            positionMs = positionMs,
+            durationMs = durationMs
         )
     }
 

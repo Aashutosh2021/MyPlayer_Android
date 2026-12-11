@@ -1340,6 +1340,7 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
                             },
+                            onRetryLyrics = { lyricsViewModel?.retryLyrics() },
 
 
 
@@ -1500,6 +1501,7 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
                             onAddCustomLyrics = { showCustomLyricsDialog = true },
+                            onRetryLyrics = { lyricsViewModel?.retryLyrics() },
 
 
 
@@ -3858,6 +3860,7 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
                                     onAddCustomLyrics = { showCustomLyricsDialog = true },
+                                    onRetryLyrics = { lyricsViewModel?.retryLyrics() },
 
 
 

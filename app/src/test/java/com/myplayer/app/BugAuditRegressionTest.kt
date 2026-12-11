@@ -140,6 +140,7 @@ class BugAuditRegressionTest {
                 override suspend fun getLyricsForSongOrMetadata(songId: String, trackName: String, artistName: String): CachedLyricsEntity? = null
                 override suspend fun insertLyrics(lyrics: CachedLyricsEntity) {}
                 override suspend fun deleteLyricsForSong(songId: String) {}
+                override suspend fun deleteLyricsByMetadata(trackName: String, artistName: String) {}
                 override fun getAllCachedLyricsSync(): List<CachedLyricsEntity> = emptyList()
                 override fun insertCachedLyrics(lyrics: List<CachedLyricsEntity>) {}
             }

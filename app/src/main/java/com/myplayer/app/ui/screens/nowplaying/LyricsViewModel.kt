@@ -108,7 +108,7 @@ class LyricsViewModel @Inject constructor(
                         title = local.title,
                         artist = local.artist,
                         album = local.album,
-                        durationMs = local.duration,
+                        durationMs = local.duration.takeIf { it > 0L } ?: musicController.currentDuration.value,
                         localPath = local.path
                     )
                     online != null -> LyricsMetadata(
@@ -116,7 +116,7 @@ class LyricsViewModel @Inject constructor(
                         title = online.title,
                         artist = online.artist,
                         album = null,
-                        durationMs = online.durationMs,
+                        durationMs = online.durationMs.takeIf { it > 0L } ?: musicController.currentDuration.value,
                         localPath = null
                     )
                     else -> null
@@ -169,6 +169,7 @@ class LyricsViewModel @Inject constructor(
 
     fun saveCustomLyrics(lyricsText: String) {
         val metadata = lastMetadata ?: return
+        fetchJob?.cancel()
         viewModelScope.launch {
             rawState.value = LyricsUiState.Loading
             val result = lyricsRepository.saveCustomLyrics(
@@ -185,7 +186,7 @@ class LyricsViewModel @Inject constructor(
     fun deleteLyrics() {
         val metadata = lastMetadata ?: return
         viewModelScope.launch {
-            lyricsRepository.deleteLyrics(metadata.songId)
+            lyricsRepository.deleteLyrics(metadata.songId, metadata.title, metadata.artist)
             retryLyrics()
         }
     }
@@ -201,7 +202,7 @@ class LyricsViewModel @Inject constructor(
         fetchJob = viewModelScope.launch {
             rawState.value = LyricsUiState.Loading
             if (forceRefresh) {
-                lyricsRepository.deleteLyrics(metadata.songId)
+                lyricsRepository.deleteLyrics(metadata.songId, metadata.title, metadata.artist)
             }
             val durationSec = (metadata.durationMs / 1000).toInt()
             val result = lyricsRepository.fetchLyrics(

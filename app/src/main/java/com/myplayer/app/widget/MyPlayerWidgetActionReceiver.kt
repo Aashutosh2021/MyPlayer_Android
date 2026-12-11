@@ -9,6 +9,7 @@ import androidx.core.content.ContextCompat
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.myplayer.app.playback.MusicService
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,10 +28,13 @@ class MyPlayerWidgetActionReceiver : BroadcastReceiver() {
         const val ACTION_PLAY_PAUSE = "com.myplayer.app.widget.ACTION_PLAY_PAUSE"
         const val ACTION_NEXT = "com.myplayer.app.widget.ACTION_NEXT"
         const val ACTION_PREV = "com.myplayer.app.widget.ACTION_PREV"
+        const val ACTION_SHUFFLE = "com.myplayer.app.widget.ACTION_SHUFFLE"
+        const val ACTION_REPEAT = "com.myplayer.app.widget.ACTION_REPEAT"
 
         private const val CONTROLLER_TIMEOUT_MS = 2_400L
         private const val COMMAND_SETTLE_MS = 220L
-        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        private val actionErrorHandler = CoroutineExceptionHandler { _, _ -> }
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + actionErrorHandler)
 
         fun refreshAllWidgets(context: Context) {
             val app = context.applicationContext
@@ -41,9 +45,11 @@ class MyPlayerWidgetActionReceiver : BroadcastReceiver() {
                 MyPlayerWideWidgetProvider::class.java to { MyPlayerWideWidgetProvider() }
             )
             providers.forEach { (clazz, factory) ->
-                val ids = manager.getAppWidgetIds(ComponentName(app, clazz))
-                if (ids.isNotEmpty()) {
-                    factory().onUpdate(app, manager, ids)
+                runCatching {
+                    val ids = manager.getAppWidgetIds(ComponentName(app, clazz))
+                    if (ids.isNotEmpty()) {
+                        factory().onUpdate(app, manager, ids)
+                    }
                 }
             }
         }
@@ -58,11 +64,16 @@ class MyPlayerWidgetActionReceiver : BroadcastReceiver() {
             return
         }
 
-        if (action != ACTION_PLAY_PAUSE && action != ACTION_NEXT && action != ACTION_PREV) {
+        if (action != ACTION_PLAY_PAUSE &&
+            action != ACTION_NEXT &&
+            action != ACTION_PREV &&
+            action != ACTION_SHUFFLE &&
+            action != ACTION_REPEAT
+        ) {
             return
         }
 
-        val pendingResult = goAsync()
+        val pendingResult: PendingResult? = runCatching { goAsync() }.getOrNull()
         scope.launch {
             try {
                 withTimeoutOrNull(CONTROLLER_TIMEOUT_MS) {
@@ -89,6 +100,14 @@ class MyPlayerWidgetActionReceiver : BroadcastReceiver() {
                                 }
                                 ACTION_NEXT -> controller.seekToNextMediaItem()
                                 ACTION_PREV -> controller.seekToPreviousMediaItem()
+                                ACTION_SHUFFLE -> controller.shuffleModeEnabled = !controller.shuffleModeEnabled
+                                ACTION_REPEAT -> {
+                                    controller.repeatMode = when (controller.repeatMode) {
+                                        androidx.media3.common.Player.REPEAT_MODE_OFF -> androidx.media3.common.Player.REPEAT_MODE_ALL
+                                        androidx.media3.common.Player.REPEAT_MODE_ALL -> androidx.media3.common.Player.REPEAT_MODE_ONE
+                                        else -> androidx.media3.common.Player.REPEAT_MODE_OFF
+                                    }
+                                }
                             }
                             delay(COMMAND_SETTLE_MS)
                             val snap = MyPlayerWidgetSnapshot.load(app)
@@ -97,7 +116,9 @@ class MyPlayerWidgetActionReceiver : BroadcastReceiver() {
                                 title = controller.mediaMetadata.title?.toString() ?: snap.title,
                                 artist = controller.mediaMetadata.artist?.toString() ?: snap.artist,
                                 artUri = snap.artUri,
-                                isPlaying = controller.isPlaying
+                                isPlaying = controller.isPlaying,
+                                positionMs = controller.currentPosition.coerceAtLeast(0L),
+                                durationMs = controller.duration.takeIf { it > 0L } ?: snap.durationMs
                             )
                             refreshAllWidgets(app)
                         }
@@ -105,8 +126,10 @@ class MyPlayerWidgetActionReceiver : BroadcastReceiver() {
                         MediaController.releaseFuture(future)
                     }
                 }
+            } catch (_: Throwable) {
+                // Never let widget action failures crash the app process.
             } finally {
-                pendingResult.finish()
+                runCatching { pendingResult?.finish() }
             }
         }
     }

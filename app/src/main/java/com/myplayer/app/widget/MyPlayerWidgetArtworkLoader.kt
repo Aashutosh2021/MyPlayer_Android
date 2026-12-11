@@ -30,16 +30,29 @@ object MyPlayerWidgetArtworkLoader {
     private val cache = object : LruCache<String, Bitmap>(12) {}
     private val failedTimestamps = ConcurrentHashMap<String, Long>()
 
-    fun getCached(artUri: String?, sizePx: Int, radiusPx: Float): Bitmap? {
+    fun getCached(
+        artUri: String?,
+        widthPx: Int,
+        radiusPx: Float,
+        heightPx: Int = widthPx
+    ): Bitmap? {
         val clean = artUri?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val targetSize = sizePx.coerceIn(64, MAX_WIDGET_ART_PX)
-        return cache.get(cacheKey(clean, targetSize, radiusPx))
+        val targetW = widthPx.coerceIn(64, MAX_WIDGET_ART_PX)
+        val targetH = heightPx.coerceIn(64, MAX_WIDGET_ART_PX)
+        return cache.get(cacheKey(clean, targetW, targetH, radiusPx))
     }
 
-    suspend fun loadRounded(context: Context, artUri: String?, sizePx: Int, radiusPx: Float): Bitmap? {
+    suspend fun loadRounded(
+        context: Context,
+        artUri: String?,
+        widthPx: Int,
+        radiusPx: Float,
+        heightPx: Int = widthPx
+    ): Bitmap? {
         val clean = artUri?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val targetSize = sizePx.coerceIn(64, MAX_WIDGET_ART_PX)
-        val key = cacheKey(clean, targetSize, radiusPx)
+        val targetW = widthPx.coerceIn(64, MAX_WIDGET_ART_PX)
+        val targetH = heightPx.coerceIn(64, MAX_WIDGET_ART_PX)
+        val key = cacheKey(clean, targetW, targetH, radiusPx)
         cache.get(key)?.let { return it }
 
         val now = System.currentTimeMillis()
@@ -59,7 +72,7 @@ object MyPlayerWidgetArtworkLoader {
             runCatching {
                 val request = ImageRequest.Builder(app)
                     .data(dataModel)
-                    .size(targetSize, targetSize)
+                    .size(targetW, targetH)
                     .allowHardware(false)
                     .bitmapConfig(Bitmap.Config.ARGB_8888)
                     .build()
@@ -68,8 +81,8 @@ object MyPlayerWidgetArtworkLoader {
         }
 
         val rawBitmap = (result as? SuccessResult)?.drawable?.toBitmap(
-            width = targetSize,
-            height = targetSize,
+            width = targetW,
+            height = targetH,
             config = Bitmap.Config.ARGB_8888
         )
         if (rawBitmap == null) {
@@ -78,27 +91,32 @@ object MyPlayerWidgetArtworkLoader {
         }
 
         failedTimestamps.remove(key)
-        val rounded = cropAndRound(rawBitmap, targetSize, radiusPx)
+        val rounded = cropAndRound(rawBitmap, targetW, targetH, radiusPx)
         cache.put(key, rounded)
         return rounded
     }
 
-    private fun cropAndRound(source: Bitmap, targetSize: Int, radiusPx: Float): Bitmap {
+    private fun cropAndRound(
+        source: Bitmap,
+        targetW: Int,
+        targetH: Int,
+        radiusPx: Float
+    ): Bitmap {
         val safeSrc = if (source.config == Bitmap.Config.ARGB_8888) {
             source
         } else {
             source.copy(Bitmap.Config.ARGB_8888, false)
         }
-        val output = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
+        val output = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val shader = BitmapShader(safeSrc, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
 
         val srcW = safeSrc.width.toFloat().coerceAtLeast(1f)
         val srcH = safeSrc.height.toFloat().coerceAtLeast(1f)
-        val scale = maxOf(targetSize / srcW, targetSize / srcH)
-        val dx = (targetSize - srcW * scale) * 0.5f
-        val dy = (targetSize - srcH * scale) * 0.5f
+        val scale = maxOf(targetW / srcW, targetH / srcH)
+        val dx = (targetW - srcW * scale) * 0.5f
+        val dy = (targetH - srcH * scale) * 0.5f
         val matrix = Matrix().apply {
             setScale(scale, scale)
             postTranslate(dx, dy)
@@ -106,12 +124,12 @@ object MyPlayerWidgetArtworkLoader {
         shader.setLocalMatrix(matrix)
         paint.shader = shader
 
-        val rect = RectF(0f, 0f, targetSize.toFloat(), targetSize.toFloat())
+        val rect = RectF(0f, 0f, targetW.toFloat(), targetH.toFloat())
         canvas.drawRoundRect(rect, radiusPx, radiusPx, paint)
         return output
     }
 
-    private fun cacheKey(uri: String, sizePx: Int, radiusPx: Float): String {
-        return "$uri|$sizePx|${radiusPx.toInt()}"
+    private fun cacheKey(uri: String, widthPx: Int, heightPx: Int, radiusPx: Float): String {
+        return "$uri|$widthPx|$heightPx|${radiusPx.toInt()}"
     }
 }

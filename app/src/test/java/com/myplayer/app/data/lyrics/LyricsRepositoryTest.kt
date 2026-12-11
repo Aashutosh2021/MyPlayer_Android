@@ -244,6 +244,32 @@ class LyricsRepositoryTest {
         assertNull(fakeDao.getLyricsForSong("to_delete"))
     }
 
+    @Test
+    fun deleteLyrics_withOnlinePrefix_purgesBothPrefixedAndCleanIds() = runBlocking {
+        fakeDao.insertLyrics(
+            CachedLyricsEntity(
+                songId = "online://abcDEF12345",
+                plainLyrics = "Lyrics",
+                syncedLyrics = null,
+                trackName = "Song",
+                artistName = "Artist"
+            )
+        )
+        fakeDao.insertLyrics(
+            CachedLyricsEntity(
+                songId = "abcDEF12345",
+                plainLyrics = "Lyrics",
+                syncedLyrics = null,
+                trackName = "Song",
+                artistName = "Artist"
+            )
+        )
+
+        repository.deleteLyrics("online://abcDEF12345", "Song", "Artist")
+        assertNull(fakeDao.getLyricsForSong("online://abcDEF12345"))
+        assertNull(fakeDao.getLyricsForSong("abcDEF12345"))
+    }
+
     // ==========================================
     // Test Double for Room DAO
     // ==========================================
@@ -272,6 +298,13 @@ class LyricsRepositoryTest {
 
         override suspend fun deleteLyricsForSong(songId: String) {
             cache.remove(songId)
+        }
+
+        override suspend fun deleteLyricsByMetadata(trackName: String, artistName: String) {
+            cache.entries.removeIf { (_, v) ->
+                v.trackName.equals(trackName.trim(), ignoreCase = true) &&
+                    v.artistName.equals(artistName.trim(), ignoreCase = true)
+            }
         }
 
         override fun getAllCachedLyricsSync(): List<CachedLyricsEntity> {
