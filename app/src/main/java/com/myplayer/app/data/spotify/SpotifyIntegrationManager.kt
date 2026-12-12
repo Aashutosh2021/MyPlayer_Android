@@ -11,6 +11,7 @@ import com.myplayer.app.data.local.entity.PlaylistSongCrossReference
 import com.myplayer.app.data.local.entity.SongEntity
 import com.myplayer.app.data.recommendation.ai.OnDeviceMusicAiModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -193,7 +194,13 @@ class SpotifyIntegrationManager @Inject constructor(
             saveAccessToken(freshToken, freshExpiry)
             freshToken
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.e(TAG, "Spotify token refresh failed", e)
+            com.myplayer.app.telemetry.MyPlayerTelemetry.recordException(
+                throwable = e,
+                tag = "SpotifySync",
+                extra = mapOf("op" to "tokenRefresh")
+            )
             null
         }
     }
@@ -216,7 +223,13 @@ class SpotifyIntegrationManager @Inject constructor(
                     seeds.add(seed.copy(weight = 1.5f * posFactor))
                 }
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 Log.w(TAG, "GraphQL likedSongs failed", e)
+                com.myplayer.app.telemetry.MyPlayerTelemetry.recordException(
+                    throwable = e,
+                    tag = "SpotifySync",
+                    extra = mapOf("op" to "likedSongsGraphQL")
+                )
             }
 
             delay(150L)
@@ -231,7 +244,13 @@ class SpotifyIntegrationManager @Inject constructor(
                     }
                     delay(150L)
                 } catch (e: Exception) {
+                    if (e is CancellationException) throw e
                     Log.w(TAG, "REST topTracks($range) failed, continuing with available seeds", e)
+                    com.myplayer.app.telemetry.MyPlayerTelemetry.recordException(
+                        throwable = e,
+                        tag = "SpotifySync",
+                        extra = mapOf("op" to "topTracksRest", "range" to range)
+                    )
                 }
             }
 
@@ -942,7 +961,13 @@ class SpotifyIntegrationManager @Inject constructor(
                 }
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.e(TAG, "Both GraphQL and REST failed for user playlists", e)
+            com.myplayer.app.telemetry.MyPlayerTelemetry.recordException(
+                throwable = e,
+                tag = "SpotifySync",
+                extra = mapOf("op" to "userPlaylists")
+            )
         }
         return out
     }
@@ -1027,7 +1052,13 @@ class SpotifyIntegrationManager @Inject constructor(
                 }
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.e(TAG, "Both GraphQL and REST failed for playlist $playlistId", e)
+            com.myplayer.app.telemetry.MyPlayerTelemetry.recordException(
+                throwable = e,
+                tag = "SpotifySync",
+                extra = mapOf("op" to "playlistTracks", "playlistId" to playlistId)
+            )
         }
         return out
     }
@@ -1170,6 +1201,14 @@ class SpotifyIntegrationManager @Inject constructor(
                 playlistsCount = playlistsSynced,
                 totalTracksSynced = totalTracks
             )
+        }.onFailure { err ->
+            if (err !is CancellationException) {
+                com.myplayer.app.telemetry.MyPlayerTelemetry.recordException(
+                    throwable = err,
+                    tag = "SpotifySync",
+                    extra = mapOf("op" to "fullSync")
+                )
+            }
         }.also {
             _isSyncing.value = false
         }

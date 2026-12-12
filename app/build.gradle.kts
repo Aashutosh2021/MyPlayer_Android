@@ -79,11 +79,14 @@ android {
         val telemetryBaseUrl = (localProps.getProperty("TELEMETRY_BASE_URL")
             ?: project.findProperty("TELEMETRY_BASE_URL")?.toString()
             ?: System.getenv("TELEMETRY_BASE_URL")
-            ?: "https://your-myplayer-telemetry.vercel.app").trim()
+            ?: "https://myplayertelemetry.vercel.app").trim()
         val telemetryApiKey = (localProps.getProperty("TELEMETRY_API_KEY")
             ?: project.findProperty("TELEMETRY_API_KEY")?.toString()
             ?: System.getenv("TELEMETRY_API_KEY")
             ?: "").trim()
+        if (telemetryApiKey.isBlank()) {
+            logger.warn("MyPlayerTelemetry: TELEMETRY_API_KEY is empty; POST /api/logs and /api/users may be rejected with HTTP 401.")
+        }
         buildConfigField("String", "TELEMETRY_BASE_URL", "\"$telemetryBaseUrl\"")
         buildConfigField("String", "TELEMETRY_API_KEY", "\"$telemetryApiKey\"")
 

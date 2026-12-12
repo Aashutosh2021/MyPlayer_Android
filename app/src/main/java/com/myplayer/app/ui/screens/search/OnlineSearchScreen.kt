@@ -140,7 +140,7 @@ fun OnlineSearchScreen(
                     bottomPadding = 32.dp,
                     onBack = { selectedArtist = null },
                     onPlaySong = { song, contextSongs ->
-                        viewModel.playSongFromSearch(song, contextSongs)
+                        viewModel.playSongFromArtistHub(song, contextSongs)
                         selectedArtist = null
                         onNavigateToNowPlaying()
                     },

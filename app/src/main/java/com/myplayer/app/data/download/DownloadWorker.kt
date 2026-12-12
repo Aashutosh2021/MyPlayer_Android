@@ -614,7 +614,13 @@ class DownloadWorker @AssistedInject constructor(
             isSuccess = true
             Result.success(workDataOf(KEY_PROGRESS to 100))
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             Log.e("DownloadWorker", "Download failed for $videoId", e)
+            com.myplayer.app.telemetry.MyPlayerTelemetry.recordException(
+                throwable = e,
+                tag = "DownloadWorker",
+                extra = mapOf("videoId" to videoId, "title" to title)
+            )
             Result.failure(workDataOf(KEY_ERROR to (e.message ?: "Unknown error")))
         } finally {
             if (!isSuccess) {

@@ -166,6 +166,11 @@ class DownloadRepository @Inject constructor(
         val streamUrl = song.streamUrl
         if (streamUrl.isNullOrBlank()) {
             Log.e("DownloadRepository", "[DOWNLOAD] No stream URL for ${song.videoId}")
+            com.myplayer.app.telemetry.MyPlayerTelemetry.recordMessage(
+                tag = "DownloadRepository",
+                message = "No stream URL for download",
+                extra = mapOf("videoId" to song.videoId, "op" to "startDownload")
+            )
             return false
         }
 
@@ -198,6 +203,11 @@ class DownloadRepository @Inject constructor(
             true
         } catch (e: Exception) {
             Log.e("DownloadRepository", "[DOWNLOAD] Failed to enqueue WorkManager job for ${song.videoId}", e)
+            com.myplayer.app.telemetry.MyPlayerTelemetry.recordException(
+                throwable = e,
+                tag = "DownloadRepository",
+                extra = mapOf("videoId" to song.videoId, "op" to "enqueueDownload")
+            )
             removeDownload(song.videoId)
             false
         }
@@ -420,6 +430,14 @@ class DownloadRepository @Inject constructor(
 
             setDownloadProgress(song.videoId, 100)
             savedDisplayLocation
+        }.onFailure { err ->
+            if (err !is kotlinx.coroutines.CancellationException) {
+                com.myplayer.app.telemetry.MyPlayerTelemetry.recordException(
+                    throwable = err,
+                    tag = "DownloadRepository",
+                    extra = mapOf("videoId" to song.videoId, "op" to "exportFile", "format" to ext)
+                )
+            }
         }.also {
             removeDownload(song.videoId)
             runCatching { tempSourceFile?.delete() }
