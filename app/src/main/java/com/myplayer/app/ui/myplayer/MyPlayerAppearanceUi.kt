@@ -1294,7 +1294,11 @@ fun MyPlayerAppearanceSettingsScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("UI Theme Style", fontWeight = FontWeight.ExtraBold, color = MyPlayerTextPrimary, fontSize = 15.sp)
                         Text(
-                            text = "Switch live between Original UI, Crimson UI, and Optical Liquid Glass (no restart)",
+                            text = if (ThemeState.LIQUID_GLASS_UI_ENABLED) {
+                                "Switch live between Original UI, Crimson UI, and Optical Liquid Glass (no restart)"
+                            } else {
+                                "Switch live between Original UI and Crimson UI (no restart)"
+                            },
                             color = MyPlayerTextSecondary,
                             fontSize = 12.sp
                         )

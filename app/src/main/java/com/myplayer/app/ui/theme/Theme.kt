@@ -165,8 +165,13 @@ fun MyPlayerTheme(
     uiTheme: AppUiTheme = ThemeState.uiTheme,
     content: @Composable () -> Unit
 ) {
+    val resolvedUiTheme = if (!ThemeState.LIQUID_GLASS_UI_ENABLED && uiTheme == AppUiTheme.LIQUID_GLASS) {
+        AppUiTheme.ORIGINAL
+    } else {
+        uiTheme
+    }
     // Crimson UI is strictly Light Mode; Liquid Glass uses luminous white ink over dark silk
-    val effectiveDarkTheme = when (uiTheme) {
+    val effectiveDarkTheme = when (resolvedUiTheme) {
         AppUiTheme.CRIMSON_POSTER -> false
         AppUiTheme.LIQUID_GLASS -> true
         AppUiTheme.ORIGINAL -> darkTheme
@@ -186,7 +191,7 @@ fun MyPlayerTheme(
     val crimsonPalette = ThemeState.crimsonPalette
     val userAccent = com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.accentOption.color
     val isAmoled = com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.amoledBlack
-    val colorScheme = when (uiTheme) {
+    val colorScheme = when (resolvedUiTheme) {
         AppUiTheme.ORIGINAL -> if (effectiveDarkTheme) {
             MyPlayerNightColorScheme.copy(
                 primary = userAccent,
@@ -209,7 +214,7 @@ fun MyPlayerTheme(
         AppUiTheme.LIQUID_GLASS -> liquidGlassColorScheme(ThemeState.liquidGlassBackdrop)
     }
 
-    val shapes = when (uiTheme) {
+    val shapes = when (resolvedUiTheme) {
         AppUiTheme.ORIGINAL -> MaterialTheme.shapes
         AppUiTheme.CRIMSON_POSTER -> CrimsonBrutalistShapes
         AppUiTheme.LIQUID_GLASS -> LiquidGlassShapes

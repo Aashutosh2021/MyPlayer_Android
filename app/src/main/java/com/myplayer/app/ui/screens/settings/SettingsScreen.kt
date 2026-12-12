@@ -1807,7 +1807,11 @@ fun SettingsScreen(
             categoryKey = "look",
             categoryTitle = "Appearance",
             groupTitle = "Glass & shaders",
-            title = "Player Appearance & Liquid Glass Shaders",
+            title = if (ThemeState.LIQUID_GLASS_UI_ENABLED) {
+                "Player Appearance & Liquid Glass Shaders"
+            } else {
+                "Player Appearance & Glass Shaders"
+            },
             summary = "Glass blur, progressive blur, bloom & animated canvas settings",
             render = {
                 OpenTuneNavRow(

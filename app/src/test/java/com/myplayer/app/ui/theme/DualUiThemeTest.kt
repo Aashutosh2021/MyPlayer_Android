@@ -15,7 +15,8 @@ class DualUiThemeTest {
         assertEquals(AppUiTheme.ORIGINAL, AppUiTheme.fromKey("original"))
         assertEquals(AppUiTheme.CRIMSON_POSTER, AppUiTheme.fromKey("crimson_poster"))
         assertEquals(AppUiTheme.CRIMSON_POSTER, AppUiTheme.fromKey("CRIMSON_POSTER"))
-        assertEquals(AppUiTheme.LIQUID_GLASS, AppUiTheme.fromKey("liquid_glass"))
+        assertEquals(AppUiTheme.ORIGINAL, AppUiTheme.fromKey("liquid_glass"))
+        assertFalse(ThemeState.LIQUID_GLASS_UI_ENABLED)
         assertEquals(AppUiTheme.ORIGINAL, AppUiTheme.fromKey("unknown"))
         assertEquals(AppUiTheme.ORIGINAL, AppUiTheme.fromKey(null))
     }
@@ -59,19 +60,21 @@ class DualUiThemeTest {
             assertFalse(ThemeState.isDarkMode)
             assertFalse(ThemeState.effectiveDarkMode)
 
-            // Toggling from Crimson UI advances to Liquid Glass (dark backdrop), then back to Original UI
-            ThemeState.toggleUiTheme()
-            assertEquals(AppUiTheme.LIQUID_GLASS, ThemeState.uiTheme)
-            assertTrue(ThemeState.isLiquidGlassTheme)
-            assertTrue(ThemeState.effectiveDarkMode)
-
+            // With Liquid Glass UI temporarily disabled, toggling from Crimson UI returns directly to Original UI
             ThemeState.toggleUiTheme()
             assertEquals(AppUiTheme.ORIGINAL, ThemeState.uiTheme)
+            assertFalse(ThemeState.isLiquidGlassTheme)
             assertFalse(ThemeState.isCrimsonTheme)
+
+            // Explicitly requesting LIQUID_GLASS while disabled falls back to ORIGINAL
+            ThemeState.setUiTheme(AppUiTheme.LIQUID_GLASS)
+            assertEquals(AppUiTheme.ORIGINAL, ThemeState.uiTheme)
+            assertFalse(ThemeState.isLiquidGlassTheme)
+
             ThemeState.setDark(true)
             assertTrue(ThemeState.isDarkMode)
             assertTrue(ThemeState.effectiveDarkMode)
-            assertEquals(listOf(AppUiTheme.CRIMSON_POSTER, AppUiTheme.LIQUID_GLASS, AppUiTheme.ORIGINAL), uiCallbackEvents)
+            assertEquals(listOf(AppUiTheme.CRIMSON_POSTER, AppUiTheme.ORIGINAL), uiCallbackEvents)
         } finally {
             ThemeState.onUiThemeChanged = prevUiCallback
             ThemeState.onThemeChanged = prevDarkCallback
@@ -208,7 +211,7 @@ class DualUiThemeTest {
     }
 
     @Test
-    fun liquidGlassDialogColor_returnsGlassTintWhenActiveAndFallbackOtherwise() {
+    fun liquidGlassDialogColor_returnsFallbackWhileLiquidGlassDisabled() {
         val prevTheme = ThemeState.uiTheme
         try {
             val fallback = Color(0xFF222222)
@@ -216,7 +219,8 @@ class DualUiThemeTest {
             assertEquals(fallback, liquidGlassDialogColor(fallback))
 
             ThemeState.uiTheme = AppUiTheme.LIQUID_GLASS
-            assertEquals(Color(0xDC0A140E), liquidGlassDialogColor(fallback))
+            assertFalse(ThemeState.isLiquidGlassTheme)
+            assertEquals(fallback, liquidGlassDialogColor(fallback))
         } finally {
             ThemeState.uiTheme = prevTheme
         }

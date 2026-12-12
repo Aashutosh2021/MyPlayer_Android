@@ -2,6 +2,7 @@ package com.myplayer.app.data.recommendation.ai
 
 import android.content.Context
 import android.util.Log
+import com.myplayer.app.data.local.entity.PlayedSongHistoryEntity
 import com.myplayer.app.data.local.entity.SongEntity
 import com.myplayer.app.data.online.InnertubeApi
 import com.myplayer.app.data.online.model.OnlineSong
@@ -73,6 +74,8 @@ class OnDeviceMusicAiModel @Inject constructor(
     // 5-minute in-memory cache to prevent background recommendation churn during song transitions
     @Volatile private var cachedRecos: List<RecommendationSong> = emptyList()
     @Volatile private var lastRecoTimeMs: Long = 0L
+    @Volatile private var lastShownIds: Set<String> = emptySet()
+    private val refreshCycle = java.util.concurrent.atomic.AtomicInteger(0)
 
     // Personalized YouTube Music seeds from authenticated FEmusic_home / Liked / Next endpoints
     @Volatile private var youtubePersonalizedSeeds: List<OnlineSong> = emptyList()
@@ -175,6 +178,46 @@ class OnDeviceMusicAiModel @Inject constructor(
                     durationMs = s.duration,
                     score = baseReward,
                     timestamp = s.dateAdded.takeIf { it > 0L } ?: System.currentTimeMillis()
+                )
+                changed = true
+            }
+        }
+
+        if (changed) {
+            globalUserVector = l2Normalize(globalUserVector)
+            saveVector("vec_global", globalUserVector)
+            saveHistoryEntries(existing.values.toList())
+        }
+    }
+
+    /**
+     * Syncs the user's real listening history (online + offline played songs from Room)
+     * into the 128-D taste vector and Top-80 pattern memory so Home refresh always
+     * analyzes recently heard songs and generates fresh personalized mixes.
+     */
+    @Synchronized
+    fun syncPlayedHistorySignals(history: List<PlayedSongHistoryEntity>) {
+        if (history.isEmpty()) return
+        val existing = loadHistoryEntries().associateBy { it.videoId }.toMutableMap()
+        var changed = false
+
+        history.take(35).forEachIndexed { idx, item ->
+            val cleanId = item.id.removePrefix("online://").trim()
+            if (cleanId.isBlank() || item.title.isBlank()) return@forEachIndexed
+            val recencyWeight = (1.6f - idx * 0.03f).coerceAtLeast(0.55f)
+            val prev = existing[cleanId]
+            if (prev == null || item.playedAt > prev.timestamp) {
+                val vec = embedSong(item.title, item.artist, item.durationMs)
+                for (i in 0 until DIM) {
+                    globalUserVector[i] += 0.14f * recencyWeight * vec[i]
+                }
+                existing[cleanId] = PatternEntry(
+                    videoId = cleanId,
+                    title = item.title,
+                    artist = item.artist,
+                    durationMs = item.durationMs,
+                    score = ((prev?.score ?: 0f) * 0.85f + recencyWeight).coerceIn(-3f, 8f),
+                    timestamp = item.playedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
                 )
                 changed = true
             }
@@ -314,11 +357,19 @@ class OnDeviceMusicAiModel @Inject constructor(
             e.score * recency * (if (isSpotifySeed) 1.35 else 1.0)
         }
 
-        val topSeeds = rankedEntries
+        val cycle = if (forceRefresh) refreshCycle.incrementAndGet() else refreshCycle.get()
+        val previousShownSnapshot = if (forceRefresh) lastShownIds else emptySet()
+
+        val eligibleSeeds = rankedEntries
             .map { it.videoId }
             .filter { it.matches(youtubeIdRegex) }
             .distinct()
-            .take(2)
+            .take(12)
+        val topSeeds = if (forceRefresh && eligibleSeeds.size > 3) {
+            eligibleSeeds.shuffled().take(3)
+        } else {
+            eligibleSeeds.take(3)
+        }
 
         val topSpotifyTracks = rankedEntries
             .filter { !it.videoId.matches(youtubeIdRegex) && it.title.isNotBlank() }
@@ -390,7 +441,9 @@ class OnDeviceMusicAiModel @Inject constructor(
                             try {
                                 val isChosen = chosenArtists.any { it.equals(artist, ignoreCase = true) }
                                 val langHint = chosenLanguages.firstOrNull() ?: ""
-                                val q = if (isChosen) "$artist best songs" else "$artist $langHint songs".trim()
+                                val refreshModifiers = listOf("best songs", "mix", "top hits", "radio", "unplugged", "latest songs")
+                                val modifier = refreshModifiers[(cycle + idx) % refreshModifiers.size]
+                                val q = if (isChosen) "$artist $modifier" else "$artist $langHint $modifier".trim()
                                 val tracks = innertubeApi.search(q, filtered = true).songs
                                 val baseWeight = if (isChosen) 11.5f else (6.0f / (idx + 1))
                                 tracks.take(8).forEachIndexed { rankIdx, track ->
@@ -488,8 +541,13 @@ class OnDeviceMusicAiModel @Inject constructor(
                     totalScore *= 0.25f
                 }
                 if (forceRefresh) {
-                    // Add light freshness jitter on manual pull-to-refresh so the feed visibly rotates
-                    totalScore += kotlin.random.Random.nextFloat() * 3.5f
+                    // Strongly demote tracks already shown in the previous feed so refresh delivers a genuinely new mix
+                    if (cand.videoId in previousShownSnapshot) {
+                        totalScore *= 0.28f
+                    } else {
+                        totalScore += 4.0f
+                    }
+                    totalScore += kotlin.random.Random.nextFloat() * 5.0f
                 }
                 cand to totalScore
             }
@@ -532,6 +590,7 @@ class OnDeviceMusicAiModel @Inject constructor(
 
         if (finalRanked.isNotEmpty()) {
             cachedRecos = finalRanked
+            lastShownIds = finalRanked.map { it.videoId }.toSet()
             lastRecoTimeMs = System.currentTimeMillis()
         }
         finalRanked

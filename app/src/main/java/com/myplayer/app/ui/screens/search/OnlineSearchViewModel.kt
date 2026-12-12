@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
+import com.myplayer.app.data.artist.ArtistInfo
+import com.myplayer.app.data.artist.ArtistSearchRepository
 import com.myplayer.app.data.local.dao.PlayedSongHistoryDao
 import com.myplayer.app.data.local.entity.PlayedSongHistoryEntity
 import com.myplayer.app.data.online.InnertubeApi
@@ -30,7 +32,8 @@ class OnlineSearchViewModel @Inject constructor(
     val innertubeApi: InnertubeApi,
     val musicController: MusicController,
     private val musicRepository: MusicRepository,
-    private val playedSongHistoryDao: PlayedSongHistoryDao
+    private val playedSongHistoryDao: PlayedSongHistoryDao,
+    val artistSearchRepository: ArtistSearchRepository
 ) : ViewModel() {
 
     private val _query = MutableStateFlow("")
@@ -84,6 +87,26 @@ class OnlineSearchViewModel @Inject constructor(
         .filter { it.trim().length >= 2 }
         .flatMapLatest { q -> searchRepository.search(q.trim()) }
         .cachedIn(viewModelScope)
+
+    @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
+    val matchingArtists: StateFlow<List<ArtistInfo>> = _query
+        .map { it.trim() }
+        .debounce(350)
+        .distinctUntilChanged()
+        .flatMapLatest { q ->
+            flow {
+                if (q.length < 2 || InnertubeApi.extractYouTubeVideoId(q) != null) {
+                    emit(emptyList())
+                } else {
+                    val artists = runCatching {
+                        artistSearchRepository.search(q, limit = 6)
+                    }.getOrNull().orEmpty()
+                    emit(artists)
+                }
+            }
+        }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val recentSearches = searchRepository.getRecentSearches()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -222,6 +245,12 @@ class OnlineSearchViewModel @Inject constructor(
 
     fun streamSong(song: OnlineSong) {
         playSongFromSearch(song, emptyList())
+    }
+
+    fun playArtistSongs(songs: List<OnlineSong>, shuffle: Boolean) {
+        if (songs.isEmpty()) return
+        val ordered = if (shuffle) songs.shuffled() else songs
+        playSongFromSearch(ordered.first(), ordered)
     }
 
     /**

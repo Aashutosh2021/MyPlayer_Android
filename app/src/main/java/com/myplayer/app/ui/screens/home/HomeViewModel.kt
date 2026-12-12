@@ -41,7 +41,8 @@ class HomeViewModel @Inject constructor(
     private val aiModel: OnDeviceMusicAiModel,
     val spotifyManager: com.myplayer.app.data.spotify.SpotifyIntegrationManager,
     val youtubeManager: com.myplayer.app.data.youtube.YouTubeIntegrationManager,
-    val shazamRecognizer: ShazamRecognizer
+    val shazamRecognizer: ShazamRecognizer,
+    private val playedSongHistoryDao: com.myplayer.app.data.local.dao.PlayedSongHistoryDao
 ) : ViewModel() {
 
 
@@ -197,6 +198,12 @@ class HomeViewModel @Inject constructor(
 
         // 1. Load initial Home recommendations & World Trending Hotlist in parallel
         viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val recentPlayed = playedSongHistoryDao.getPlayedHistory(0L).first()
+                if (recentPlayed.isNotEmpty()) {
+                    aiModel.syncPlayedHistorySignals(recentPlayed)
+                }
+            }
             launch {
                 refreshAiRecommendations()
                 val topIds = _aiRecommendations.value.take(4).map { it.videoId }
@@ -353,9 +360,35 @@ class HomeViewModel @Inject constructor(
         homeRefreshJob = viewModelScope.launch(Dispatchers.IO) {
             _isLoadingRecommendations.value = true
             try {
-                // Clear cached mood/category lists so every section refreshes cleanly
+                // 1. Analyze latest listening history (online + offline) before generating a fresh mix
+                runCatching {
+                    val recentPlayed = playedSongHistoryDao.getPlayedHistory(0L).first()
+                    if (recentPlayed.isNotEmpty()) {
+                        aiModel.syncPlayedHistorySignals(recentPlayed)
+                    }
+                }
+                // 2. Refresh YouTube Music personalized seeds if logged in (bounded timeout)
+                if (youtubeManager.isLoggedIn.value) {
+                    runCatching {
+                        kotlinx.coroutines.withTimeoutOrNull(3_500L) {
+                            youtubeManager.syncYouTubeTasteIntoAi()
+                        }
+                    }
+                }
+                // 3. Clear cached mood/category lists and re-fetch active category if needed
+                val activeCategory = selectedCategory.value
                 _categoryRecommendations.value = emptyMap()
-                val aiJob = launch { refreshAiRecommendations(forceRefresh = true) }
+                val aiJob = launch { refreshAiRecommendations(forceRefresh = true, manageLoadingState = false) }
+                val categoryJob = if (activeCategory != "All") {
+                    launch {
+                        runCatching {
+                            val freshCat = aiModel.generateCategoryRecommendations(activeCategory, limit = 35)
+                            if (freshCat.isNotEmpty()) {
+                                _categoryRecommendations.value = _categoryRecommendations.value + (activeCategory to freshCat)
+                            }
+                        }
+                    }
+                } else null
                 val hotlistJob = launch {
                     _isLoadingHotlist.value = true
                     try {
@@ -373,6 +406,7 @@ class HomeViewModel @Inject constructor(
                     }
                 }
                 aiJob.join()
+                categoryJob?.join()
                 hotlistJob.join()
             } finally {
                 _isLoadingRecommendations.value = false
@@ -380,8 +414,11 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    private suspend fun refreshAiRecommendations(forceRefresh: Boolean = false) {
-        _isLoadingRecommendations.value = true
+    private suspend fun refreshAiRecommendations(
+        forceRefresh: Boolean = false,
+        manageLoadingState: Boolean = true
+    ) {
+        if (manageLoadingState) _isLoadingRecommendations.value = true
         try {
             val list = aiModel.generateRecommendations(limit = 45, forceRefresh = forceRefresh)
             if (list.isNotEmpty()) {
@@ -392,7 +429,7 @@ class HomeViewModel @Inject constructor(
         } catch (e: Exception) {
             Log.e("HomeViewModel", "Error in HomeViewModel", e)
         } finally {
-            _isLoadingRecommendations.value = false
+            if (manageLoadingState) _isLoadingRecommendations.value = false
         }
     }
 
