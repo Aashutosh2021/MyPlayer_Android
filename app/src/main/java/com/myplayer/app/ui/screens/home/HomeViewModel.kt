@@ -494,6 +494,22 @@ class HomeViewModel @Inject constructor(
         playOnlineSongs(onlineSongs, clampedIndex)
     }
 
+    fun playDeveloperPlaylist(songs: List<OnlineSong>, startIndex: Int = 0) {
+        val playable = songs.filter { it.videoId.isNotBlank() }.map { song ->
+            if (song.streamUrl.isNullOrBlank()) {
+                song.copy(streamUrl = "online://${song.videoId}")
+            } else {
+                song
+            }
+        }
+        if (playable.isEmpty()) return
+        val clampedIndex = startIndex.coerceIn(0, playable.size - 1)
+        musicController.playOnlineSongs(playable, clampedIndex)
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.addRecentHistory(playable[clampedIndex].videoId)
+        }
+    }
+
     fun playOnlineSongs(songs: List<OnlineSong>, startIndex: Int = 0) {
         if (songs.isEmpty()) return
         val clampedIndex = startIndex.coerceIn(0, songs.size - 1)

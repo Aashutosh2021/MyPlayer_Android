@@ -74,6 +74,9 @@ class MusicController @Inject constructor(
 
     // Keep a local copy of the queue so we can map MediaItem → SongEntity
     private val _songQueue: MutableList<SongEntity> = java.util.Collections.synchronizedList(mutableListOf<SongEntity>())
+    // Tracks manually queued ("Play Next" / "Add to Queue") song keys so they play right after
+    // the active track in FIFO order and override Shuffle mode (matching Spotify / YouTube Music).
+    private val priorityQueuedKeys = LinkedHashSet<String>()
     private val _playbackQueue = MutableStateFlow<List<SongEntity>>(emptyList())
     val playbackQueue: StateFlow<List<SongEntity>> = _playbackQueue.asStateFlow()
 
@@ -325,6 +328,40 @@ class MusicController @Inject constructor(
                     }.takeIf { it != -1 } ?: currentQueueIndex
 
                     Log.d("MusicController", "[TRANSITION] reason=$reason queueIdx=$resolvedQueueIdx mediaId=$mediaId")
+
+                    // When Shuffle is ON in a multi-item local ExoPlayer queue, natural track end triggers
+                    // MEDIA_ITEM_TRANSITION_REASON_AUTO to a random index. Redirect to the manually queued
+                    // priority track so "Add to Queue" / "Play Next" always plays next even under Shuffle.
+                    if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
+                        playbackStateManager.isShuffleOn.value &&
+                        lastIndex != C.INDEX_UNSET &&
+                        controller.mediaItemCount == _songQueue.size
+                    ) {
+                        val priorityIdx = synchronized(_songQueue) {
+                            val nextPriority = resolvePriorityNextIndexLocked(lastIndex)
+                            if (nextPriority != null && nextPriority != resolvedQueueIdx) {
+                                consumePriorityAtLocked(nextPriority)
+                                nextPriority
+                            } else {
+                                null
+                            }
+                        }
+                        if (priorityIdx != null && priorityIdx in 0 until controller.mediaItemCount) {
+                            Log.d("MusicController", "[TRANSITION] Redirecting shuffled auto-advance to priority queued index $priorityIdx")
+                            playbackHistory.push(lastIndex)
+                            currentQueueIndex = priorityIdx
+                            lastIndex = priorityIdx
+                            controller.seekTo(priorityIdx, C.TIME_UNSET)
+                            return
+                        }
+                    }
+
+                    if (!mediaId.isNullOrBlank()) {
+                        synchronized(_songQueue) {
+                            priorityQueuedKeys.remove(mediaId)
+                            _songQueue.getOrNull(resolvedQueueIdx)?.let { priorityQueuedKeys.remove(queueKey(it)) }
+                        }
+                    }
 
                     if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
                         // Only allow single-item repeat when user explicitly selected REPEAT_MODE_ONE
@@ -633,15 +670,41 @@ class MusicController @Inject constructor(
             return
         }
 
+        val currentIndex = synchronized(_songQueue) {
+            _songQueue.indexOfFirst {
+                !mediaId.isBlank() && (it.id == mediaId || it.videoId == mediaId)
+            }.takeIf { it != -1 } ?: currentQueueIndex
+        }
+
+        // 1b. Manually queued priority track ("Play Next" / "Add to Queue") always plays next,
+        // even when Shuffle is ON.
+        val priorityNext = synchronized(_songQueue) {
+            resolvePriorityNextIndexLocked(currentIndex)?.let { idx ->
+                consumePriorityAtLocked(idx)
+                idx to _songQueue[idx]
+            }
+        }
+        if (priorityNext != null) {
+            val (priorityIdx, prioritySong) = priorityNext
+            if (currentIndex in _songQueue.indices) playbackHistory.push(currentIndex)
+            Log.d("MusicController", "Advancing to manually queued priority song at index $priorityIdx")
+            if (controller != null && !isOnlineEntity(prioritySong) &&
+                controller.mediaItemCount == _songQueue.size &&
+                priorityIdx in 0 until controller.mediaItemCount
+            ) {
+                controller.seekTo(priorityIdx, C.TIME_UNSET)
+                controller.play()
+            } else {
+                playOnlineQueueIndex(priorityIdx)
+            }
+            return
+        }
+
         // 2. Multi-item pure local queue inside ExoPlayer
         if (controller != null && controller.mediaItemCount > 1 && controller.hasNextMediaItem()) {
             controller.seekToNext()
             return
         }
-
-        val currentIndex = _songQueue.indexOfFirst {
-            !mediaId.isBlank() && (it.id == mediaId || it.videoId == mediaId)
-        }.takeIf { it != -1 } ?: currentQueueIndex
 
         // 3. Shuffle Mode: pick a random unplayed song from _songQueue
         if (playbackStateManager.isShuffleOn.value && _songQueue.size > 1) {
@@ -1002,6 +1065,7 @@ class MusicController @Inject constructor(
             val updatedSongs = songs.toMutableList()
             updatedSongs[clampedIndex] = songWithArt
             _songQueue.clear()
+            priorityQueuedKeys.clear()
             _songQueue.addAll(updatedSongs)
             _playbackQueue.value = _songQueue.toList()
             playbackStateManager.updateCurrentSong(songWithArt)
@@ -1010,6 +1074,7 @@ class MusicController @Inject constructor(
 
         Log.d("MusicController", "[QUEUE_CREATED] size=${songs.size} startIndex=$clampedIndex firstId=${songs.firstOrNull()?.id}")
         _songQueue.clear()
+            priorityQueuedKeys.clear()
         _songQueue.addAll(songs)
         _playbackQueue.value = _songQueue.toList()
         currentQueueIndex = clampedIndex
@@ -1142,6 +1207,7 @@ class MusicController @Inject constructor(
         if (syncPlaybackInterceptor?.onPlayRequested(selectedSynthetic, clampedIndex) == true) {
             Log.d("MusicController", "[SYNC PLAY INTERCEPT] Intercepted online playback request for: ${selectedSynthetic.title}")
             _songQueue.clear()
+            priorityQueuedKeys.clear()
             _songQueue.addAll(syntheticSongs)
             _playbackQueue.value = _songQueue.toList()
             playbackStateManager.updateCurrentSong(selectedSynthetic)
@@ -1150,6 +1216,7 @@ class MusicController @Inject constructor(
         }
 
         _songQueue.clear()
+            priorityQueuedKeys.clear()
         _songQueue.addAll(syntheticSongs)
         _playbackQueue.value = _songQueue.toList()
 
@@ -1188,6 +1255,7 @@ class MusicController @Inject constructor(
         if (tail.isEmpty()) return
 
         _songQueue.clear()
+            priorityQueuedKeys.clear()
         _songQueue.addAll(kept)
         _songQueue.addAll(tail)
         _playbackQueue.value = _songQueue.toList()
@@ -1395,13 +1463,37 @@ class MusicController @Inject constructor(
             if (currentMediaId.isNotEmpty()) {
                 playbackEventBus.emit(PlaybackEvent.SongSkipped(currentMediaId))
             }
+            val currentIndex = synchronized(_songQueue) {
+                _songQueue.indexOfFirst {
+                    !currentMediaId.isBlank() && (it.id == currentMediaId || it.videoId == currentMediaId)
+                }.takeIf { it != -1 } ?: currentQueueIndex
+            }
+
+            val priorityNext = synchronized(_songQueue) {
+                resolvePriorityNextIndexLocked(currentIndex)?.let { idx ->
+                    consumePriorityAtLocked(idx)
+                    idx to _songQueue[idx]
+                }
+            }
+            if (priorityNext != null) {
+                val (priorityIdx, prioritySong) = priorityNext
+                if (currentIndex in _songQueue.indices) playbackHistory.push(currentIndex)
+                if (!isOnlineEntity(prioritySong) &&
+                    controller.mediaItemCount == _songQueue.size &&
+                    priorityIdx in 0 until controller.mediaItemCount
+                ) {
+                    controller.seekTo(priorityIdx, C.TIME_UNSET)
+                    controller.play()
+                } else {
+                    playOnlineQueueIndex(priorityIdx)
+                }
+                return@runOnApplicationThread
+            }
+
             if (controller.mediaItemCount > 1 && controller.hasNextMediaItem()) {
                 controller.seekToNext()
                 return@runOnApplicationThread
             }
-            val currentIndex = _songQueue.indexOfFirst {
-                !currentMediaId.isBlank() && (it.id == currentMediaId || it.videoId == currentMediaId)
-            }.takeIf { it != -1 } ?: currentQueueIndex
 
             if (playbackStateManager.isShuffleOn.value && _songQueue.size > 1) {
                 val nextIndex = _songQueue.indices.filter { it != currentIndex }.randomOrNull() ?: 0
@@ -1693,6 +1785,7 @@ class MusicController @Inject constructor(
 
         if (!_songQueue.any { it.id == songWithArt.id || (it.videoId != null && it.videoId == songWithArt.videoId) }) {
             _songQueue.clear()
+            priorityQueuedKeys.clear()
             _songQueue.add(songWithArt)
             _playbackQueue.value = _songQueue.toList()
         }
@@ -1814,10 +1907,12 @@ class MusicController @Inject constructor(
             !currentMediaId.isNullOrBlank() && (it.id == currentMediaId || it.videoId == currentMediaId)
         }.takeIf { it != -1 } ?: currentQueueIndex
 
-        val nextIndex = if (playbackStateManager.isShuffleOn.value && _songQueue.size > 1) {
-            _songQueue.indices.filter { it != currentIndex }.randomOrNull() ?: (currentIndex + 1)
-        } else {
-            currentIndex + 1
+        val priorityIdx = synchronized(_songQueue) { resolvePriorityNextIndexLocked(currentIndex) }
+        val nextIndex = when {
+            priorityIdx != null -> priorityIdx
+            playbackStateManager.isShuffleOn.value && _songQueue.size > 1 ->
+                _songQueue.indices.filter { it != currentIndex }.randomOrNull() ?: (currentIndex + 1)
+            else -> currentIndex + 1
         }
 
         if (nextIndex in _songQueue.indices) {
@@ -1944,6 +2039,7 @@ class MusicController @Inject constructor(
             }
             val targetIdx = (adjustedActive + 1).coerceIn(0, _songQueue.size)
             _songQueue.add(targetIdx, song)
+            priorityQueuedKeys.add(queueKey(song))
             currentQueueIndex = adjustedActive.coerceIn(0, (_songQueue.size - 1).coerceAtLeast(0))
             _playbackQueue.value = _songQueue.toList()
             Triple(beforeSize, targetIdx, removedIdx)
@@ -1976,6 +2072,11 @@ class MusicController @Inject constructor(
         addSongToQueue(onlineSongToEntity(song))
     }
 
+    /**
+     * Adds [song] to the priority "Next in Queue" section immediately after the currently playing
+     * track (in FIFO order behind any previously queued songs, before the remaining playlist),
+     * matching Spotify and YouTube Music behavior in both normal and Shuffle modes.
+     */
     fun addSongToQueue(song: SongEntity) {
         val isOnline = isOnlineEntity(song)
         val shouldStartNow = synchronized(_songQueue) { _songQueue.isEmpty() }
@@ -1983,17 +2084,43 @@ class MusicController @Inject constructor(
             playSongNext(song)
             return
         }
-        val queueSizeBeforeOp = synchronized(_songQueue) {
+        val (queueSizeBeforeOp, insertIdx, removedDupIdx) = synchronized(_songQueue) {
             val beforeSize = _songQueue.size
-            _songQueue.add(song)
+            val activeIdx = resolveActiveQueueIndexLocked()
+            val activeKey = _songQueue.getOrNull(activeIdx)?.let { queueKey(it) }
+            val newKey = queueKey(song)
+            // Remove any non-playing duplicate so re-queuing moves it cleanly into the priority block
+            val dupIdx = _songQueue.indexOfFirst { idxSong ->
+                val matches = (idxSong.id == song.id) || (song.videoId != null && idxSong.videoId == song.videoId)
+                matches && queueKey(idxSong) != activeKey
+            }
+            var adjustedActive = activeIdx
+            var removedIdx = -1
+            if (dupIdx != -1 && dupIdx != activeIdx) {
+                _songQueue.removeAt(dupIdx)
+                removedIdx = dupIdx
+                if (dupIdx < adjustedActive) adjustedActive -= 1
+            }
+            val targetIdx = computeAddToQueueInsertIndex(
+                activeIdx = adjustedActive,
+                queueKeys = _songQueue.map { queueKey(it) },
+                priorityKeys = priorityQueuedKeys
+            )
+            _songQueue.add(targetIdx, song)
+            priorityQueuedKeys.add(newKey)
+            currentQueueIndex = adjustedActive.coerceIn(0, (_songQueue.size - 1).coerceAtLeast(0))
             _playbackQueue.value = _songQueue.toList()
-            beforeSize
+            Triple(beforeSize, targetIdx, removedIdx)
         }
         runOnApplicationThread { controller ->
             val controllerMirrorsQueue = controller.mediaItemCount > 1 && controller.mediaItemCount == queueSizeBeforeOp
             if (!isOnline && song.path.isNotBlank()) {
                 if (controllerMirrorsQueue) {
-                    controller.addMediaItem(buildLocalMediaItem(song))
+                    if (removedDupIdx != -1 && removedDupIdx in 0 until controller.mediaItemCount && removedDupIdx != controller.currentMediaItemIndex) {
+                        controller.removeMediaItem(removedDupIdx)
+                    }
+                    val safeIdx = insertIdx.coerceIn(0, controller.mediaItemCount)
+                    controller.addMediaItem(safeIdx, buildLocalMediaItem(song))
                 }
             } else if (isOnline && controller.mediaItemCount > 1) {
                 val curIdx = controller.currentMediaItemIndex
@@ -2036,7 +2163,8 @@ class MusicController @Inject constructor(
             val activeIdx = resolveActiveQueueIndexLocked()
             if (index == activeIdx) return
             val beforeSize = _songQueue.size
-            _songQueue.removeAt(index)
+            val removed = _songQueue.removeAt(index)
+            priorityQueuedKeys.remove(queueKey(removed))
             if (index < currentQueueIndex) {
                 currentQueueIndex = (currentQueueIndex - 1).coerceAtLeast(0)
             }
@@ -2081,11 +2209,27 @@ class MusicController @Inject constructor(
         val targetIndex = synchronized(_songQueue) {
             if (index !in _songQueue.indices) return
             val activeIdx = resolveActiveQueueIndexLocked()
-            computePlayNextTargetIndex(index, activeIdx, _songQueue.size) ?: return
+            val target = computePlayNextTargetIndex(index, activeIdx, _songQueue.size) ?: return
+            priorityQueuedKeys.add(queueKey(_songQueue[index]))
+            target
         }
         if (index != targetIndex) {
             moveQueueItem(index, targetIndex)
         }
+    }
+
+    private fun queueKey(song: SongEntity): String =
+        song.videoId?.takeIf { it.isNotBlank() } ?: song.id
+
+    private fun resolvePriorityNextIndexLocked(currentIndex: Int): Int? {
+        val nextIdx = currentIndex + 1
+        if (nextIdx !in _songQueue.indices) return null
+        val key = queueKey(_songQueue[nextIdx])
+        return if (key in priorityQueuedKeys) nextIdx else null
+    }
+
+    private fun consumePriorityAtLocked(index: Int) {
+        _songQueue.getOrNull(index)?.let { priorityQueuedKeys.remove(queueKey(it)) }
     }
 
     companion object {
@@ -2106,6 +2250,24 @@ class MusicController @Inject constructor(
             if (index !in 0 until queueSize || index == activeIdx) return null
             val desired = if (index < activeIdx) activeIdx else (activeIdx + 1)
             return desired.coerceIn(0, queueSize - 1)
+        }
+
+        /**
+         * Computes the Spotify/YT Music "Add to Queue" insertion index:
+         * places the new track at the end of the contiguous priority-queued block immediately
+         * following [activeIdx], before the remaining playlist tracks.
+         */
+        internal fun computeAddToQueueInsertIndex(
+            activeIdx: Int,
+            queueKeys: List<String>,
+            priorityKeys: Set<String>
+        ): Int {
+            if (queueKeys.isEmpty()) return 0
+            var insertIdx = (activeIdx + 1).coerceIn(0, queueKeys.size)
+            while (insertIdx < queueKeys.size && queueKeys[insertIdx] in priorityKeys) {
+                insertIdx++
+            }
+            return insertIdx
         }
     }
 }

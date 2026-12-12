@@ -1,5 +1,9 @@
 package com.myplayer.app.ui.screens.home
 
+import com.myplayer.app.ui.myplayer.DeveloperPlaylistHomeSection
+import com.myplayer.app.ui.myplayer.DeveloperPlaylistModalSheet
+import com.myplayer.app.ui.myplayer.MyPlayerDeveloperPlaylistManager
+
 import com.myplayer.app.ui.theme.liquidGlassDialogSurface
 import com.myplayer.app.ui.theme.liquidGlassIfActive
 import com.myplayer.app.ui.theme.liquidGlassPill
@@ -355,13 +359,37 @@ fun HomeScreen(
         )
     }
 
+    var showDevPlaylistSheet by remember { mutableStateOf(false) }
+    val devPlaylist = MyPlayerDeveloperPlaylistManager.playlist
+    val isDevPlaylistLoading = MyPlayerDeveloperPlaylistManager.isLoading
+
+    LaunchedEffect(Unit) {
+        MyPlayerDeveloperPlaylistManager.fetchIfNeeded(context)
+    }
+
+    if (showDevPlaylistSheet && devPlaylist != null) {
+        DeveloperPlaylistModalSheet(
+            playlist = devPlaylist,
+            isLoading = isDevPlaylistLoading,
+            onDismiss = { showDevPlaylistSheet = false },
+            onRefresh = { MyPlayerDeveloperPlaylistManager.fetchIfNeeded(context, force = true) },
+            onPlayTrack = { songs, idx ->
+                viewModel.playDeveloperPlaylist(songs, idx)
+                onNavigateToNowPlaying()
+            }
+        )
+    }
+
     val jumpBackInSongs = remember(popularPool, recentSongs, allSongs) {
         (recentSongs.ifEmpty { popularPool.ifEmpty { allSongs } }).take(8)
     }
 
     PullToRefreshBox(
         isRefreshing = isLoadingRecommendations,
-        onRefresh = { viewModel.refreshHomeFeed() },
+        onRefresh = {
+            viewModel.refreshHomeFeed()
+            MyPlayerDeveloperPlaylistManager.fetchIfNeeded(context, force = true)
+        },
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
@@ -728,6 +756,22 @@ fun HomeScreen(
                             viewModel.playRecommendedSongs(recommendations, 0)
                             onNavigateToNowPlaying()
                         }
+                    )
+                }
+            }
+
+            // ── 2.5. Live Developer's Playlist (Vercel /api/developer-playlist) ──
+            if (devPlaylist != null || isDevPlaylistLoading) {
+                item(key = "developer_playlist_section") {
+                    DeveloperPlaylistHomeSection(
+                        playlist = devPlaylist,
+                        isLoading = isDevPlaylistLoading,
+                        onPlayTrack = { songs, idx ->
+                            viewModel.playDeveloperPlaylist(songs, idx)
+                            onNavigateToNowPlaying()
+                        },
+                        onOpenAll = { showDevPlaylistSheet = true },
+                        onRefresh = { MyPlayerDeveloperPlaylistManager.fetchIfNeeded(context, force = true) }
                     )
                 }
             }

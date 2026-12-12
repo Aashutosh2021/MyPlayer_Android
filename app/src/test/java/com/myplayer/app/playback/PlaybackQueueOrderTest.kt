@@ -214,6 +214,27 @@ class PlaybackQueueOrderTest {
         assertEquals(1, MusicController.computeMovedCurrentIndex(currentIndex = 1, fromIndex = 3, toIndex = 2))
     }
 
+    @Test
+    fun addToQueue_insertsAtTopOfUpcomingQueueInFifoOrderBeforeRemainingPlaylist() {
+        // Playing track B (index 1) in a 5-song playlist [A, B, C, D, E]
+        val queue = mutableListOf("A", "B", "C", "D", "E")
+        val priority = linkedSetOf<String>()
+
+        // 1st "Add to Queue" (X) goes right after B (index 2), NOT at the end (index 5)
+        val idx1 = MusicController.computeAddToQueueInsertIndex(1, queue, priority)
+        assertEquals(2, idx1)
+        queue.add(idx1, "X")
+        priority.add("X")
+
+        // 2nd "Add to Queue" (Y) goes right after X (index 3) — FIFO within manual queue, still before C, D, E
+        val idx2 = MusicController.computeAddToQueueInsertIndex(1, queue, priority)
+        assertEquals(3, idx2)
+        queue.add(idx2, "Y")
+        priority.add("Y")
+
+        assertEquals(listOf("A", "B", "X", "Y", "C", "D", "E"), queue)
+    }
+
     // ====================================================================
     // Helper Models & Simulation Logic
     // ====================================================================
