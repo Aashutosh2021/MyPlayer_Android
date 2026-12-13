@@ -100,6 +100,10 @@ enum class StemSpatialMotionMode(
     val label: String,
     val description: String
 ) {
+    MANUAL_CUSTOM(
+        label = "Manual 3D",
+        description = "Drag Vocals, Drums, Bass & Music anywhere in the 3D room — sound follows your finger"
+    ),
     FULL_8D_DOME(
         label = "Full 8D Dome",
         description = "Left ↔ Right, Front ↔ Back & Overhead arcs around your head"
@@ -119,10 +123,6 @@ enum class StemSpatialMotionMode(
     MULTI_STEM_3D(
         label = "Multi-Stem 3D",
         description = "Vocals, Drums, Bass & Music move along independent 3D paths"
-    ),
-    MANUAL_CUSTOM(
-        label = "Manual 8D",
-        description = "Set custom From → To paths, fixed spots, height & speed per stem"
     )
 }
 
@@ -181,17 +181,28 @@ data class StemManualPath(
  */
 data class StemSpatial8dConfig(
     val enabled: Boolean = false,
-    val mode: StemSpatialMotionMode = StemSpatialMotionMode.FULL_8D_DOME,
+    val mode: StemSpatialMotionMode = StemSpatialMotionMode.MANUAL_CUSTOM,
     val speedHz: Float = 0.14f,
     val depth: Float = 0.90f,
     val roomAmbience: Float = 0.42f,
     val swapLeftRight: Boolean = false,
+    val manualPositions: Map<StemType, StemSpatialPoint> = defaultManualPositions(),
     val manualPaths: Map<StemType, StemManualPath> = defaultManualPaths()
 ) {
+    fun manualPositionFor(stem: StemType): StemSpatialPoint =
+        manualPositions[stem] ?: defaultManualPositions().getValue(stem)
+
     fun manualPathFor(stem: StemType): StemManualPath =
         manualPaths[stem] ?: defaultManualPaths().getValue(stem)
 
     companion object {
+        fun defaultManualPositions(): Map<StemType, StemSpatialPoint> = mapOf(
+            StemType.VOCALS to StemSpatialPoint(x = 0.0f, y = 0.25f, z = 0.72f),
+            StemType.DRUMS to StemSpatialPoint(x = -0.74f, y = 0.18f, z = 0.24f),
+            StemType.BASS to StemSpatialPoint(x = -0.40f, y = 0.05f, z = -0.68f),
+            StemType.OTHER to StemSpatialPoint(x = 0.74f, y = 0.30f, z = -0.14f)
+        )
+
         fun defaultManualPaths(): Map<StemType, StemManualPath> = mapOf(
             StemType.VOCALS to StemManualPath(
                 style = StemManualMotionStyle.PING_PONG,
@@ -235,7 +246,45 @@ data class StemSpatialPoint(
     val x: Float = 0f,
     val y: Float = 0f,
     val z: Float = 1f
-)
+) {
+    fun shortDirectionBadge(): String {
+        if (y > 0.72f) return "TOP"
+        val fb = when {
+            z > 0.26f -> "F"
+            z < -0.26f -> "B"
+            else -> ""
+        }
+        val lr = when {
+            x < -0.26f -> "L"
+            x > 0.26f -> "R"
+            else -> ""
+        }
+        val base = (fb + lr).ifEmpty { "CTR" }
+        return if (y > 0.40f) "$base↑" else base
+    }
+
+    fun describeLocation(): String {
+        val lr = when {
+            x < -0.22f -> "Left"
+            x > 0.22f -> "Right"
+            else -> ""
+        }
+        val fb = when {
+            z > 0.22f -> "Front"
+            z < -0.22f -> "Back"
+            else -> ""
+        }
+        val spot = when {
+            y > 0.78f && lr.isEmpty() && fb.isEmpty() -> "Overhead"
+            fb.isNotEmpty() && lr.isNotEmpty() -> "$fb $lr"
+            fb.isNotEmpty() -> fb
+            lr.isNotEmpty() -> lr
+            else -> "Center"
+        }
+        val heightPct = (y.coerceIn(0f, 1f) * 100f).toInt()
+        return if (heightPct >= 15) "$spot • ${heightPct}% Up" else spot
+    }
+}
 
 /**
  * Live 3D position snapshot published by [com.myplayer.app.stems.engine.StemPlaybackMixer]

@@ -10,6 +10,7 @@ import com.myplayer.app.stems.model.StemMixState
 import com.myplayer.app.stems.model.StemManualPath
 import com.myplayer.app.stems.model.StemSpatial8dConfig
 import com.myplayer.app.stems.model.StemSpatialMotionMode
+import com.myplayer.app.stems.model.StemSpatialPoint
 import com.myplayer.app.stems.model.StemSpatialTelemetry
 import com.myplayer.app.stems.model.StemType
 import kotlinx.coroutines.CoroutineScope
@@ -233,13 +234,68 @@ class StemPlaybackMixer @Inject constructor() {
         )
     }
 
-    fun resetManualSpatialPaths() {
+    fun setStemManualPosition(stem: StemType, point: StemSpatialPoint) {
+        val current = _spatial8dConfig.value
+        val clamped = StemSpatialPoint(
+            x = point.x.coerceIn(-1f, 1f),
+            y = point.y.coerceIn(0f, 1f),
+            z = point.z.coerceIn(-1f, 1f)
+        )
+        val nextPositions = current.manualPositions + (stem to clamped)
+        updateSpatial8dConfig(
+            current.copy(
+                enabled = true,
+                mode = StemSpatialMotionMode.MANUAL_CUSTOM,
+                manualPositions = nextPositions
+            )
+        )
+    }
+
+    /**
+     * Captures the current live 3D positions of all 4 stems if switching from an auto-orbit mode,
+     * then moves [stem] smoothly to [point] under the user's finger.
+     */
+    fun captureAndMoveStem(stem: StemType, point: StemSpatialPoint) {
+        val current = _spatial8dConfig.value
+        val clamped = StemSpatialPoint(
+            x = point.x.coerceIn(-1f, 1f),
+            y = point.y.coerceIn(0f, 1f),
+            z = point.z.coerceIn(-1f, 1f)
+        )
+        val basePositions = if (current.mode == StemSpatialMotionMode.MANUAL_CUSTOM) {
+            current.manualPositions
+        } else {
+            val live = _spatialTelemetry.value.positions
+            StemType.ORDERED.associateWith { s ->
+                val p = live[s] ?: current.manualPositionFor(s)
+                StemSpatialPoint(
+                    x = p.x.coerceIn(-1f, 1f),
+                    y = p.y.coerceIn(0f, 1f),
+                    z = p.z.coerceIn(-1f, 1f)
+                )
+            }
+        }
+        updateSpatial8dConfig(
+            current.copy(
+                enabled = true,
+                mode = StemSpatialMotionMode.MANUAL_CUSTOM,
+                manualPositions = basePositions + (stem to clamped)
+            )
+        )
+    }
+
+    fun resetManualSpatialPositions() {
         val current = _spatial8dConfig.value
         updateSpatial8dConfig(
             current.copy(
+                manualPositions = StemSpatial8dConfig.defaultManualPositions(),
                 manualPaths = StemSpatial8dConfig.defaultManualPaths()
             )
         )
+    }
+
+    fun resetManualSpatialPaths() {
+        resetManualSpatialPositions()
     }
 
     fun updateSpatial8dConfig(config: StemSpatial8dConfig) {
@@ -252,6 +308,11 @@ class StemPlaybackMixer @Inject constructor() {
         _spatial8dConfig.value = sanitized
         if (!sanitized.enabled) {
             _spatialTelemetry.value = StemSpatialTelemetry(directionLabel = "Off (Stereo)")
+        } else if (sanitized.mode == StemSpatialMotionMode.MANUAL_CUSTOM) {
+            _spatialTelemetry.value = StemSpatialTelemetry(
+                positions = StemType.ORDERED.associateWith { sanitized.manualPositionFor(it) },
+                directionLabel = "Manual 3D"
+            )
         }
     }
 

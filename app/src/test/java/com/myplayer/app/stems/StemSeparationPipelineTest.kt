@@ -462,6 +462,67 @@ class StemSeparationPipelineTest {
         assertTrue("FULL_8D_DOME must reach Front (z > 0.5), got $maxZ", maxZ > 0.5f)
     }
 
+    @Test
+    fun spatial8dEngine_manual3dPositions_localizeEachStemIndependentlyAndSmoothly() {
+        val sr = 44_100
+        val frames = 1024
+        val engine = StemSpatial8dEngine(sr)
+
+        // Vocals dragged hard Left, Bass dragged hard Right, others silent
+        val stemV = FloatArray(frames * 2) { i -> (0.35 * sin(2.0 * PI * 900.0 * (i / 2) / sr)).toFloat() }
+        val stemD = FloatArray(frames * 2)
+        val stemB = FloatArray(frames * 2) { i -> (0.35 * sin(2.0 * PI * 140.0 * (i / 2) / sr)).toFloat() }
+        val stemO = FloatArray(frames * 2)
+        val outMix = FloatArray(frames * 2)
+
+        val cfgVocalsLeft = StemSpatial8dConfig(
+            enabled = true,
+            mode = StemSpatialMotionMode.MANUAL_CUSTOM,
+            depth = 1.0f,
+            roomAmbience = 0.0f,
+            manualPositions = StemSpatial8dConfig.defaultManualPositions() + mapOf(
+                StemType.VOCALS to StemSpatialPoint(x = -1f, y = 0f, z = 0f),
+                StemType.BASS to StemSpatialPoint(x = 1f, y = 0f, z = 0f)
+            )
+        )
+
+        // 1. Solo Vocals at Left -> Left channel must dominate
+        val gainsV = floatArrayOf(1f, 0f, 0f, 0f)
+        val targetsV = floatArrayOf(1f, 0f, 0f, 0f)
+        repeat(4) {
+            engine.processBlock(stemV, stemD, stemB, stemO, gainsV, targetsV, 1f, frames, cfgVocalsLeft, outMix)
+        }
+        val vocL = FloatArray(frames) { outMix[it * 2] }
+        val vocR = FloatArray(frames) { outMix[it * 2 + 1] }
+        assertTrue("Manual 3D Vocals dragged Left must be louder in Left ear", rms(vocL, 128) > rms(vocR, 128) * 1.8f)
+
+        // 2. Drag Vocals live from Left -> Right -> smooth glide and Right channel must dominate
+        val cfgVocalsRight = cfgVocalsLeft.copy(
+            manualPositions = cfgVocalsLeft.manualPositions + (StemType.VOCALS to StemSpatialPoint(x = 1f, y = 0f, z = 0f))
+        )
+        repeat(6) {
+            engine.processBlock(stemV, stemD, stemB, stemO, gainsV, targetsV, 1f, frames, cfgVocalsRight, outMix)
+            for (sample in outMix) {
+                assertTrue("Dragged sample must stay finite", sample.isFinite())
+                assertTrue("Dragged sample must not blow up", abs(sample) < 4.0f)
+            }
+        }
+        val vocMovedL = FloatArray(frames) { outMix[it * 2] }
+        val vocMovedR = FloatArray(frames) { outMix[it * 2 + 1] }
+        assertTrue("Manual 3D Vocals dragged Right must shift to Right ear", rms(vocMovedR, 128) > rms(vocMovedL, 128) * 1.8f)
+
+        // 3. Solo Bass at Right -> Right channel must dominate
+        engine.reset(resetPhase = true)
+        val gainsB = floatArrayOf(0f, 0f, 1f, 0f)
+        val targetsB = floatArrayOf(0f, 0f, 1f, 0f)
+        repeat(4) {
+            engine.processBlock(stemV, stemD, stemB, stemO, gainsB, targetsB, 1f, frames, cfgVocalsLeft, outMix)
+        }
+        val bassL = FloatArray(frames) { outMix[it * 2] }
+        val bassR = FloatArray(frames) { outMix[it * 2 + 1] }
+        assertTrue("Manual 3D Bass dragged Right must be louder in Right ear", rms(bassR, 128) > rms(bassL, 128) * 1.6f)
+    }
+
     private fun rms(samples: FloatArray, startIdx: Int): Float {
         var sum = 0.0
         val count = (samples.size - startIdx).coerceAtLeast(1)

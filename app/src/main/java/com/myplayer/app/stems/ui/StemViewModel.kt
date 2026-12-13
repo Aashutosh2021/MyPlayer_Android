@@ -25,6 +25,7 @@ import com.myplayer.app.stems.model.StemSeparationState
 import com.myplayer.app.stems.model.StemManualPath
 import com.myplayer.app.stems.model.StemSpatial8dConfig
 import com.myplayer.app.stems.model.StemSpatialMotionMode
+import com.myplayer.app.stems.model.StemSpatialPoint
 import com.myplayer.app.stems.model.StemSpatialTelemetry
 import com.myplayer.app.stems.model.StemType
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -257,6 +258,9 @@ class StemViewModel @Inject constructor(
     fun setSpatial8dRoomAmbience(roomAmbience: Float) = mixer.setSpatial8dRoomAmbience(roomAmbience)
     fun setSpatial8dSwapLeftRight(swap: Boolean) = mixer.setSpatial8dSwapLeftRight(swap)
     fun setStemManualPath(stem: StemType, path: StemManualPath) = mixer.setStemManualPath(stem, path)
+    fun setStemManualPosition(stem: StemType, point: StemSpatialPoint) = mixer.setStemManualPosition(stem, point)
+    fun captureAndMoveStem(stem: StemType, point: StemSpatialPoint) = mixer.captureAndMoveStem(stem, point)
+    fun resetManualSpatialPositions() = mixer.resetManualSpatialPositions()
     fun resetManualSpatialPaths() = mixer.resetManualSpatialPaths()
 
     /**

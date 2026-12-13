@@ -58,6 +58,8 @@ class StemSpatial8dEngine(sampleRateHz: Int = 44100) {
     private val roomBus = BinauralRoomBus(sampleRate)
 
     private val currentPoints = Array(4) { StemSpatialPoint() }
+    private val smoothedPoints = Array(4) { StemSpatialPoint() }
+    private var pointsInitialized = false
 
     /** Configures the engine for a new sample rate and clears internal delay/filter state. */
     fun configure(sampleRateHz: Int) {
@@ -77,6 +79,7 @@ class StemSpatial8dEngine(sampleRateHz: Int = 44100) {
             phase = 0.0
             manualStemPhases.fill(0.0)
             smoothedWet = 0f
+            pointsInitialized = false
         }
     }
 
@@ -133,16 +136,29 @@ class StemSpatial8dEngine(sampleRateHz: Int = 44100) {
             val subCount = min(SUB_BLOCK_FRAMES, frames - frame)
 
             // Update 3D coordinates & filter coefficients once per 32-frame sub-block (~0.72 ms)
+            // Exponentially smooth target coordinates (~14 ms glide) so live finger dragging is click-free.
+            val smoothAlpha = 0.16f
             for (s in 0 until 4) {
-                val pt = if (config.mode == StemSpatialMotionMode.MANUAL_CUSTOM) {
-                    val stemType = StemType.ORDERED[s]
-                    computeManualStemPosition(manualStemPhases[s], config.manualPathFor(stemType))
+                val targetPt = if (config.mode == StemSpatialMotionMode.MANUAL_CUSTOM) {
+                    config.manualPositionFor(StemType.ORDERED[s])
                 } else {
                     computeStemPosition(phase, config.mode, s, config)
                 }
+                val pt = if (!pointsInitialized) {
+                    targetPt
+                } else {
+                    val prev = smoothedPoints[s]
+                    StemSpatialPoint(
+                        x = prev.x + (targetPt.x - prev.x) * smoothAlpha,
+                        y = prev.y + (targetPt.y - prev.y) * smoothAlpha,
+                        z = prev.z + (targetPt.z - prev.z) * smoothAlpha
+                    )
+                }
+                smoothedPoints[s] = pt
                 currentPoints[s] = pt
                 voices[s].updateSpatialParams(pt, depth, sr)
             }
+            pointsInitialized = true
 
             for (b in 0 until subCount) {
                 val f = frame + b
@@ -260,7 +276,7 @@ class StemSpatial8dEngine(sampleRateHz: Int = 44100) {
         }
         val label = when {
             !config.enabled -> "Off (Stereo)"
-            config.mode == StemSpatialMotionMode.MANUAL_CUSTOM -> "Manual 8D"
+            config.mode == StemSpatialMotionMode.MANUAL_CUSTOM -> "Manual 3D"
             else -> describeDirection(leadPoint)
         }
         return StemSpatialTelemetry(positions = map, directionLabel = label)
@@ -344,7 +360,7 @@ class StemSpatial8dEngine(sampleRateHz: Int = 44100) {
 
             StemSpatialMotionMode.MANUAL_CUSTOM -> {
                 val stemType = StemType.ORDERED.getOrElse(stemIndex) { StemType.VOCALS }
-                computeManualStemPosition(phaseRad, config.manualPathFor(stemType))
+                config.manualPositionFor(stemType)
             }
         }
     }
@@ -516,14 +532,21 @@ class StemSpatial8dEngine(sampleRateHz: Int = 44100) {
         }
 
         fun updateSpatialParams(pt: StemSpatialPoint, depth: Float, sr: Float) {
-            val x = pt.x.coerceIn(-1f, 1f)
+            val rawX = pt.x.coerceIn(-1f, 1f)
             val y = pt.y.coerceIn(0f, 1f)
-            val z = pt.z.coerceIn(-1f, 1f)
+            val rawZ = pt.z.coerceIn(-1f, 1f)
+            val horizDist = sqrt((rawX * rawX + rawZ * rawZ).toDouble()).toFloat()
+            val dirScale = if (horizDist > 1f) 1f / horizDist else 1f
+            val x = rawX * dirScale
+            val z = rawZ * dirScale
             val absX = abs(x)
+            // Natural proximity cue when dragging stems near head vs far room walls/corners
+            val distanceGain = 1.0f / (1.0f + 0.18f * max(0f, horizDist - 0.35f) * depth)
 
-            // 1. ITD (fractional delay in samples; narrows naturally when overhead because x = sin(az)*cos(el))
+            // 1. ITD (fractional delay in samples; narrows naturally when overhead)
+            val elevNarrow = sqrt(max(0.0, 1.0 - (y * y * 0.72).toDouble())).toFloat()
             val maxItd = MAX_ITD_SEC * sr
-            val itd = x * maxItd * depth
+            val itd = x * elevNarrow * maxItd * depth
             if (itd >= 0f) {
                 // Sound on Right -> Right arrives first, Left is delayed
                 delaySamplesR = 1.0f
@@ -539,10 +562,11 @@ class StemSpatial8dEngine(sampleRateHz: Int = 44100) {
             ceilingMix = y * depth * 0.24f
             ceilingAlpha = onePoleAlpha(3200f, sr)
 
-            // 3. ILD + Front/Back distance gain
-            val frontBackGain = 1.0f + z * 0.14f * depth
-            val nearGain = 1.0f + 0.26f * absX * depth
-            val farGain = (1.0f - 0.68f * absX * depth).coerceAtLeast(0.16f)
+            // 3. ILD + Front/Back + horizontal room distance gain
+            val frontBackGain = (1.0f + z * 0.14f * depth) * distanceGain
+            val lateral = absX * elevNarrow
+            val nearGain = 1.0f + 0.26f * lateral * depth
+            val farGain = (1.0f - 0.68f * lateral * depth).coerceAtLeast(0.16f)
             if (x >= 0f) {
                 gainR = nearGain * frontBackGain
                 gainL = farGain * frontBackGain
@@ -552,8 +576,8 @@ class StemSpatial8dEngine(sampleRateHz: Int = 44100) {
             }
 
             // 4. Head-shadowing 1-pole LPF on far ear (17 kHz -> 1.35 kHz), blending smoothly to 1f at center (x == 0)
-            val farCutoff = (17000f - 15650f * absX * depth).coerceIn(1200f, sr * 0.44f)
-            val farAlpha = 1f - absX * (1f - onePoleAlpha(farCutoff, sr))
+            val farCutoff = (17000f - 15650f * lateral * depth).coerceIn(1200f, sr * 0.44f)
+            val farAlpha = 1f - lateral * (1f - onePoleAlpha(farCutoff, sr))
             if (x >= 0f) {
                 shadowAlphaR = 1f
                 shadowAlphaL = farAlpha
@@ -578,8 +602,8 @@ class StemSpatial8dEngine(sampleRateHz: Int = 44100) {
             svfNotch.tune(4400f, sr)
             svfAir.tune(7800f, sr)
 
-            // 8. Room externalization send increases when sound moves behind or overhead
-            rearSendWeight = 0.22f + backness * 0.48f + y * depth * 0.28f
+            // 8. Room externalization send increases with distance, behind-head, and overhead elevation
+            rearSendWeight = 0.20f + horizDist.coerceIn(0f, 1.42f) * 0.16f * depth + backness * 0.46f + y * depth * 0.28f
         }
 
         fun processSample(inL: Float, inR: Float, depth: Float) {
