@@ -22,6 +22,7 @@ import com.myplayer.app.stems.model.StemMixPreset
 import com.myplayer.app.stems.model.StemMixState
 import com.myplayer.app.stems.model.StemModelTier
 import com.myplayer.app.stems.model.StemSeparationState
+import com.myplayer.app.stems.model.StemManualPath
 import com.myplayer.app.stems.model.StemSpatial8dConfig
 import com.myplayer.app.stems.model.StemSpatialMotionMode
 import com.myplayer.app.stems.model.StemSpatialTelemetry
@@ -254,6 +255,8 @@ class StemViewModel @Inject constructor(
     fun setSpatial8dSpeed(speedHz: Float) = mixer.setSpatial8dSpeed(speedHz)
     fun setSpatial8dDepth(depth: Float) = mixer.setSpatial8dDepth(depth)
     fun setSpatial8dRoomAmbience(roomAmbience: Float) = mixer.setSpatial8dRoomAmbience(roomAmbience)
+    fun setStemManualPath(stem: StemType, path: StemManualPath) = mixer.setStemManualPath(stem, path)
+    fun resetManualSpatialPaths() = mixer.resetManualSpatialPaths()
 
     /**
      * Exports a single separated stem WAV file to `/Music/MyPlayer/Stems/` via MediaStore (API 29+)

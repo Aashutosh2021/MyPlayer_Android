@@ -7,6 +7,7 @@ import android.util.Log
 import com.myplayer.app.stems.model.SeparatedStemTrack
 import com.myplayer.app.stems.model.StemMixPreset
 import com.myplayer.app.stems.model.StemMixState
+import com.myplayer.app.stems.model.StemManualPath
 import com.myplayer.app.stems.model.StemSpatial8dConfig
 import com.myplayer.app.stems.model.StemSpatialMotionMode
 import com.myplayer.app.stems.model.StemSpatialTelemetry
@@ -206,6 +207,30 @@ class StemPlaybackMixer @Inject constructor() {
 
     fun setSpatial8dRoomAmbience(roomAmbience: Float) {
         updateSpatial8dConfig(_spatial8dConfig.value.copy(roomAmbience = roomAmbience.coerceIn(0f, 1.0f)))
+    }
+
+    fun setStemManualPath(stem: StemType, path: StemManualPath) {
+        val current = _spatial8dConfig.value
+        val sanitizedPath = path.copy(
+            elevation = path.elevation.coerceIn(0f, 1.0f),
+            speedMultiplier = path.speedMultiplier.coerceIn(0.25f, 2.5f)
+        )
+        updateSpatial8dConfig(
+            current.copy(
+                enabled = true,
+                mode = StemSpatialMotionMode.MANUAL_CUSTOM,
+                manualPaths = current.manualPaths + (stem to sanitizedPath)
+            )
+        )
+    }
+
+    fun resetManualSpatialPaths() {
+        val current = _spatial8dConfig.value
+        updateSpatial8dConfig(
+            current.copy(
+                manualPaths = StemSpatial8dConfig.defaultManualPaths()
+            )
+        )
     }
 
     fun updateSpatial8dConfig(config: StemSpatial8dConfig) {

@@ -1,5 +1,7 @@
 package com.myplayer.app.stems.engine
 
+import com.myplayer.app.stems.model.StemManualMotionStyle
+import com.myplayer.app.stems.model.StemManualPath
 import com.myplayer.app.stems.model.StemSpatial8dConfig
 import com.myplayer.app.stems.model.StemSpatialMotionMode
 import com.myplayer.app.stems.model.StemSpatialPoint
@@ -7,6 +9,7 @@ import com.myplayer.app.stems.model.StemSpatialTelemetry
 import com.myplayer.app.stems.model.StemType
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
@@ -48,6 +51,7 @@ class StemSpatial8dEngine(sampleRateHz: Int = 44100) {
 
     private var sampleRate = sampleRateHz.coerceAtLeast(8000)
     private var phase = 0.0
+    private val manualStemPhases = DoubleArray(4)
     private var smoothedWet = 0f
 
     private val voices = Array(4) { StemBinauralVoice() }
@@ -71,6 +75,7 @@ class StemSpatial8dEngine(sampleRateHz: Int = 44100) {
         roomBus.reset()
         if (resetPhase) {
             phase = 0.0
+            manualStemPhases.fill(0.0)
             smoothedWet = 0f
         }
     }
@@ -122,7 +127,12 @@ class StemSpatial8dEngine(sampleRateHz: Int = 44100) {
 
             // Update 3D coordinates & filter coefficients once per 32-frame sub-block (~0.72 ms)
             for (s in 0 until 4) {
-                val pt = computeStemPosition(phase, config.mode, s)
+                val pt = if (config.mode == StemSpatialMotionMode.MANUAL_CUSTOM) {
+                    val stemType = StemType.ORDERED[s]
+                    computeManualStemPosition(manualStemPhases[s], config.manualPathFor(stemType))
+                } else {
+                    computeStemPosition(phase, config.mode, s, config)
+                }
                 currentPoints[s] = pt
                 voices[s].updateSpatialParams(pt, depth, sr)
             }
@@ -182,6 +192,12 @@ class StemSpatial8dEngine(sampleRateHz: Int = 44100) {
             }
 
             phase = (phase + phaseStep * subCount) % TWO_PI
+            if (config.mode == StemSpatialMotionMode.MANUAL_CUSTOM) {
+                for (s in 0 until 4) {
+                    val mult = config.manualPathFor(StemType.ORDERED[s]).speedMultiplier.coerceIn(0.25f, 2.5f).toDouble()
+                    manualStemPhases[s] = (manualStemPhases[s] + phaseStep * mult * subCount) % TWO_PI
+                }
+            }
             frame += subCount
         }
     }
@@ -228,7 +244,11 @@ class StemSpatial8dEngine(sampleRateHz: Int = 44100) {
             StemSpatialMotionMode.MULTI_STEM_3D -> currentPoints[3] // Music & BG leads the wide dome
             else -> currentPoints[0]
         }
-        val label = if (!config.enabled) "Off (Stereo)" else describeDirection(leadPoint)
+        val label = when {
+            !config.enabled -> "Off (Stereo)"
+            config.mode == StemSpatialMotionMode.MANUAL_CUSTOM -> "Manual 8D"
+            else -> describeDirection(leadPoint)
+        }
         return StemSpatialTelemetry(positions = map, directionLabel = label)
     }
 
@@ -239,7 +259,8 @@ class StemSpatial8dEngine(sampleRateHz: Int = 44100) {
     fun computeStemPosition(
         phaseRad: Double,
         mode: StemSpatialMotionMode,
-        stemIndex: Int
+        stemIndex: Int,
+        config: StemSpatial8dConfig = StemSpatial8dConfig()
     ): StemSpatialPoint {
         return when (mode) {
             StemSpatialMotionMode.FULL_8D_DOME -> {
@@ -305,6 +326,80 @@ class StemSpatial8dEngine(sampleRateHz: Int = 44100) {
                         sphericalToPoint(az, el)
                     }
                 }
+            }
+
+            StemSpatialMotionMode.MANUAL_CUSTOM -> {
+                val stemType = StemType.ORDERED.getOrElse(stemIndex) { StemType.VOCALS }
+                computeManualStemPosition(phaseRad, config.manualPathFor(stemType))
+            }
+        }
+    }
+
+    /**
+     * Computes normalized 3D coordinates for a single stem configured with a custom [StemManualPath].
+     */
+    fun computeManualStemPosition(
+        phaseRad: Double,
+        path: StemManualPath
+    ): StemSpatialPoint {
+        val pFrom = path.fromAnchor.point
+        val pTo = path.toAnchor.point
+        val elev = path.elevation.coerceIn(0f, 1f)
+
+        return when (path.style) {
+            StemManualMotionStyle.FIXED -> {
+                val targetY = max(pFrom.y, elev * 0.92f).coerceIn(0f, 1f)
+                val horizNorm = sqrt((pFrom.x * pFrom.x + pFrom.z * pFrom.z).toDouble())
+                if (horizNorm > 1e-4 && targetY < 0.999f) {
+                    val horizScale = sqrt(max(0.0, 1.0 - targetY * targetY))
+                    StemSpatialPoint(
+                        x = ((pFrom.x / horizNorm) * horizScale).toFloat(),
+                        y = targetY,
+                        z = ((pFrom.z / horizNorm) * horizScale).toFloat()
+                    )
+                } else {
+                    StemSpatialPoint(x = 0f, y = 1f, z = 0f)
+                }
+            }
+
+            StemManualMotionStyle.PING_PONG -> {
+                val t = 0.5 - 0.5 * cos(phaseRad)
+                val midCurve = sin(t * PI)
+                var x = pFrom.x + (pTo.x - pFrom.x) * t
+                var z = pFrom.z + (pTo.z - pFrom.z) * t
+                val yLin = pFrom.y + (pTo.y - pFrom.y) * t
+                val y = max(yLin, midCurve * elev * 0.88)
+                // If From and To are exact opposites (e.g. Left <-> Right), curve gently forward
+                // so the trajectory never collapses through (0, 0, 0).
+                if (x * x + y * y + z * z < 0.08) {
+                    z += midCurve * 0.45 * (1.0 - elev * 0.6)
+                }
+                normalizePoint(x, y, z)
+            }
+
+            StemManualMotionStyle.OVERHEAD_SWEEP -> {
+                val t = 0.5 - 0.5 * cos(phaseRad)
+                val midCurve = sin(t * PI)
+                val domePinch = 1.0 - 0.55 * midCurve
+                val x = (pFrom.x + (pTo.x - pFrom.x) * t) * domePinch
+                val z = (pFrom.z + (pTo.z - pFrom.z) * t) * domePinch
+                val yLin = pFrom.y + (pTo.y - pFrom.y) * t
+                val y = max(yLin, midCurve * (0.60 + 0.40 * elev))
+                normalizePoint(x, y, z)
+            }
+
+            StemManualMotionStyle.ORBIT_CW -> {
+                val startAz = atan2(pFrom.x.toDouble(), pFrom.z.toDouble())
+                val az = startAz + phaseRad
+                val el = max(pFrom.y.toDouble(), elev.toDouble()) * (PI * 0.44)
+                sphericalToPoint(az, el)
+            }
+
+            StemManualMotionStyle.ORBIT_CCW -> {
+                val startAz = atan2(pFrom.x.toDouble(), pFrom.z.toDouble())
+                val az = startAz - phaseRad
+                val el = max(pFrom.y.toDouble(), elev.toDouble()) * (PI * 0.44)
+                sphericalToPoint(az, el)
             }
         }
     }

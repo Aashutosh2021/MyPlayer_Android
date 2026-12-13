@@ -119,7 +119,61 @@ enum class StemSpatialMotionMode(
     MULTI_STEM_3D(
         label = "Multi-Stem 3D",
         description = "Vocals, Drums, Bass & Music move along independent 3D paths"
+    ),
+    MANUAL_CUSTOM(
+        label = "Manual 8D",
+        description = "Set custom From → To paths, fixed spots, height & speed per stem"
     )
+}
+
+/**
+ * 3D anchor positions around the listener's head for Manual 8D per-stem routing.
+ */
+enum class StemSpatialAnchor(
+    val label: String,
+    val shortLabel: String,
+    val point: StemSpatialPoint
+) {
+    FRONT("Front", "F", StemSpatialPoint(0f, 0f, 1f)),
+    FRONT_LEFT("Front Left", "FL", StemSpatialPoint(-0.707f, 0f, 0.707f)),
+    LEFT("Left", "L", StemSpatialPoint(-1f, 0f, 0f)),
+    BACK_LEFT("Back Left", "BL", StemSpatialPoint(-0.707f, 0f, -0.707f)),
+    BACK("Back", "B", StemSpatialPoint(0f, 0f, -1f)),
+    BACK_RIGHT("Back Right", "BR", StemSpatialPoint(0.707f, 0f, -0.707f)),
+    RIGHT("Right", "R", StemSpatialPoint(1f, 0f, 0f)),
+    FRONT_RIGHT("Front Right", "FR", StemSpatialPoint(0.707f, 0f, 0.707f)),
+    OVERHEAD("Overhead", "TOP", StemSpatialPoint(0f, 1f, 0f)),
+    CENTER("Center", "CTR", StemSpatialPoint(0f, 0.15f, 0.35f))
+}
+
+/**
+ * Movement style for an individual stem in [StemSpatialMotionMode.MANUAL_CUSTOM].
+ */
+enum class StemManualMotionStyle(val label: String) {
+    PING_PONG("From ↔ To"),
+    OVERHEAD_SWEEP("Overhead Arc"),
+    ORBIT_CW("360° CW"),
+    ORBIT_CCW("360° CCW"),
+    FIXED("Fixed Spot")
+}
+
+/**
+ * Per-stem manual 8D trajectory settings (Vocals, Drums, Bass, Music & BG).
+ */
+data class StemManualPath(
+    val style: StemManualMotionStyle = StemManualMotionStyle.PING_PONG,
+    val fromAnchor: StemSpatialAnchor = StemSpatialAnchor.LEFT,
+    val toAnchor: StemSpatialAnchor = StemSpatialAnchor.RIGHT,
+    val elevation: Float = 0.20f,
+    val speedMultiplier: Float = 1.0f
+) {
+    fun summaryBadge(): String = when (style) {
+        StemManualMotionStyle.PING_PONG -> "${fromAnchor.shortLabel}↔${toAnchor.shortLabel}"
+        StemManualMotionStyle.OVERHEAD_SWEEP -> "${fromAnchor.shortLabel}⤴${toAnchor.shortLabel}"
+        StemManualMotionStyle.ORBIT_CW -> "360°↻"
+        StemManualMotionStyle.ORBIT_CCW -> "360°↺"
+        StemManualMotionStyle.FIXED -> "${fromAnchor.shortLabel}•Fix"
+    }
 }
 
 /**
@@ -130,8 +184,45 @@ data class StemSpatial8dConfig(
     val mode: StemSpatialMotionMode = StemSpatialMotionMode.FULL_8D_DOME,
     val speedHz: Float = 0.14f,
     val depth: Float = 0.90f,
-    val roomAmbience: Float = 0.42f
-)
+    val roomAmbience: Float = 0.42f,
+    val manualPaths: Map<StemType, StemManualPath> = defaultManualPaths()
+) {
+    fun manualPathFor(stem: StemType): StemManualPath =
+        manualPaths[stem] ?: defaultManualPaths().getValue(stem)
+
+    companion object {
+        fun defaultManualPaths(): Map<StemType, StemManualPath> = mapOf(
+            StemType.VOCALS to StemManualPath(
+                style = StemManualMotionStyle.PING_PONG,
+                fromAnchor = StemSpatialAnchor.FRONT_LEFT,
+                toAnchor = StemSpatialAnchor.FRONT_RIGHT,
+                elevation = 0.20f,
+                speedMultiplier = 0.75f
+            ),
+            StemType.DRUMS to StemManualPath(
+                style = StemManualMotionStyle.PING_PONG,
+                fromAnchor = StemSpatialAnchor.LEFT,
+                toAnchor = StemSpatialAnchor.RIGHT,
+                elevation = 0.25f,
+                speedMultiplier = 1.15f
+            ),
+            StemType.BASS to StemManualPath(
+                style = StemManualMotionStyle.FIXED,
+                fromAnchor = StemSpatialAnchor.FRONT,
+                toAnchor = StemSpatialAnchor.BACK,
+                elevation = 0.0f,
+                speedMultiplier = 0.50f
+            ),
+            StemType.OTHER to StemManualPath(
+                style = StemManualMotionStyle.OVERHEAD_SWEEP,
+                fromAnchor = StemSpatialAnchor.LEFT,
+                toAnchor = StemSpatialAnchor.RIGHT,
+                elevation = 0.65f,
+                speedMultiplier = 1.0f
+            )
+        )
+    }
+}
 
 /**
  * Normalized 3D position on the listener's upper hemisphere:
