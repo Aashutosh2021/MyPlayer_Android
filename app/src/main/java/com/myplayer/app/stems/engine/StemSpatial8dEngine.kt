@@ -139,10 +139,13 @@ class StemSpatial8dEngine(sampleRateHz: Int = 44100) {
             // Exponentially smooth target coordinates (~14 ms glide) so live finger dragging is click-free.
             val smoothAlpha = 0.16f
             for (s in 0 until 4) {
-                val targetPt = if (config.mode == StemSpatialMotionMode.MANUAL_CUSTOM) {
-                    config.manualPositionFor(StemType.ORDERED[s])
-                } else {
-                    computeStemPosition(phase, config.mode, s, config)
+                val targetPt = when (config.mode) {
+                    StemSpatialMotionMode.MANUAL_3D -> config.manualPositionFor(StemType.ORDERED[s])
+                    StemSpatialMotionMode.MANUAL_CUSTOM -> {
+                        val stemType = StemType.ORDERED[s]
+                        computeManualStemPosition(manualStemPhases[s], config.manualPathFor(stemType))
+                    }
+                    else -> computeStemPosition(phase, config.mode, s, config)
                 }
                 val pt = if (!pointsInitialized) {
                     targetPt
@@ -276,7 +279,8 @@ class StemSpatial8dEngine(sampleRateHz: Int = 44100) {
         }
         val label = when {
             !config.enabled -> "Off (Stereo)"
-            config.mode == StemSpatialMotionMode.MANUAL_CUSTOM -> "Manual 3D"
+            config.mode == StemSpatialMotionMode.MANUAL_3D -> "Manual 3D"
+            config.mode == StemSpatialMotionMode.MANUAL_CUSTOM -> "Manual 8D"
             else -> describeDirection(leadPoint)
         }
         return StemSpatialTelemetry(positions = map, directionLabel = label)
@@ -358,9 +362,14 @@ class StemSpatial8dEngine(sampleRateHz: Int = 44100) {
                 }
             }
 
-            StemSpatialMotionMode.MANUAL_CUSTOM -> {
+            StemSpatialMotionMode.MANUAL_3D -> {
                 val stemType = StemType.ORDERED.getOrElse(stemIndex) { StemType.VOCALS }
                 config.manualPositionFor(stemType)
+            }
+
+            StemSpatialMotionMode.MANUAL_CUSTOM -> {
+                val stemType = StemType.ORDERED.getOrElse(stemIndex) { StemType.VOCALS }
+                computeManualStemPosition(phaseRad, config.manualPathFor(stemType))
             }
         }
     }

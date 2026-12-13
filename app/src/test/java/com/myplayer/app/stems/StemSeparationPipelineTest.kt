@@ -477,7 +477,7 @@ class StemSeparationPipelineTest {
 
         val cfgVocalsLeft = StemSpatial8dConfig(
             enabled = true,
-            mode = StemSpatialMotionMode.MANUAL_CUSTOM,
+            mode = StemSpatialMotionMode.MANUAL_3D,
             depth = 1.0f,
             roomAmbience = 0.0f,
             manualPositions = StemSpatial8dConfig.defaultManualPositions() + mapOf(
@@ -531,5 +531,38 @@ class StemSeparationPipelineTest {
             sum += v * v
         }
         return sqrt(sum / count).toFloat()
+    }
+
+    @Test
+    fun spatial8dEngine_manualCustomPaths_localizeAndAnimate() {
+        val sr = 44100
+        val frames = 4096
+        val engine = StemSpatial8dEngine(sampleRateHz = sr)
+        val config = StemSpatial8dConfig(
+            enabled = true,
+            mode = StemSpatialMotionMode.MANUAL_CUSTOM,
+            depth = 1.0f,
+            roomAmbience = 0.0f,
+            manualPaths = StemSpatial8dConfig.defaultManualPaths() + (
+                StemType.VOCALS to com.myplayer.app.stems.model.StemManualPath(
+                    style = com.myplayer.app.stems.model.StemManualMotionStyle.FIXED,
+                    fromAnchor = com.myplayer.app.stems.model.StemSpatialAnchor.RIGHT,
+                    elevation = 0.0f
+                )
+            )
+        )
+        val stemV = FloatArray(frames * 2) { i -> (0.35 * sin(2.0 * PI * 900.0 * (i / 2) / sr)).toFloat() }
+        val silence = FloatArray(frames * 2)
+        val outMix = FloatArray(frames * 2)
+        val gainsV = floatArrayOf(1f, 0f, 0f, 0f)
+        val targetsV = floatArrayOf(1f, 0f, 0f, 0f)
+
+        repeat(4) {
+            engine.processBlock(stemV, silence, silence, silence, gainsV, targetsV, 1f, frames, config, outMix)
+        }
+        val vocL = FloatArray(frames) { outMix[it * 2] }
+        val vocR = FloatArray(frames) { outMix[it * 2 + 1] }
+        assertTrue("Expected Manual 8D FIXED RIGHT to favor right channel", rms(vocR, 128) > rms(vocL, 128) * 1.8f)
+        assertEquals("Manual 8D", engine.snapshotTelemetry(config).directionLabel)
     }
 }

@@ -229,7 +229,7 @@ internal fun StemSpatial3dRoom(
     }
 
     // In Manual 3D mode, render directly from config.manualPositionFor for instant zero-latency finger tracking.
-    val activePositions: Map<StemType, StemSpatialPoint> = if (config.mode == StemSpatialMotionMode.MANUAL_CUSTOM) {
+    val activePositions: Map<StemType, StemSpatialPoint> = if (config.mode == StemSpatialMotionMode.MANUAL_3D) {
         StemType.ORDERED.associateWith { config.manualPositionFor(it) }
     } else {
         StemType.ORDERED.associateWith { telemetry.positions[it] ?: config.manualPositionFor(it) }

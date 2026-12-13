@@ -100,9 +100,13 @@ enum class StemSpatialMotionMode(
     val label: String,
     val description: String
 ) {
-    MANUAL_CUSTOM(
+    MANUAL_3D(
         label = "Manual 3D",
         description = "Drag Vocals, Drums, Bass & Music anywhere in the 3D room — sound follows your finger"
+    ),
+    MANUAL_CUSTOM(
+        label = "Manual 8D",
+        description = "Set custom From → To paths, fixed spots, height & speed per stem"
     ),
     FULL_8D_DOME(
         label = "Full 8D Dome",
@@ -181,7 +185,7 @@ data class StemManualPath(
  */
 data class StemSpatial8dConfig(
     val enabled: Boolean = false,
-    val mode: StemSpatialMotionMode = StemSpatialMotionMode.MANUAL_CUSTOM,
+    val mode: StemSpatialMotionMode = StemSpatialMotionMode.MANUAL_3D,
     val speedHz: Float = 0.14f,
     val depth: Float = 0.90f,
     val roomAmbience: Float = 0.42f,

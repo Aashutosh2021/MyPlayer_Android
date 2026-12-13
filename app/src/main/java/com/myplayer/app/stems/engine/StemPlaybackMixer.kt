@@ -245,7 +245,7 @@ class StemPlaybackMixer @Inject constructor() {
         updateSpatial8dConfig(
             current.copy(
                 enabled = true,
-                mode = StemSpatialMotionMode.MANUAL_CUSTOM,
+                mode = StemSpatialMotionMode.MANUAL_3D,
                 manualPositions = nextPositions
             )
         )
@@ -262,7 +262,7 @@ class StemPlaybackMixer @Inject constructor() {
             y = point.y.coerceIn(0f, 1f),
             z = point.z.coerceIn(-1f, 1f)
         )
-        val basePositions = if (current.mode == StemSpatialMotionMode.MANUAL_CUSTOM) {
+        val basePositions = if (current.mode == StemSpatialMotionMode.MANUAL_3D) {
             current.manualPositions
         } else {
             val live = _spatialTelemetry.value.positions
@@ -278,7 +278,7 @@ class StemPlaybackMixer @Inject constructor() {
         updateSpatial8dConfig(
             current.copy(
                 enabled = true,
-                mode = StemSpatialMotionMode.MANUAL_CUSTOM,
+                mode = StemSpatialMotionMode.MANUAL_3D,
                 manualPositions = basePositions + (stem to clamped)
             )
         )
@@ -288,14 +288,18 @@ class StemPlaybackMixer @Inject constructor() {
         val current = _spatial8dConfig.value
         updateSpatial8dConfig(
             current.copy(
-                manualPositions = StemSpatial8dConfig.defaultManualPositions(),
-                manualPaths = StemSpatial8dConfig.defaultManualPaths()
+                manualPositions = StemSpatial8dConfig.defaultManualPositions()
             )
         )
     }
 
     fun resetManualSpatialPaths() {
-        resetManualSpatialPositions()
+        val current = _spatial8dConfig.value
+        updateSpatial8dConfig(
+            current.copy(
+                manualPaths = StemSpatial8dConfig.defaultManualPaths()
+            )
+        )
     }
 
     fun updateSpatial8dConfig(config: StemSpatial8dConfig) {
@@ -308,7 +312,7 @@ class StemPlaybackMixer @Inject constructor() {
         _spatial8dConfig.value = sanitized
         if (!sanitized.enabled) {
             _spatialTelemetry.value = StemSpatialTelemetry(directionLabel = "Off (Stereo)")
-        } else if (sanitized.mode == StemSpatialMotionMode.MANUAL_CUSTOM) {
+        } else if (sanitized.mode == StemSpatialMotionMode.MANUAL_3D) {
             _spatialTelemetry.value = StemSpatialTelemetry(
                 positions = StemType.ORDERED.associateWith { sanitized.manualPositionFor(it) },
                 directionLabel = "Manual 3D"

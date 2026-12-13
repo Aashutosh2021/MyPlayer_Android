@@ -478,6 +478,8 @@ fun StemMixerBottomSheet(
                         onRoomChange = { viewModel.setSpatial8dRoomAmbience(it) },
                         onMoveStem = { stem, point -> viewModel.captureAndMoveStem(stem, point) },
                         onResetManualPositions = { viewModel.resetManualSpatialPositions() },
+                        onUpdateManualPath = { stem, path -> viewModel.setStemManualPath(stem, path) },
+                        onResetManualPaths = { viewModel.resetManualSpatialPaths() },
                         onToggleSwapLeftRight = { viewModel.setSpatial8dSwapLeftRight(it) }
                     )
 
@@ -538,6 +540,8 @@ private fun StemSpatial8dCard(
     onRoomChange: (Float) -> Unit,
     onMoveStem: (StemType, StemSpatialPoint) -> Unit,
     onResetManualPositions: () -> Unit,
+    onUpdateManualPath: (StemType, StemManualPath) -> Unit,
+    onResetManualPaths: () -> Unit,
     onToggleSwapLeftRight: (Boolean) -> Unit
 ) {
     var selectedStem by remember { mutableStateOf(StemType.VOCALS) }
@@ -632,18 +636,27 @@ private fun StemSpatial8dCard(
             }
 
             if (config.enabled) {
-                // Interactive 3D Sims-style Stage Room — drag any stem orb with your finger
-                StemSpatial3dRoom(
-                    config = config,
-                    telemetry = telemetry,
-                    mixState = mixState,
-                    selectedStem = selectedStem,
-                    onSelectStem = { selectedStem = it },
-                    onMoveStem = onMoveStem,
-                    onResetAll = onResetManualPositions
-                )
+                if (config.mode == StemSpatialMotionMode.MANUAL_CUSTOM) {
+                    // Classic 2D Head-Stage Radar with dashed From -> To path preview for Manual 8D
+                    StemSpatialRadarView(
+                        config = config,
+                        telemetry = telemetry,
+                        mixState = mixState
+                    )
+                } else {
+                    // Interactive 3D Sims-style Stage Room — drag any stem orb with your finger
+                    StemSpatial3dRoom(
+                        config = config,
+                        telemetry = telemetry,
+                        mixState = mixState,
+                        selectedStem = selectedStem,
+                        onSelectStem = { selectedStem = it },
+                        onMoveStem = onMoveStem,
+                        onResetAll = onResetManualPositions
+                    )
+                }
 
-                // Mode Selector (Manual 3D first + Auto 8D motion presets)
+                // Mode Selector (Manual 3D, Manual 8D + Auto 8D motion presets)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(StemSpatialMotionMode.entries) { mode ->
                         val selected = config.mode == mode
@@ -674,7 +687,7 @@ private fun StemSpatial8dCard(
                 )
 
                 // Manual 3D Per-Stem Quick Controls (Selection pills, Height slider, Quick Spots, Swap L/R)
-                if (config.mode == StemSpatialMotionMode.MANUAL_CUSTOM) {
+                if (config.mode == StemSpatialMotionMode.MANUAL_3D) {
                     StemManual3dControlPanel(
                         config = config,
                         selectedStem = selectedStem,
@@ -685,8 +698,18 @@ private fun StemSpatial8dCard(
                     )
                 }
 
-                // Orbit Speed Slider (only needed in Auto 8D motion modes)
-                if (config.mode != StemSpatialMotionMode.MANUAL_CUSTOM) {
+                // Classic Manual 8D Per-Stem Path Designer (From -> To, Fixed, Orbit, Height & Speed)
+                if (config.mode == StemSpatialMotionMode.MANUAL_CUSTOM) {
+                    StemManualSpatialEditor(
+                        config = config,
+                        onUpdateManualPath = onUpdateManualPath,
+                        onResetManualPaths = onResetManualPaths,
+                        onToggleSwapLeftRight = onToggleSwapLeftRight
+                    )
+                }
+
+                // Orbit Speed Slider (only needed when stems move automatically or along Manual 8D paths)
+                if (config.mode != StemSpatialMotionMode.MANUAL_3D) {
                     SpatialSliderRow(
                         label = "Orbit Speed",
                         valueLabel = String.format("%.2f Hz", config.speedHz),
@@ -712,6 +735,513 @@ private fun StemSpatial8dCard(
                     value = config.roomAmbience,
                     valueRange = 0f..1.0f,
                     onValueChange = onRoomChange
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StemManualSpatialEditor(
+    config: StemSpatial8dConfig,
+    onUpdateManualPath: (StemType, StemManualPath) -> Unit,
+    onResetManualPaths: () -> Unit,
+    onToggleSwapLeftRight: (Boolean) -> Unit
+) {
+    var selectedStem by remember { mutableStateOf(StemType.DRUMS) }
+    val activePath = config.manualPathFor(selectedStem)
+    val stemAccent = Color(selectedStem.accentHex)
+    val needsToAnchor = activePath.style == StemManualMotionStyle.PING_PONG ||
+        activePath.style == StemManualMotionStyle.OVERHEAD_SWEEP
+
+    Surface(
+        shape = themeShape(14.dp),
+        color = MyPlayerSurface,
+        border = BorderStroke(1.dp, MyPlayerCardBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Header + Swap L/R + Reset
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Manual Per-Stem Routing",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MyPlayerTextPrimary
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = themeShape(8.dp),
+                        color = if (config.swapLeftRight) MyPlayerAccentGreen else MyPlayerSurfaceHigh,
+                        border = BorderStroke(
+                            1.dp,
+                            if (config.swapLeftRight) MyPlayerAccentGreen else MyPlayerCardBorder
+                        ),
+                        modifier = Modifier.clickable { onToggleSwapLeftRight(!config.swapLeftRight) }
+                    ) {
+                        Text(
+                            text = if (config.swapLeftRight) "L⇄R Swapped" else "Swap L/R",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (config.swapLeftRight) contrastInkFor(MyPlayerAccentGreen) else MyPlayerTextSecondary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                    Surface(
+                        shape = themeShape(8.dp),
+                        color = MyPlayerSurfaceHigh,
+                        border = BorderStroke(1.dp, MyPlayerCardBorder),
+                        modifier = Modifier.clickable { onResetManualPaths() }
+                    ) {
+                        Text(
+                            text = "Reset",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MyPlayerTextSecondary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            // 4 Stem Selector Tabs with live route badge
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                StemType.ORDERED.forEach { stem ->
+                    val isSelected = stem == selectedStem
+                    val accent = Color(stem.accentHex)
+                    val pathSummary = config.manualPathFor(stem).summaryBadge()
+                    Surface(
+                        shape = themeShape(10.dp),
+                        color = if (isSelected) accent.copy(alpha = 0.22f) else MyPlayerSurfaceHigh,
+                        border = BorderStroke(
+                            width = if (isSelected) 1.5.dp else 1.dp,
+                            color = if (isSelected) accent else MyPlayerCardBorder
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { selectedStem = stem }
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(themeCircleOrSquare())
+                                        .background(accent)
+                                )
+                                Text(
+                                    text = stem.shortLabel,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (isSelected) accent else MyPlayerTextPrimary,
+                                    maxLines = 1
+                                )
+                            }
+                            Text(
+                                text = pathSummary,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MyPlayerTextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Motion Style chips for selected stem
+            Text(
+                text = "${selectedStem.label} Motion",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = stemAccent
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(StemManualMotionStyle.entries) { style ->
+                    val selected = activePath.style == style
+                    Surface(
+                        shape = themeShape(10.dp),
+                        color = if (selected) stemAccent else MyPlayerSurfaceHigh,
+                        border = BorderStroke(1.dp, if (selected) stemAccent else MyPlayerCardBorder),
+                        modifier = Modifier.clickable {
+                            onUpdateManualPath(selectedStem, activePath.copy(style = style))
+                        }
+                    ) {
+                        Text(
+                            text = style.label,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (selected) contrastInkFor(stemAccent) else MyPlayerTextPrimary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+
+            // From (Start / Spot) Anchor selector
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = when (activePath.style) {
+                        StemManualMotionStyle.FIXED -> "Position (Fixed)"
+                        StemManualMotionStyle.ORBIT_CW, StemManualMotionStyle.ORBIT_CCW -> "Start Position"
+                        else -> "From: ${activePath.fromAnchor.label}"
+                    },
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MyPlayerTextSecondary
+                )
+                if (needsToAnchor) {
+                    Surface(
+                        shape = themeShape(8.dp),
+                        color = stemAccent.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, stemAccent.copy(alpha = 0.55f)),
+                        modifier = Modifier.clickable {
+                            onUpdateManualPath(
+                                selectedStem,
+                                activePath.copy(
+                                    fromAnchor = activePath.toAnchor,
+                                    toAnchor = activePath.fromAnchor
+                                )
+                            )
+                        }
+                    ) {
+                        Text(
+                            text = "Swap ⇄",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = stemAccent,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(StemSpatialAnchor.entries) { anchor ->
+                    val selected = activePath.fromAnchor == anchor
+                    Surface(
+                        shape = themeShape(10.dp),
+                        color = if (selected) stemAccent else MyPlayerSurfaceHigh,
+                        border = BorderStroke(1.dp, if (selected) stemAccent else MyPlayerCardBorder),
+                        modifier = Modifier.clickable {
+                            onUpdateManualPath(selectedStem, activePath.copy(fromAnchor = anchor))
+                        }
+                    ) {
+                        Text(
+                            text = anchor.label,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (selected) contrastInkFor(stemAccent) else MyPlayerTextPrimary,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
+
+            // To (End) Anchor selector (for From <-> To and Overhead Arc)
+            if (needsToAnchor) {
+                Text(
+                    text = "To: ${activePath.toAnchor.label}",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MyPlayerTextSecondary
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(StemSpatialAnchor.entries) { anchor ->
+                        val selected = activePath.toAnchor == anchor
+                        Surface(
+                            shape = themeShape(10.dp),
+                            color = if (selected) stemAccent else MyPlayerSurfaceHigh,
+                            border = BorderStroke(1.dp, if (selected) stemAccent else MyPlayerCardBorder),
+                            modifier = Modifier.clickable {
+                                onUpdateManualPath(selectedStem, activePath.copy(toAnchor = anchor))
+                            }
+                        ) {
+                            Text(
+                                text = anchor.label,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (selected) contrastInkFor(stemAccent) else MyPlayerTextPrimary,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Per-stem Overhead Height slider
+            SpatialSliderRow(
+                label = "${selectedStem.label} Height (Overhead)",
+                valueLabel = "${(activePath.elevation * 100).roundToInt()}%",
+                value = activePath.elevation,
+                valueRange = 0f..1.0f,
+                onValueChange = { elev ->
+                    onUpdateManualPath(selectedStem, activePath.copy(elevation = elev))
+                }
+            )
+
+            // Per-stem Speed multiplier slider (hidden when Fixed)
+            if (activePath.style != StemManualMotionStyle.FIXED) {
+                SpatialSliderRow(
+                    label = "${selectedStem.label} Speed",
+                    valueLabel = String.format("%.2fx", activePath.speedMultiplier),
+                    value = activePath.speedMultiplier,
+                    valueRange = 0.25f..2.5f,
+                    onValueChange = { mult ->
+                        onUpdateManualPath(selectedStem, activePath.copy(speedMultiplier = mult))
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StemSpatialRadarView(
+    config: StemSpatial8dConfig,
+    telemetry: StemSpatialTelemetry,
+    mixState: StemMixState
+) {
+    val ringColor = MyPlayerCardBorder
+    val accentColor = MyPlayerAccentGreen
+    val headColor = MyPlayerTextPrimary
+
+    Surface(
+        shape = themeShape(14.dp),
+        color = MyPlayerSurface,
+        border = BorderStroke(1.dp, MyPlayerCardBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(136.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val cx = size.width * 0.5f
+                    val cy = size.height * 0.5f
+                    val maxR = min(size.width, size.height) * 0.42f
+
+                    // Outer ear-level horizon ring
+                    drawCircle(
+                        color = ringColor.copy(alpha = 0.65f),
+                        radius = maxR,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 1.5f)
+                    )
+                    // Inner overhead dome ring
+                    drawCircle(
+                        color = accentColor.copy(alpha = 0.30f),
+                        radius = maxR * 0.52f,
+                        center = Offset(cx, cy),
+                        style = Stroke(
+                            width = 1.2f,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
+                        )
+                    )
+                    // Crosshairs (Left-Right & Front-Back axes)
+                    drawLine(
+                        color = ringColor.copy(alpha = 0.35f),
+                        start = Offset(cx - maxR, cy),
+                        end = Offset(cx + maxR, cy),
+                        strokeWidth = 1f
+                    )
+                    drawLine(
+                        color = ringColor.copy(alpha = 0.35f),
+                        start = Offset(cx, cy - maxR),
+                        end = Offset(cx, cy + maxR),
+                        strokeWidth = 1f
+                    )
+
+                    // Listener head center marker + nose indicator pointing Front (up)
+                    drawCircle(
+                        color = headColor.copy(alpha = 0.22f),
+                        radius = 11f,
+                        center = Offset(cx, cy)
+                    )
+                    drawCircle(
+                        color = headColor.copy(alpha = 0.85f),
+                        radius = 11f,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 1.8f)
+                    )
+                    drawCircle(
+                        color = accentColor,
+                        radius = 3.2f,
+                        center = Offset(cx, cy - 13f)
+                    )
+
+                    // In Manual 8D mode, draw dashed From -> To path lines for each active stem
+                    if (config.mode == StemSpatialMotionMode.MANUAL_CUSTOM) {
+                        for (stem in StemType.ORDERED) {
+                            if (mixState.effectiveGain(stem) <= 0.01f) continue
+                            val path = config.manualPathFor(stem)
+                            if (path.style == StemManualMotionStyle.PING_PONG ||
+                                path.style == StemManualMotionStyle.OVERHEAD_SWEEP
+                            ) {
+                                val p1 = path.fromAnchor.point
+                                val p2 = path.toAnchor.point
+                                val startOff = Offset(cx + p1.x * maxR * 0.92f, cy - p1.z * maxR * 0.92f)
+                                val endOff = Offset(cx + p2.x * maxR * 0.92f, cy - p2.z * maxR * 0.92f)
+                                val stemColor = Color(stem.accentHex)
+                                drawLine(
+                                    color = stemColor.copy(alpha = 0.45f),
+                                    start = startOff,
+                                    end = endOff,
+                                    strokeWidth = 2.0f,
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+                                )
+                                drawCircle(
+                                    color = stemColor.copy(alpha = 0.55f),
+                                    radius = 3.2f,
+                                    center = startOff
+                                )
+                                drawCircle(
+                                    color = stemColor.copy(alpha = 0.55f),
+                                    radius = 3.2f,
+                                    center = endOff
+                                )
+                            }
+                        }
+                    }
+
+                    // Draw active stem orbs in 3D projection:
+                    // (x, -z) maps Left/Right and Front/Back; y (overhead height) scales glow & halo
+                    for (stem in StemType.ORDERED) {
+                        if (mixState.effectiveGain(stem) <= 0.01f) continue
+                        val pt = telemetry.positions[stem] ?: continue
+                        val px = cx + pt.x * maxR * 0.92f
+                        val py = cy - pt.z * maxR * 0.92f
+                        val stemColor = Color(stem.accentHex)
+                        val elevBoost = pt.y.coerceIn(0f, 1f)
+                        val orbRadius = 6.5f + elevBoost * 4.5f
+
+                        // Outer overhead halo
+                        drawCircle(
+                            color = stemColor.copy(alpha = 0.22f + elevBoost * 0.28f),
+                            radius = orbRadius + 5f + elevBoost * 5f,
+                            center = Offset(px, py)
+                        )
+                        // Core orb
+                        drawCircle(
+                            color = stemColor,
+                            radius = orbRadius,
+                            center = Offset(px, py)
+                        )
+                        // Bright top ring when stem rises overhead
+                        if (elevBoost > 0.35f) {
+                            drawCircle(
+                                color = Color.White.copy(alpha = elevBoost * 0.85f),
+                                radius = orbRadius + 2.5f,
+                                center = Offset(px, py),
+                                style = Stroke(width = 1.4f)
+                            )
+                        }
+                    }
+                }
+
+                // Cardinal direction labels
+                Text(
+                    text = "FRONT",
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MyPlayerTextSecondary,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+                Text(
+                    text = "BACK",
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MyPlayerTextSecondary,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+                Text(
+                    text = "L",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MyPlayerTextSecondary,
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 6.dp)
+                )
+                Text(
+                    text = "R",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MyPlayerTextSecondary,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 6.dp)
+                )
+            }
+
+            // Legend row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StemType.ORDERED.forEach { stem ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(themeCircleOrSquare())
+                                    .background(Color(stem.accentHex))
+                            )
+                            Text(
+                                text = stem.shortLabel,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MyPlayerTextSecondary
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = "Glow = Overhead",
+                    fontSize = 10.sp,
+                    color = MyPlayerTextSecondary
                 )
             }
         }
