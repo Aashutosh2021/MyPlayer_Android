@@ -476,7 +476,8 @@ fun StemMixerBottomSheet(
                         onDepthChange = { viewModel.setSpatial8dDepth(it) },
                         onRoomChange = { viewModel.setSpatial8dRoomAmbience(it) },
                         onUpdateManualPath = { stem, path -> viewModel.setStemManualPath(stem, path) },
-                        onResetManualPaths = { viewModel.resetManualSpatialPaths() }
+                        onResetManualPaths = { viewModel.resetManualSpatialPaths() },
+                        onToggleSwapLeftRight = { viewModel.setSpatial8dSwapLeftRight(it) }
                     )
 
                     Row(
@@ -535,7 +536,8 @@ private fun StemSpatial8dCard(
     onDepthChange: (Float) -> Unit,
     onRoomChange: (Float) -> Unit,
     onUpdateManualPath: (StemType, StemManualPath) -> Unit,
-    onResetManualPaths: () -> Unit
+    onResetManualPaths: () -> Unit,
+    onToggleSwapLeftRight: (Boolean) -> Unit
 ) {
     Surface(
         shape = themeShape(16.dp),
@@ -669,7 +671,8 @@ private fun StemSpatial8dCard(
                     StemManualSpatialEditor(
                         config = config,
                         onUpdateManualPath = onUpdateManualPath,
-                        onResetManualPaths = onResetManualPaths
+                        onResetManualPaths = onResetManualPaths,
+                        onToggleSwapLeftRight = onToggleSwapLeftRight
                     )
                 }
 
@@ -708,7 +711,8 @@ private fun StemSpatial8dCard(
 private fun StemManualSpatialEditor(
     config: StemSpatial8dConfig,
     onUpdateManualPath: (StemType, StemManualPath) -> Unit,
-    onResetManualPaths: () -> Unit
+    onResetManualPaths: () -> Unit,
+    onToggleSwapLeftRight: (Boolean) -> Unit
 ) {
     var selectedStem by remember { mutableStateOf(StemType.DRUMS) }
     val activePath = config.manualPathFor(selectedStem)
@@ -728,7 +732,7 @@ private fun StemManualSpatialEditor(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Header + Reset
+            // Header + Swap L/R + Reset
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -740,19 +744,41 @@ private fun StemManualSpatialEditor(
                     fontWeight = FontWeight.ExtraBold,
                     color = MyPlayerTextPrimary
                 )
-                Surface(
-                    shape = themeShape(8.dp),
-                    color = MyPlayerSurfaceHigh,
-                    border = BorderStroke(1.dp, MyPlayerCardBorder),
-                    modifier = Modifier.clickable { onResetManualPaths() }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Reset",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MyPlayerTextSecondary,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
+                    Surface(
+                        shape = themeShape(8.dp),
+                        color = if (config.swapLeftRight) MyPlayerAccentGreen else MyPlayerSurfaceHigh,
+                        border = BorderStroke(
+                            1.dp,
+                            if (config.swapLeftRight) MyPlayerAccentGreen else MyPlayerCardBorder
+                        ),
+                        modifier = Modifier.clickable { onToggleSwapLeftRight(!config.swapLeftRight) }
+                    ) {
+                        Text(
+                            text = if (config.swapLeftRight) "L⇄R Swapped" else "Swap L/R",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (config.swapLeftRight) contrastInkFor(MyPlayerAccentGreen) else MyPlayerTextSecondary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                    Surface(
+                        shape = themeShape(8.dp),
+                        color = MyPlayerSurfaceHigh,
+                        border = BorderStroke(1.dp, MyPlayerCardBorder),
+                        modifier = Modifier.clickable { onResetManualPaths() }
+                    ) {
+                        Text(
+                            text = "Reset",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MyPlayerTextSecondary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
                 }
             }
 

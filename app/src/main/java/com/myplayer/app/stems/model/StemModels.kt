@@ -185,6 +185,7 @@ data class StemSpatial8dConfig(
     val speedHz: Float = 0.14f,
     val depth: Float = 0.90f,
     val roomAmbience: Float = 0.42f,
+    val swapLeftRight: Boolean = false,
     val manualPaths: Map<StemType, StemManualPath> = defaultManualPaths()
 ) {
     fun manualPathFor(stem: StemType): StemManualPath =

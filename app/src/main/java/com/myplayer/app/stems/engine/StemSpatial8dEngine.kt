@@ -80,6 +80,13 @@ class StemSpatial8dEngine(sampleRateHz: Int = 44100) {
         }
     }
 
+    /** Snaps a single stem's manual trajectory back to its From anchor immediately on user tap. */
+    fun resetManualStemPhase(stemIndex: Int) {
+        if (stemIndex in manualStemPhases.indices) {
+            manualStemPhases[stemIndex] = 0.0
+        }
+    }
+
     /** Returns true when 8D is turned off and the wet/dry crossfade has fully settled at 0. */
     fun isFullyBypassed(config: StemSpatial8dConfig): Boolean {
         return !config.enabled && smoothedWet <= 1e-5f
@@ -183,8 +190,15 @@ class StemSpatial8dEngine(sampleRateHz: Int = 44100) {
                     val wetL = spatL + roomBus.outL
                     val wetR = spatR + roomBus.outR
                     val invWet = 1f - smoothedWet
-                    outMix[idxL] = dryL * invWet + wetL * smoothedWet
-                    outMix[idxR] = dryR * invWet + wetR * smoothedWet
+                    val finalL = dryL * invWet + wetL * smoothedWet
+                    val finalR = dryR * invWet + wetR * smoothedWet
+                    if (config.swapLeftRight) {
+                        outMix[idxL] = finalR
+                        outMix[idxR] = finalL
+                    } else {
+                        outMix[idxL] = finalL
+                        outMix[idxR] = finalR
+                    }
                 } else {
                     outMix[idxL] = dryL
                     outMix[idxR] = dryR
@@ -528,7 +542,7 @@ class StemSpatial8dEngine(sampleRateHz: Int = 44100) {
             // 3. ILD + Front/Back distance gain
             val frontBackGain = 1.0f + z * 0.14f * depth
             val nearGain = 1.0f + 0.26f * absX * depth
-            val farGain = (1.0f - 0.56f * absX * depth).coerceAtLeast(0.24f)
+            val farGain = (1.0f - 0.68f * absX * depth).coerceAtLeast(0.16f)
             if (x >= 0f) {
                 gainR = nearGain * frontBackGain
                 gainL = farGain * frontBackGain

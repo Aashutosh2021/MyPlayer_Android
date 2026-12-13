@@ -255,6 +255,7 @@ class StemViewModel @Inject constructor(
     fun setSpatial8dSpeed(speedHz: Float) = mixer.setSpatial8dSpeed(speedHz)
     fun setSpatial8dDepth(depth: Float) = mixer.setSpatial8dDepth(depth)
     fun setSpatial8dRoomAmbience(roomAmbience: Float) = mixer.setSpatial8dRoomAmbience(roomAmbience)
+    fun setSpatial8dSwapLeftRight(swap: Boolean) = mixer.setSpatial8dSwapLeftRight(swap)
     fun setStemManualPath(stem: StemType, path: StemManualPath) = mixer.setStemManualPath(stem, path)
     fun resetManualSpatialPaths() = mixer.resetManualSpatialPaths()
 
