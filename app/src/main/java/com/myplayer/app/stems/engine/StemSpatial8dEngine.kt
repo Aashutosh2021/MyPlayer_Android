@@ -1,5 +1,6 @@
 package com.myplayer.app.stems.engine
 
+import com.myplayer.app.stems.model.StemGestureLoopMode
 import com.myplayer.app.stems.model.StemManualMotionStyle
 import com.myplayer.app.stems.model.StemManualPath
 import com.myplayer.app.stems.model.StemSpatial8dConfig
@@ -52,6 +53,7 @@ class StemSpatial8dEngine(sampleRateHz: Int = 44100) {
     private var sampleRate = sampleRateHz.coerceAtLeast(8000)
     private var phase = 0.0
     private val manualStemPhases = DoubleArray(4)
+    private val gestureTimeMs = DoubleArray(4)
     private var smoothedWet = 0f
 
     private val voices = Array(4) { StemBinauralVoice() }
@@ -78,6 +80,7 @@ class StemSpatial8dEngine(sampleRateHz: Int = 44100) {
         if (resetPhase) {
             phase = 0.0
             manualStemPhases.fill(0.0)
+            gestureTimeMs.fill(0.0)
             smoothedWet = 0f
             pointsInitialized = false
         }
@@ -87,6 +90,15 @@ class StemSpatial8dEngine(sampleRateHz: Int = 44100) {
     fun resetManualStemPhase(stemIndex: Int) {
         if (stemIndex in manualStemPhases.indices) {
             manualStemPhases[stemIndex] = 0.0
+        }
+    }
+
+    /** Resets a single stem's recorded 3D gesture playback clock (or all stems when [stemIndex] < 0). */
+    fun resetGestureClock(stemIndex: Int = -1) {
+        if (stemIndex in gestureTimeMs.indices) {
+            gestureTimeMs[stemIndex] = 0.0
+        } else if (stemIndex < 0) {
+            gestureTimeMs.fill(0.0)
         }
     }
 
@@ -140,7 +152,15 @@ class StemSpatial8dEngine(sampleRateHz: Int = 44100) {
             val smoothAlpha = 0.16f
             for (s in 0 until 4) {
                 val targetPt = when (config.mode) {
-                    StemSpatialMotionMode.MANUAL_3D -> config.manualPositionFor(StemType.ORDERED[s])
+                    StemSpatialMotionMode.MANUAL_3D -> {
+                        val stemType = StemType.ORDERED[s]
+                        val gesture = config.recordedGestureFor(stemType)
+                        if (gesture != null) {
+                            gesture.sampleAt(gestureTimeMs[s])
+                        } else {
+                            config.manualPositionFor(stemType)
+                        }
+                    }
                     StemSpatialMotionMode.MANUAL_CUSTOM -> {
                         val stemType = StemType.ORDERED[s]
                         computeManualStemPosition(manualStemPhases[s], config.manualPathFor(stemType))
@@ -230,6 +250,20 @@ class StemSpatial8dEngine(sampleRateHz: Int = 44100) {
                     val mult = config.manualPathFor(StemType.ORDERED[s]).speedMultiplier.coerceIn(0.25f, 2.5f).toDouble()
                     manualStemPhases[s] = (manualStemPhases[s] + phaseStep * mult * subCount) % TWO_PI
                 }
+            } else if (config.mode == StemSpatialMotionMode.MANUAL_3D) {
+                val subMs = (subCount.toDouble() * 1000.0) / sampleRate.toDouble()
+                for (s in 0 until 4) {
+                    val g = config.recordedGestureFor(StemType.ORDERED[s])
+                    if (g != null) {
+                        val mult = g.speedMultiplier.coerceIn(0.25f, 2.5f).toDouble()
+                        val cycle = if (g.loopMode == StemGestureLoopMode.PING_PONG) {
+                            g.durationMs.toDouble() * 2.0
+                        } else {
+                            g.durationMs.toDouble()
+                        }.coerceAtLeast(1.0)
+                        gestureTimeMs[s] = (gestureTimeMs[s] + subMs * mult) % cycle
+                    }
+                }
             }
             frame += subCount
         }
@@ -279,7 +313,7 @@ class StemSpatial8dEngine(sampleRateHz: Int = 44100) {
         }
         val label = when {
             !config.enabled -> "Off (Stereo)"
-            config.mode == StemSpatialMotionMode.MANUAL_3D -> "Manual 3D"
+            config.mode == StemSpatialMotionMode.MANUAL_3D -> if (config.hasAnyRecordedGesture()) "Manual 3D • Auto" else "Manual 3D"
             config.mode == StemSpatialMotionMode.MANUAL_CUSTOM -> "Manual 8D"
             else -> describeDirection(leadPoint)
         }

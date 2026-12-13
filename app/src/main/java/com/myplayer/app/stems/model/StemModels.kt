@@ -1,6 +1,7 @@
 package com.myplayer.app.stems.model
 
 import java.io.File
+import kotlin.math.sqrt
 
 /**
  * The 4 isolated stems produced by on-device 4-stem separation.
@@ -183,6 +184,163 @@ data class StemManualPath(
 /**
  * Real-time configuration for the 3D/8D binaural stem spatializer.
  */
+
+/**
+ * Replay behavior for a user-taught 3D finger gesture path in [StemSpatialMotionMode.MANUAL_3D].
+ */
+enum class StemGestureLoopMode(val label: String) {
+    PING_PONG("Ping-Pong"),
+    LOOP("Loop")
+}
+
+/**
+ * 1-finger drag plane in the Manual 3D room:
+ * - [FLAT_XZ]: Left ↔ Right & Front ↔ Back horizontal plane
+ * - [VERTICAL_Y]: Up ↕ Down overhead elevation (with subtle lateral sweep)
+ */
+enum class StemDragAxisMode(val label: String) {
+    FLAT_XZ("Flat (L-R / F-B)"),
+    VERTICAL_Y("Up ↕ Down")
+}
+
+/** Single timestamped 3D sample captured during finger-path recording. */
+data class StemPathKeyframe(
+    val timeMs: Long,
+    val x: Float,
+    val y: Float,
+    val z: Float
+)
+
+/**
+ * User-recorded 3D gesture trajectory for one stem (e.g. Vocals sweeping Left ↔ Right,
+ * Drums bouncing Up ↕ Down). Samples smoothly in real-time on the audio thread.
+ */
+data class StemRecordedGesture(
+    val keyframes: List<StemPathKeyframe>,
+    val durationMs: Long,
+    val loopMode: StemGestureLoopMode = StemGestureLoopMode.PING_PONG,
+    val speedMultiplier: Float = 1.0f
+) {
+    fun isValid(): Boolean = keyframes.size >= 2 && durationMs >= 250L
+
+    fun summaryBadge(): String = when (loopMode) {
+        StemGestureLoopMode.PING_PONG -> "∞↔"
+        StemGestureLoopMode.LOOP -> "∞↻"
+    }
+
+    /** Evaluates smooth 3D coordinates at [elapsedMs] using linear interpolation + Ping-Pong/Loop wrap. */
+    fun sampleAt(elapsedMs: Double): StemSpatialPoint {
+        if (keyframes.isEmpty()) return StemSpatialPoint()
+        if (keyframes.size == 1 || durationMs <= 0L) {
+            val k = keyframes.first()
+            return StemSpatialPoint(k.x, k.y, k.z)
+        }
+        val dur = durationMs.toDouble()
+        val tMs: Double = when (loopMode) {
+            StemGestureLoopMode.LOOP -> {
+                val mod = elapsedMs % dur
+                if (mod < 0.0) mod + dur else mod
+            }
+            StemGestureLoopMode.PING_PONG -> {
+                val cycle = dur * 2.0
+                val raw = elapsedMs % cycle
+                val mod = if (raw < 0.0) raw + cycle else raw
+                if (mod <= dur) mod else (cycle - mod)
+            }
+        }
+        var lo = 0
+        var hi = keyframes.lastIndex
+        while (lo + 1 < hi) {
+            val mid = (lo + hi) ushr 1
+            if (keyframes[mid].timeMs.toDouble() <= tMs) lo = mid else hi = mid
+        }
+        val a = keyframes[lo]
+        val b = keyframes[hi]
+        val span = (b.timeMs - a.timeMs).toDouble()
+        val frac = if (span > 1e-4) ((tMs - a.timeMs.toDouble()) / span).toFloat().coerceIn(0f, 1f) else 0f
+        return StemSpatialPoint(
+            x = (a.x + (b.x - a.x) * frac).coerceIn(-1f, 1f),
+            y = (a.y + (b.y - a.y) * frac).coerceIn(0f, 1f),
+            z = (a.z + (b.z - a.z) * frac).coerceIn(-1f, 1f)
+        )
+    }
+
+    companion object {
+        const val MIN_DURATION_MS = 250L
+        const val MAX_KEYFRAMES = 400
+
+        /**
+         * Normalizes, validates, downsamples, and smooths raw fingertip samples into a clean
+         * loopable 3D gesture. Returns null for accidental short taps or negligible movement.
+         */
+        fun fromRawSamples(
+            raw: List<StemPathKeyframe>,
+            loopMode: StemGestureLoopMode = StemGestureLoopMode.PING_PONG,
+            speedMultiplier: Float = 1.0f
+        ): StemRecordedGesture? {
+            if (raw.size < 2) return null
+            val t0 = raw.first().timeMs
+            val normalized = raw.map { k ->
+                StemPathKeyframe(
+                    timeMs = (k.timeMs - t0).coerceAtLeast(0L),
+                    x = k.x.coerceIn(-1f, 1f),
+                    y = k.y.coerceIn(0f, 1f),
+                    z = k.z.coerceIn(-1f, 1f)
+                )
+            }
+            val dur = normalized.last().timeMs
+            if (dur < MIN_DURATION_MS) return null
+
+            var travel = 0f
+            for (i in 1 until normalized.size) {
+                val dx = normalized[i].x - normalized[i - 1].x
+                val dy = normalized[i].y - normalized[i - 1].y
+                val dz = normalized[i].z - normalized[i - 1].z
+                travel += sqrt((dx * dx + dy * dy + dz * dz).toDouble()).toFloat()
+            }
+            if (travel < 0.08f) return null
+
+            val sampled = if (normalized.size > MAX_KEYFRAMES) {
+                val step = (normalized.size - 1).toFloat() / (MAX_KEYFRAMES - 1).toFloat()
+                (0 until MAX_KEYFRAMES).map { i ->
+                    normalized[(i * step).toInt().coerceIn(0, normalized.lastIndex)]
+                }
+            } else {
+                normalized
+            }
+
+            // 3-point binomial smoothing on interior points to eliminate fingertip jitter
+            val smoothed = sampled.mapIndexed { idx, k ->
+                if (idx == 0 || idx == sampled.lastIndex) {
+                    k
+                } else {
+                    val p = sampled[idx - 1]
+                    val n = sampled[idx + 1]
+                    k.copy(
+                        x = ((p.x + k.x * 2f + n.x) * 0.25f).coerceIn(-1f, 1f),
+                        y = ((p.y + k.y * 2f + n.y) * 0.25f).coerceIn(0f, 1f),
+                        z = ((p.z + k.z * 2f + n.z) * 0.25f).coerceIn(-1f, 1f)
+                    )
+                }
+            }
+            return StemRecordedGesture(
+                keyframes = smoothed,
+                durationMs = dur,
+                loopMode = loopMode,
+                speedMultiplier = speedMultiplier.coerceIn(0.25f, 2.5f)
+            )
+        }
+    }
+}
+
+/** Named user-saved Manual 3D layout & recorded stem gesture choreography. */
+data class StemGesturePreset(
+    val id: String,
+    val name: String,
+    val manualPositions: Map<StemType, StemSpatialPoint>,
+    val recordedGestures: Map<StemType, StemRecordedGesture>
+)
+
 data class StemSpatial8dConfig(
     val enabled: Boolean = false,
     val mode: StemSpatialMotionMode = StemSpatialMotionMode.MANUAL_3D,
@@ -191,13 +349,20 @@ data class StemSpatial8dConfig(
     val roomAmbience: Float = 0.42f,
     val swapLeftRight: Boolean = false,
     val manualPositions: Map<StemType, StemSpatialPoint> = defaultManualPositions(),
-    val manualPaths: Map<StemType, StemManualPath> = defaultManualPaths()
+    val manualPaths: Map<StemType, StemManualPath> = defaultManualPaths(),
+    val recordedGestures: Map<StemType, StemRecordedGesture> = emptyMap()
 ) {
     fun manualPositionFor(stem: StemType): StemSpatialPoint =
         manualPositions[stem] ?: defaultManualPositions().getValue(stem)
 
     fun manualPathFor(stem: StemType): StemManualPath =
         manualPaths[stem] ?: defaultManualPaths().getValue(stem)
+
+    fun recordedGestureFor(stem: StemType): StemRecordedGesture? =
+        recordedGestures[stem]?.takeIf { it.isValid() }
+
+    fun hasAnyRecordedGesture(): Boolean =
+        StemType.ORDERED.any { recordedGestureFor(it) != null }
 
     companion object {
         fun defaultManualPositions(): Map<StemType, StemSpatialPoint> = mapOf(

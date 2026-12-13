@@ -12,6 +12,10 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.myplayer.app.stems.data.StemGesturePresetStore
+import com.myplayer.app.stems.model.StemGestureLoopMode
+import com.myplayer.app.stems.model.StemGesturePreset
+import com.myplayer.app.stems.model.StemRecordedGesture
 import com.myplayer.app.stems.data.StemCacheManager
 import com.myplayer.app.stems.data.StemModelDownloader
 import com.myplayer.app.stems.engine.StemPlaybackMixer
@@ -46,7 +50,8 @@ class StemViewModel @Inject constructor(
     private val coordinator: StemSeparationCoordinator,
     private val mixer: StemPlaybackMixer,
     private val modelDownloader: StemModelDownloader,
-    private val cacheManager: StemCacheManager
+    private val cacheManager: StemCacheManager,
+    private val gesturePresetStore: StemGesturePresetStore
 ) : ViewModel() {
 
     val separationState: StateFlow<StemSeparationState> = coordinator.state
@@ -66,10 +71,17 @@ class StemViewModel @Inject constructor(
     private val _savedTracks = MutableStateFlow<List<SeparatedStemTrack>>(emptyList())
     val savedTracks: StateFlow<List<SeparatedStemTrack>> = _savedTracks.asStateFlow()
 
+    private val _gesturePresets = MutableStateFlow<List<StemGesturePreset>>(emptyList())
+    val gesturePresets: StateFlow<List<StemGesturePreset>> = _gesturePresets.asStateFlow()
+
     private var modelDownloadJob: Job? = null
 
     init {
         refreshSavedTracks()
+        _gesturePresets.value = gesturePresetStore.loadPresets()
+        gesturePresetStore.loadActiveState()?.let { saved ->
+            mixer.restoreSavedManual3dState(saved.manualPositions, saved.recordedGestures)
+        }
     }
 
     fun refreshSavedTracks() {
@@ -258,9 +270,62 @@ class StemViewModel @Inject constructor(
     fun setSpatial8dRoomAmbience(roomAmbience: Float) = mixer.setSpatial8dRoomAmbience(roomAmbience)
     fun setSpatial8dSwapLeftRight(swap: Boolean) = mixer.setSpatial8dSwapLeftRight(swap)
     fun setStemManualPath(stem: StemType, path: StemManualPath) = mixer.setStemManualPath(stem, path)
-    fun setStemManualPosition(stem: StemType, point: StemSpatialPoint) = mixer.setStemManualPosition(stem, point)
-    fun captureAndMoveStem(stem: StemType, point: StemSpatialPoint) = mixer.captureAndMoveStem(stem, point)
-    fun resetManualSpatialPositions() = mixer.resetManualSpatialPositions()
+    private fun persistActiveManual3dState() {
+        val cfg = mixer.spatial8dConfig.value
+        gesturePresetStore.saveActiveState(cfg.manualPositions, cfg.recordedGestures)
+    }
+
+    fun setStemManualPosition(stem: StemType, point: StemSpatialPoint) {
+        mixer.setStemManualPosition(stem, point)
+        persistActiveManual3dState()
+    }
+
+    fun captureAndMoveStem(stem: StemType, point: StemSpatialPoint) {
+        mixer.captureAndMoveStem(stem, point)
+        persistActiveManual3dState()
+    }
+
+    fun resetManualSpatialPositions() {
+        mixer.resetManualSpatialPositions()
+        persistActiveManual3dState()
+    }
+
+    fun setStemRecordedGesture(stem: StemType, gesture: StemRecordedGesture) {
+        mixer.setStemRecordedGesture(stem, gesture)
+        persistActiveManual3dState()
+    }
+
+    fun updateStemGestureSettings(
+        stem: StemType,
+        loopMode: StemGestureLoopMode? = null,
+        speedMultiplier: Float? = null
+    ) {
+        mixer.updateStemGestureSettings(stem, loopMode, speedMultiplier)
+        persistActiveManual3dState()
+    }
+
+    fun clearStemRecordedGesture(stem: StemType) {
+        mixer.clearStemRecordedGesture(stem)
+        persistActiveManual3dState()
+    }
+
+    fun saveCurrentAsGesturePreset(name: String) {
+        val cfg = mixer.spatial8dConfig.value
+        _gesturePresets.value = gesturePresetStore.savePreset(
+            name = name,
+            manualPositions = cfg.manualPositions,
+            recordedGestures = cfg.recordedGestures
+        )
+    }
+
+    fun applyGesturePreset(preset: StemGesturePreset) {
+        mixer.applyGesturePreset(preset)
+        persistActiveManual3dState()
+    }
+
+    fun deleteGesturePreset(presetId: String) {
+        _gesturePresets.value = gesturePresetStore.deletePreset(presetId)
+    }
     fun resetManualSpatialPaths() = mixer.resetManualSpatialPaths()
 
     /**

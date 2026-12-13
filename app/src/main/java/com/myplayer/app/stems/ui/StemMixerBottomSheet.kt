@@ -71,6 +71,14 @@ import com.myplayer.app.stems.model.StemManualMotionStyle
 import com.myplayer.app.stems.model.StemManualPath
 import com.myplayer.app.stems.model.StemSpatial8dConfig
 import com.myplayer.app.stems.model.StemSpatialAnchor
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import com.myplayer.app.stems.model.StemDragAxisMode
+import com.myplayer.app.stems.model.StemGestureLoopMode
+import com.myplayer.app.stems.model.StemGesturePreset
+import com.myplayer.app.stems.model.StemPathKeyframe
+import com.myplayer.app.stems.model.StemRecordedGesture
 import com.myplayer.app.stems.model.StemSpatialMotionMode
 import com.myplayer.app.stems.model.StemSpatialPoint
 import com.myplayer.app.stems.model.StemSpatialTelemetry
@@ -112,6 +120,7 @@ fun StemMixerBottomSheet(
     val mixState by viewModel.mixState.collectAsState()
     val spatialConfig by viewModel.spatial8dConfig.collectAsState()
     val spatialTelemetry by viewModel.spatialTelemetry.collectAsState()
+    val gesturePresets by viewModel.gesturePresets.collectAsState()
     val isPlaying by viewModel.isPlaying.collectAsState()
     val positionMs by viewModel.positionMs.collectAsState()
     val durationMs by viewModel.durationMs.collectAsState()
@@ -478,6 +487,15 @@ fun StemMixerBottomSheet(
                         onRoomChange = { viewModel.setSpatial8dRoomAmbience(it) },
                         onMoveStem = { stem, point -> viewModel.captureAndMoveStem(stem, point) },
                         onResetManualPositions = { viewModel.resetManualSpatialPositions() },
+                        onSaveRecordedGesture = { stem, gesture -> viewModel.setStemRecordedGesture(stem, gesture) },
+                        onUpdateGestureSettings = { stem, loopMode, speed ->
+                            viewModel.updateStemGestureSettings(stem, loopMode, speed)
+                        },
+                        onClearRecordedGesture = { stem -> viewModel.clearStemRecordedGesture(stem) },
+                        gesturePresets = gesturePresets,
+                        onSaveGesturePreset = { name -> viewModel.saveCurrentAsGesturePreset(name) },
+                        onApplyGesturePreset = { preset -> viewModel.applyGesturePreset(preset) },
+                        onDeleteGesturePreset = { presetId -> viewModel.deleteGesturePreset(presetId) },
                         onUpdateManualPath = { stem, path -> viewModel.setStemManualPath(stem, path) },
                         onResetManualPaths = { viewModel.resetManualSpatialPaths() },
                         onToggleSwapLeftRight = { viewModel.setSpatial8dSwapLeftRight(it) }
@@ -540,11 +558,21 @@ private fun StemSpatial8dCard(
     onRoomChange: (Float) -> Unit,
     onMoveStem: (StemType, StemSpatialPoint) -> Unit,
     onResetManualPositions: () -> Unit,
+    onSaveRecordedGesture: (StemType, StemRecordedGesture) -> Unit,
+    onUpdateGestureSettings: (StemType, StemGestureLoopMode?, Float?) -> Unit,
+    onClearRecordedGesture: (StemType) -> Unit,
+    gesturePresets: List<StemGesturePreset>,
+    onSaveGesturePreset: (String) -> Unit,
+    onApplyGesturePreset: (StemGesturePreset) -> Unit,
+    onDeleteGesturePreset: (String) -> Unit,
     onUpdateManualPath: (StemType, StemManualPath) -> Unit,
     onResetManualPaths: () -> Unit,
     onToggleSwapLeftRight: (Boolean) -> Unit
 ) {
     var selectedStem by remember { mutableStateOf(StemType.VOCALS) }
+    var isRecordingPath by remember { mutableStateOf(false) }
+    var dragAxisMode by remember { mutableStateOf(StemDragAxisMode.FLAT_XZ) }
+    var liveRecordingBuffer by remember { mutableStateOf<List<StemPathKeyframe>>(emptyList()) }
 
     Surface(
         shape = themeShape(16.dp),
@@ -644,7 +672,7 @@ private fun StemSpatial8dCard(
                         mixState = mixState
                     )
                 } else {
-                    // Interactive 3D Sims-style Stage Room — drag any stem orb with your finger
+                    // Interactive 3D Sims-style Stage Room — drag or teach custom 3D paths with 1 finger
                     StemSpatial3dRoom(
                         config = config,
                         telemetry = telemetry,
@@ -652,7 +680,43 @@ private fun StemSpatial8dCard(
                         selectedStem = selectedStem,
                         onSelectStem = { selectedStem = it },
                         onMoveStem = onMoveStem,
-                        onResetAll = onResetManualPositions
+                        onResetAll = {
+                            isRecordingPath = false
+                            liveRecordingBuffer = emptyList()
+                            onResetManualPositions()
+                        },
+                        isRecordingPath = isRecordingPath && config.mode == StemSpatialMotionMode.MANUAL_3D,
+                        dragAxisMode = dragAxisMode,
+                        liveRecordingPoints = liveRecordingBuffer.map { StemSpatialPoint(it.x, it.y, it.z) },
+                        onGestureStrokeStart = { stem ->
+                            selectedStem = stem
+                            liveRecordingBuffer = emptyList()
+                        },
+                        onGestureStrokePoint = { _, pt ->
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            val last = liveRecordingBuffer.lastOrNull()
+                            if (last == null || now - last.timeMs >= 16L) {
+                                liveRecordingBuffer = liveRecordingBuffer + StemPathKeyframe(
+                                    timeMs = now,
+                                    x = pt.x,
+                                    y = pt.y,
+                                    z = pt.z
+                                )
+                            }
+                        },
+                        onGestureStrokeEnd = { stem ->
+                            val existing = config.recordedGestureFor(stem)
+                            val recorded = StemRecordedGesture.fromRawSamples(
+                                raw = liveRecordingBuffer,
+                                loopMode = existing?.loopMode ?: StemGestureLoopMode.PING_PONG,
+                                speedMultiplier = existing?.speedMultiplier ?: 1.0f
+                            )
+                            if (recorded != null) {
+                                onSaveRecordedGesture(stem, recorded)
+                            }
+                            isRecordingPath = false
+                            liveRecordingBuffer = emptyList()
+                        }
                     )
                 }
 
@@ -686,14 +750,44 @@ private fun StemSpatial8dCard(
                     color = MyPlayerTextSecondary
                 )
 
-                // Manual 3D Per-Stem Quick Controls (Selection pills, Height slider, Quick Spots, Swap L/R)
+                // Manual 3D Per-Stem Controls + Teach Gesture Path + Saved Presets
                 if (config.mode == StemSpatialMotionMode.MANUAL_3D) {
                     StemManual3dControlPanel(
                         config = config,
                         selectedStem = selectedStem,
-                        onSelectStem = { selectedStem = it },
+                        isRecordingPath = isRecordingPath,
+                        dragAxisMode = dragAxisMode,
+                        gesturePresets = gesturePresets,
+                        onSelectStem = { stem ->
+                            selectedStem = stem
+                            if (isRecordingPath) {
+                                liveRecordingBuffer = emptyList()
+                            }
+                        },
+                        onToggleRecordPath = {
+                            isRecordingPath = !isRecordingPath
+                            liveRecordingBuffer = emptyList()
+                        },
+                        onSelectDragAxisMode = { dragAxisMode = it },
+                        onUpdateGestureSettings = onUpdateGestureSettings,
+                        onClearRecordedGesture = { stem ->
+                            isRecordingPath = false
+                            liveRecordingBuffer = emptyList()
+                            onClearRecordedGesture(stem)
+                        },
+                        onSaveGesturePreset = onSaveGesturePreset,
+                        onApplyGesturePreset = { preset ->
+                            isRecordingPath = false
+                            liveRecordingBuffer = emptyList()
+                            onApplyGesturePreset(preset)
+                        },
+                        onDeleteGesturePreset = onDeleteGesturePreset,
                         onMoveStem = onMoveStem,
-                        onResetAll = onResetManualPositions,
+                        onResetAll = {
+                            isRecordingPath = false
+                            liveRecordingBuffer = emptyList()
+                            onResetManualPositions()
+                        },
                         onToggleSwapLeftRight = onToggleSwapLeftRight
                     )
                 }
@@ -1252,13 +1346,27 @@ private fun StemSpatialRadarView(
 private fun StemManual3dControlPanel(
     config: StemSpatial8dConfig,
     selectedStem: StemType,
+    isRecordingPath: Boolean,
+    dragAxisMode: StemDragAxisMode,
+    gesturePresets: List<StemGesturePreset>,
     onSelectStem: (StemType) -> Unit,
+    onToggleRecordPath: () -> Unit,
+    onSelectDragAxisMode: (StemDragAxisMode) -> Unit,
+    onUpdateGestureSettings: (StemType, StemGestureLoopMode?, Float?) -> Unit,
+    onClearRecordedGesture: (StemType) -> Unit,
+    onSaveGesturePreset: (String) -> Unit,
+    onApplyGesturePreset: (StemGesturePreset) -> Unit,
+    onDeleteGesturePreset: (String) -> Unit,
     onMoveStem: (StemType, StemSpatialPoint) -> Unit,
     onResetAll: () -> Unit,
     onToggleSwapLeftRight: (Boolean) -> Unit
 ) {
     val activePoint = config.manualPositionFor(selectedStem)
+    val activeGesture = config.recordedGestureFor(selectedStem)
     val stemAccent = Color(selectedStem.accentHex)
+    var showSavePresetDialog by remember { mutableStateOf(false) }
+    var presetNameDraft by remember { mutableStateOf("") }
+
     val quickSpots = remember {
         listOf(
             "Front" to StemSpatialPoint(0f, 0.20f, 0.85f),
@@ -1267,6 +1375,52 @@ private fun StemManual3dControlPanel(
             "Back" to StemSpatialPoint(0f, 0.15f, -0.85f),
             "Overhead" to StemSpatialPoint(0f, 0.95f, 0.05f),
             "Center" to StemSpatialPoint(0f, 0.10f, 0.15f)
+        )
+    }
+
+    if (showSavePresetDialog) {
+        AlertDialog(
+            onDismissRequest = { showSavePresetDialog = false },
+            containerColor = MyPlayerSurfaceHigh,
+            title = {
+                Text(
+                    text = "Save Custom 3D Preset",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MyPlayerTextPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Saves all 4 stems' static spots and recorded gesture loops so you can replay them on any track.",
+                        fontSize = 12.sp,
+                        color = MyPlayerTextSecondary
+                    )
+                    OutlinedTextField(
+                        value = presetNameDraft,
+                        onValueChange = { presetNameDraft = it.take(32) },
+                        singleLine = true,
+                        placeholder = { Text("e.g. Vocal L-R + Drum Bounce", fontSize = 12.sp) }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSaveGesturePreset(presetNameDraft.ifBlank { "Custom 3D" })
+                        presetNameDraft = ""
+                        showSavePresetDialog = false
+                    }
+                ) {
+                    Text("Save", color = MyPlayerAccentGreen, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSavePresetDialog = false }) {
+                    Text("Cancel", color = MyPlayerTextSecondary)
+                }
+            }
         )
     }
 
@@ -1288,7 +1442,7 @@ private fun StemManual3dControlPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Manual 3D Position",
+                    text = "Manual 3D Position & Motion",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = MyPlayerTextPrimary
@@ -1331,7 +1485,7 @@ private fun StemManual3dControlPanel(
                 }
             }
 
-            // 4 Stem Selector Pills showing live direction badge
+            // 4 Stem Selector Pills showing live direction or recorded loop badge
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1339,7 +1493,8 @@ private fun StemManual3dControlPanel(
                 StemType.ORDERED.forEach { stem ->
                     val isSelected = stem == selectedStem
                     val accent = Color(stem.accentHex)
-                    val spotBadge = config.manualPositionFor(stem).shortDirectionBadge()
+                    val gesture = config.recordedGestureFor(stem)
+                    val spotBadge = gesture?.summaryBadge() ?: config.manualPositionFor(stem).shortDirectionBadge()
                     Surface(
                         shape = themeShape(10.dp),
                         color = if (isSelected) accent.copy(alpha = 0.22f) else MyPlayerSurfaceHigh,
@@ -1378,10 +1533,166 @@ private fun StemManual3dControlPanel(
                                 text = spotBadge,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MyPlayerTextSecondary,
+                                color = if (gesture != null) MyPlayerAccentGreen else MyPlayerTextSecondary,
                                 maxLines = 1
                             )
                         }
+                    }
+                }
+            }
+
+            // Teach / Record Finger Gesture Path Controls
+            Surface(
+                shape = themeShape(12.dp),
+                color = MyPlayerSurfaceHigh,
+                border = BorderStroke(
+                    1.dp,
+                    if (isRecordingPath) Color(0xFFEF4444) else MyPlayerCardBorder
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Teach ${selectedStem.label} Path",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = stemAccent
+                        )
+                        // 1-Finger Drag Axis Toggle (Flat L-R/F-B vs Up-Down)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            StemDragAxisMode.entries.forEach { axis ->
+                                val active = dragAxisMode == axis
+                                Surface(
+                                    shape = themeShape(8.dp),
+                                    color = if (active) MyPlayerAccentGreen else MyPlayerSurface,
+                                    border = BorderStroke(1.dp, if (active) MyPlayerAccentGreen else MyPlayerCardBorder),
+                                    modifier = Modifier.clickable { onSelectDragAxisMode(axis) }
+                                ) {
+                                    Text(
+                                        text = if (axis == StemDragAxisMode.FLAT_XZ) "Flat L-R" else "Up ↕ Down",
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (active) contrastInkFor(MyPlayerAccentGreen) else MyPlayerTextSecondary,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // Record / Cancel button
+                        Surface(
+                            shape = themeShape(10.dp),
+                            color = if (isRecordingPath) Color(0xFFEF4444) else stemAccent.copy(alpha = 0.20f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (isRecordingPath) Color(0xFFEF4444) else stemAccent
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { onToggleRecordPath() }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(themeCircleOrSquare())
+                                        .background(if (isRecordingPath) Color.White else Color(0xFFEF4444))
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (isRecordingPath) "Drawing... (Tap Cancel)" else if (activeGesture != null) "Re-Record Path" else "Record Path",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (isRecordingPath) Color.White else MyPlayerTextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        if (activeGesture != null) {
+                            Surface(
+                                shape = themeShape(10.dp),
+                                color = MyPlayerSurface,
+                                border = BorderStroke(1.dp, MyPlayerCardBorder),
+                                modifier = Modifier.clickable { onClearRecordedGesture(selectedStem) }
+                            ) {
+                                Text(
+                                    text = "Clear",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MyPlayerTextSecondary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (activeGesture != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val secText = String.format("%.1fs path", activeGesture.durationMs / 1000f)
+                            Text(
+                                text = "Looping • $secText",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MyPlayerAccentGreen
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                StemGestureLoopMode.entries.forEach { loopMode ->
+                                    val selected = activeGesture.loopMode == loopMode
+                                    Surface(
+                                        shape = themeShape(8.dp),
+                                        color = if (selected) stemAccent else MyPlayerSurface,
+                                        border = BorderStroke(1.dp, if (selected) stemAccent else MyPlayerCardBorder),
+                                        modifier = Modifier.clickable {
+                                            onUpdateGestureSettings(selectedStem, loopMode, null)
+                                        }
+                                    ) {
+                                        Text(
+                                            text = loopMode.label,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (selected) contrastInkFor(stemAccent) else MyPlayerTextSecondary,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        SpatialSliderRow(
+                            label = "${selectedStem.label} Path Speed",
+                            valueLabel = String.format("%.2fx", activeGesture.speedMultiplier),
+                            value = activeGesture.speedMultiplier,
+                            valueRange = 0.25f..2.5f,
+                            onValueChange = { speed ->
+                                onUpdateGestureSettings(selectedStem, null, speed)
+                            }
+                        )
                     }
                 }
             }
@@ -1413,6 +1724,69 @@ private fun StemManual3dControlPanel(
                             color = MyPlayerTextPrimary,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                         )
+                    }
+                }
+            }
+
+            // Saved Custom 3D Gesture Presets
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Saved 3D Presets",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MyPlayerTextSecondary
+                )
+                Surface(
+                    shape = themeShape(8.dp),
+                    color = MyPlayerAccentGreen.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, MyPlayerAccentGreen.copy(alpha = 0.65f)),
+                    modifier = Modifier.clickable { showSavePresetDialog = true }
+                ) {
+                    Text(
+                        text = "+ Save Preset",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MyPlayerAccentGreen,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
+                }
+            }
+            if (gesturePresets.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(gesturePresets, key = { it.id }) { preset ->
+                        Surface(
+                            shape = themeShape(10.dp),
+                            color = MyPlayerSurfaceHigh,
+                            border = BorderStroke(1.dp, MyPlayerCardBorder),
+                            modifier = Modifier.clickable { onApplyGesturePreset(preset) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = preset.name,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MyPlayerTextPrimary,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = "×",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MyPlayerTextSecondary,
+                                    modifier = Modifier
+                                        .clickable { onDeleteGesturePreset(preset.id) }
+                                        .padding(horizontal = 2.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }

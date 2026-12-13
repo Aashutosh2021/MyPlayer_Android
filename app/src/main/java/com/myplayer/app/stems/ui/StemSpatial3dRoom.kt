@@ -55,6 +55,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.myplayer.app.stems.model.StemDragAxisMode
+import com.myplayer.app.stems.model.StemRecordedGesture
 import com.myplayer.app.stems.model.StemMixState
 import com.myplayer.app.stems.model.StemSpatial8dConfig
 import com.myplayer.app.stems.model.StemSpatialMotionMode
@@ -189,6 +191,12 @@ internal fun StemSpatial3dRoom(
     onSelectStem: (StemType) -> Unit,
     onMoveStem: (StemType, StemSpatialPoint) -> Unit,
     onResetAll: () -> Unit,
+    isRecordingPath: Boolean = false,
+    dragAxisMode: StemDragAxisMode = StemDragAxisMode.FLAT_XZ,
+    liveRecordingPoints: List<StemSpatialPoint> = emptyList(),
+    onGestureStrokeStart: (StemType) -> Unit = {},
+    onGestureStrokePoint: (StemType, StemSpatialPoint) -> Unit = { _, _ -> },
+    onGestureStrokeEnd: (StemType) -> Unit = {},
     modifier: Modifier = Modifier,
     height: Dp = 310.dp
 ) {
@@ -228,9 +236,19 @@ internal fun StemSpatial3dRoom(
         )
     }
 
-    // In Manual 3D mode, render directly from config.manualPositionFor for instant zero-latency finger tracking.
+    // In Manual 3D mode: static stems track config.manualPositionFor (0 ms latency),
+    // while stems with active recorded gestures glide smoothly from live engine telemetry.
     val activePositions: Map<StemType, StemSpatialPoint> = if (config.mode == StemSpatialMotionMode.MANUAL_3D) {
-        StemType.ORDERED.associateWith { config.manualPositionFor(it) }
+        StemType.ORDERED.associateWith { stem ->
+            val recorded = config.recordedGestureFor(stem)
+            if (recorded != null && !(isRecordingPath && stem == selectedStem)) {
+                telemetry.positions[stem] ?: recorded.keyframes.first().let {
+                    StemSpatialPoint(it.x, it.y, it.z)
+                }
+            } else {
+                config.manualPositionFor(stem)
+            }
+        }
     } else {
         StemType.ORDERED.associateWith { telemetry.positions[it] ?: config.manualPositionFor(it) }
     }
@@ -239,9 +257,16 @@ internal fun StemSpatial3dRoom(
     val currentSelected by rememberUpdatedState(selectedStem)
     val currentOnSelect by rememberUpdatedState(onSelectStem)
     val currentOnMove by rememberUpdatedState(onMoveStem)
+    val currentRecording by rememberUpdatedState(isRecordingPath)
+    val currentAxisMode by rememberUpdatedState(dragAxisMode)
+    val currentOnStrokeStart by rememberUpdatedState(onGestureStrokeStart)
+    val currentOnStrokePoint by rememberUpdatedState(onGestureStrokePoint)
+    val currentOnStrokeEnd by rememberUpdatedState(onGestureStrokeEnd)
 
     val activeStemPoint = activePositions[selectedStem] ?: config.manualPositionFor(selectedStem)
     val activeStemAccent = Color(selectedStem.accentHex)
+    val borderColor = if (isRecordingPath) Color(0xFFEF4444) else LabColors.StageLine
+    val borderWidth = if (isRecordingPath) 2.dp else 1.dp
 
     Box(
         modifier = modifier
@@ -249,7 +274,7 @@ internal fun StemSpatial3dRoom(
             .height(height)
             .clip(themeShape(22.dp))
             .background(LabColors.Stage)
-            .border(1.dp, LabColors.StageLine, themeShape(22.dp))
+            .border(borderWidth, borderColor, themeShape(22.dp))
             .graphicsLayer()
     ) {
         Canvas(
@@ -263,7 +288,10 @@ internal fun StemSpatial3dRoom(
                         val view = frame.view ?: return@awaitEachGesture
                         val snapshotPos = currentPositions
 
-                        // Hit-test nearest stem orb under fingertip
+                        val recordingNow = currentRecording
+                        val axisModeNow = currentAxisMode
+
+                        // Hit-test nearest stem orb under fingertip (in Record mode, any touch grabs selectedStem)
                         var hitStem: StemType? = null
                         var bestDist = hitRadiusPx
                         for (stem in StemType.ORDERED) {
@@ -274,6 +302,9 @@ internal fun StemSpatial3dRoom(
                                 bestDist = d
                                 hitStem = stem
                             }
+                        }
+                        if (recordingNow && hitStem == null) {
+                            hitStem = currentSelected
                         }
 
                         if (hitStem != null) {
@@ -286,87 +317,144 @@ internal fun StemSpatial3dRoom(
                         val liftedStem = hitStem ?: currentSelected
                         var dragging = false
                         var lifting = false
+                        var strokeStarted = false
                         var grabOffset: Pair<Float, Float>? = null
+                        var verticalBasePoint: StemSpatialPoint? = null
+                        var verticalRoomY = ListenerRoomY
+                        var lastSinglePos = down.position
                         var lastCentroid = Offset.Zero
                         var liftBasePoint: StemSpatialPoint? = null
                         var liftRoomY = ListenerRoomY
 
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val pressed = event.changes.filter { it.pressed }
-                            if (pressed.isEmpty()) break
-
-                            // Two-finger vertical gesture lifts/lowers overhead height
-                            if (pressed.size >= 2) {
-                                val centroid = pressed.fold(Offset.Zero) { sum, c -> sum + c.position } / pressed.size.toFloat()
-                                if (!lifting) {
-                                    lifting = true
-                                    lastCentroid = centroid
-                                    val base = currentPositions[liftedStem] ?: StemSpatialPoint()
-                                    liftBasePoint = base
-                                    liftRoomY = stemElevToRoomY(base.y)
-                                }
-                                liftBasePoint?.let { base ->
-                                    val pxPerUnit = view.heightPixels(base.x, liftRoomY, base.z)
-                                    liftRoomY = (liftRoomY - (centroid.y - lastCentroid.y) / pxPerUnit)
-                                        .coerceIn(ListenerRoomY, 1f)
-                                    val newElev = roomYToStemElev(liftRoomY)
-                                    currentOnMove(
-                                        liftedStem,
-                                        StemSpatialPoint(x = base.x, y = newElev, z = base.z)
+                        if (recordingNow && hitStem != null) {
+                            currentOnStrokeStart(hitStem)
+                            strokeStarted = true
+                            val startPt = snapshotPos[hitStem] ?: StemSpatialPoint()
+                            verticalBasePoint = startPt
+                            verticalRoomY = stemElevToRoomY(startPt.y)
+                            if (axisModeNow == StemDragAxisMode.FLAT_XZ) {
+                                val directXZ = view.onLevel(down.position, stemElevToRoomY(startPt.y))
+                                if (directXZ != null) {
+                                    val snapped = StemSpatialPoint(
+                                        x = directXZ.first.coerceIn(-1f, 1f),
+                                        y = startPt.y,
+                                        z = directXZ.second.coerceIn(-1f, 1f)
                                     )
+                                    grabOffset = 0f to 0f
+                                    currentOnMove(hitStem, snapped)
+                                    currentOnStrokePoint(hitStem, snapped)
+                                } else {
+                                    currentOnStrokePoint(hitStem, startPt)
                                 }
-                                lastCentroid = centroid
-                                event.changes.forEach { it.consume() }
-                                continue
-                            }
-
-                            if (lifting) {
-                                event.changes.forEach { it.consume() }
-                                continue
-                            }
-
-                            val change = pressed.first()
-                            if (!dragging && (change.position - down.position).getDistance() > viewConfiguration.touchSlop * 0.4f) {
-                                dragging = true
-                            }
-                            if (!dragging) {
-                                if (hitStem != null) change.consume()
-                                continue
-                            }
-
-                            if (hitStem != null) {
-                                val pt = currentPositions[hitStem] ?: StemSpatialPoint()
-                                val roomY = stemElevToRoomY(pt.y)
-                                val nowXZ = view.onLevel(change.position, roomY)
-                                if (nowXZ != null) {
-                                    val off = grabOffset ?: (
-                                        view.onLevel(down.position, roomY)?.let {
-                                            (pt.x - it.first) to (pt.z - it.second)
-                                        } ?: (0f to 0f)
-                                        ).also { grabOffset = it }
-                                    currentOnMove(
-                                        hitStem,
-                                        StemSpatialPoint(
-                                            x = (nowXZ.first + off.first).coerceIn(-1f, 1f),
-                                            y = pt.y,
-                                            z = (nowXZ.second + off.second).coerceIn(-1f, 1f)
-                                        )
-                                    )
-                                }
-                                change.consume()
                             } else {
-                                val delta = change.positionChange()
-                                yaw = (yaw - delta.x * 0.35f).let {
-                                    when {
-                                        it > 180f -> it - 360f
-                                        it < -180f -> it + 360f
-                                        else -> it
+                                currentOnStrokePoint(hitStem, startPt)
+                            }
+                        }
+
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val pressed = event.changes.filter { it.pressed }
+                                if (pressed.isEmpty()) break
+
+                                // Two-finger vertical gesture lifts/lowers overhead height
+                                if (pressed.size >= 2) {
+                                    val centroid = pressed.fold(Offset.Zero) { sum, c -> sum + c.position } / pressed.size.toFloat()
+                                    if (!lifting) {
+                                        lifting = true
+                                        lastCentroid = centroid
+                                        val base = currentPositions[liftedStem] ?: StemSpatialPoint()
+                                        liftBasePoint = base
+                                        liftRoomY = stemElevToRoomY(base.y)
                                     }
+                                    liftBasePoint?.let { base ->
+                                        val pxPerUnit = view.heightPixels(base.x, liftRoomY, base.z)
+                                        liftRoomY = (liftRoomY - (centroid.y - lastCentroid.y) / pxPerUnit)
+                                            .coerceIn(ListenerRoomY, 1f)
+                                        val newElev = roomYToStemElev(liftRoomY)
+                                        val moved = StemSpatialPoint(x = base.x, y = newElev, z = base.z)
+                                        currentOnMove(liftedStem, moved)
+                                        if (strokeStarted && hitStem != null) {
+                                            currentOnStrokePoint(hitStem, moved)
+                                        }
+                                    }
+                                    lastCentroid = centroid
+                                    event.changes.forEach { it.consume() }
+                                    continue
                                 }
-                                pitch = (pitch + delta.y * 0.3f).coerceIn(6f, 86f)
-                                isTopDown = pitch >= 72f
-                                change.consume()
+
+                                if (lifting) {
+                                    event.changes.forEach { it.consume() }
+                                    continue
+                                }
+
+                                val change = pressed.first()
+                                if (!dragging && (recordingNow || (change.position - down.position).getDistance() > viewConfiguration.touchSlop * 0.4f)) {
+                                    dragging = true
+                                }
+                                if (!dragging) {
+                                    if (hitStem != null) change.consume()
+                                    continue
+                                }
+
+                                if (hitStem != null) {
+                                    val pt = currentPositions[hitStem] ?: StemSpatialPoint()
+                                    if (axisModeNow == StemDragAxisMode.VERTICAL_Y) {
+                                        val base = verticalBasePoint ?: pt.also {
+                                            verticalBasePoint = it
+                                            verticalRoomY = stemElevToRoomY(it.y)
+                                        }
+                                        val pxPerUnit = view.heightPixels(base.x, verticalRoomY, base.z)
+                                        val dyPx = change.position.y - lastSinglePos.y
+                                        val dxPx = change.position.x - lastSinglePos.x
+                                        verticalRoomY = (verticalRoomY - dyPx / pxPerUnit).coerceIn(ListenerRoomY, 1f)
+                                        val nextX = (base.x + dxPx / (size.width * 0.45f).coerceAtLeast(1f)).coerceIn(-1f, 1f)
+                                        val moved = StemSpatialPoint(
+                                            x = nextX,
+                                            y = roomYToStemElev(verticalRoomY),
+                                            z = base.z
+                                        )
+                                        verticalBasePoint = moved
+                                        lastSinglePos = change.position
+                                        currentOnMove(hitStem, moved)
+                                        if (strokeStarted) currentOnStrokePoint(hitStem, moved)
+                                    } else {
+                                        val roomY = stemElevToRoomY(pt.y)
+                                        val nowXZ = view.onLevel(change.position, roomY)
+                                        if (nowXZ != null) {
+                                            val off = grabOffset ?: (
+                                                view.onLevel(down.position, roomY)?.let {
+                                                    (pt.x - it.first) to (pt.z - it.second)
+                                                } ?: (0f to 0f)
+                                                ).also { grabOffset = it }
+                                            val moved = StemSpatialPoint(
+                                                x = (nowXZ.first + off.first).coerceIn(-1f, 1f),
+                                                y = pt.y,
+                                                z = (nowXZ.second + off.second).coerceIn(-1f, 1f)
+                                            )
+                                            currentOnMove(hitStem, moved)
+                                            if (strokeStarted) currentOnStrokePoint(hitStem, moved)
+                                        }
+                                        lastSinglePos = change.position
+                                    }
+                                    change.consume()
+                                } else {
+                                    val delta = change.positionChange()
+                                    yaw = (yaw - delta.x * 0.35f).let {
+                                        when {
+                                            it > 180f -> it - 360f
+                                            it < -180f -> it + 360f
+                                            else -> it
+                                        }
+                                    }
+                                    pitch = (pitch + delta.y * 0.3f).coerceIn(6f, 86f)
+                                    isTopDown = pitch >= 72f
+                                    change.consume()
+                                }
+                            }
+                        } finally {
+                            if (strokeStarted && hitStem != null) {
+                                currentOnStrokeEnd(hitStem)
                             }
                         }
 
@@ -391,6 +479,33 @@ internal fun StemSpatial3dRoom(
             val selPt = activePositions[selectedStem]
             if (selPt != null) {
                 drawStemGuides(view, selPt.x, selPt.z, Color(selectedStem.accentHex))
+            }
+
+            // Draw saved 3D recorded gesture trails for all stems in Manual 3D mode
+            if (config.mode == StemSpatialMotionMode.MANUAL_3D) {
+                for (stem in StemType.ORDERED) {
+                    val g = config.recordedGestureFor(stem) ?: continue
+                    if (isRecordingPath && stem == selectedStem) continue
+                    val muted = mixState.effectiveGain(stem) <= 0.01f
+                    drawRecordedTrail(
+                        view = view,
+                        points = g.keyframes.map { StemSpatialPoint(it.x, it.y, it.z) },
+                        color = Color(stem.accentHex),
+                        selected = stem == selectedStem,
+                        alpha = (if (muted) 0.25f else 1f) * on,
+                        liveRecording = false
+                    )
+                }
+                if (isRecordingPath && liveRecordingPoints.size >= 2) {
+                    drawRecordedTrail(
+                        view = view,
+                        points = liveRecordingPoints,
+                        color = Color(0xFFEF4444),
+                        selected = true,
+                        alpha = 1f,
+                        liveRecording = true
+                    )
+                }
             }
 
             // Soft front-facing cone from listener head
@@ -444,10 +559,15 @@ internal fun StemSpatial3dRoom(
                     modifier = Modifier
                         .size(7.dp)
                         .clip(themeCircleOrSquare())
-                        .background(activeStemAccent)
+                        .background(if (isRecordingPath) Color(0xFFEF4444) else activeStemAccent)
                 )
                 Text(
-                    text = "${stemDisplayName(selectedStem)} • ${activeStemPoint.describeLocation()}",
+                    text = if (isRecordingPath) {
+                        "REC • Draw ${stemDisplayName(selectedStem)} (${dragAxisMode.label})"
+                    } else {
+                        val suffix = if (config.recordedGestureFor(selectedStem) != null) " • Auto" else ""
+                        "${stemDisplayName(selectedStem)} • ${activeStemPoint.describeLocation()}$suffix"
+                    },
                     fontFamily = InterFontFamily,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
@@ -514,7 +634,11 @@ internal fun StemSpatial3dRoom(
         }
 
         Text(
-            text = "Drag any stem orb to move sound • 2 fingers to lift • drag room to turn",
+            text = if (isRecordingPath) {
+                "Swipe with 1 finger to teach ${stemDisplayName(selectedStem)} motion • release to save & loop"
+            } else {
+                "Drag any stem orb to move sound • 2 fingers to lift • drag room to turn"
+            },
             fontFamily = InterFontFamily,
             fontSize = 10.sp,
             lineHeight = 13.sp,
@@ -750,4 +874,54 @@ private fun DrawScope.drawListenerHead(view: StemRoomView, on: Float) {
         color = LabColors.Primary.copy(alpha = 0.90f * alpha),
         style = Stroke(width = max(1.5.dp.toPx(), radius * 0.16f), cap = StrokeCap.Round)
     )
+}
+
+private fun DrawScope.drawRecordedTrail(
+    view: StemRoomView,
+    points: List<StemSpatialPoint>,
+    color: Color,
+    selected: Boolean,
+    alpha: Float,
+    liveRecording: Boolean
+) {
+    if (points.size < 2) return
+    val step = max(1, points.size / 96)
+    val path = Path()
+    var firstProj: Offset? = null
+    var lastProj: Offset? = null
+    var i = 0
+    while (i < points.size) {
+        val pt = points[i]
+        val p = view.project(pt.x, stemElevToRoomY(pt.y), pt.z).point
+        if (firstProj == null) {
+            path.moveTo(p.x, p.y)
+            firstProj = p
+        } else {
+            path.lineTo(p.x, p.y)
+        }
+        lastProj = p
+        i += step
+    }
+    val tail = points.last()
+    val tailProj = view.project(tail.x, stemElevToRoomY(tail.y), tail.z).point
+    path.lineTo(tailProj.x, tailProj.y)
+    lastProj = tailProj
+
+    val strokeWidth = (if (liveRecording) 3.0f else if (selected) 2.2f else 1.4f).dp.toPx()
+    val lineAlpha = (if (liveRecording) 0.92f else if (selected) 0.72f else 0.34f) * alpha
+    drawPath(
+        path = path,
+        color = color.copy(alpha = lineAlpha),
+        style = Stroke(
+            width = strokeWidth,
+            cap = StrokeCap.Round,
+            pathEffect = if (liveRecording) null else PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))
+        )
+    )
+    firstProj?.let {
+        drawCircle(color = color.copy(alpha = lineAlpha), radius = 3.2.dp.toPx(), center = it)
+    }
+    lastProj?.let {
+        drawCircle(color = Color.White.copy(alpha = lineAlpha * 0.9f), radius = 2.6.dp.toPx(), center = it)
+    }
 }
