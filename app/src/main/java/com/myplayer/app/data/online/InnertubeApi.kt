@@ -866,6 +866,7 @@ class InnertubeApi(
             }
 
             // Tier 2: NewPipeExtractor (handles signature deciphering & age/region edge cases)
+            var tier2Error: String? = null
             val newPipeUrl = runCatching {
                 val url = "https://www.youtube.com/watch?v=$videoId"
                 val extractor = org.schabi.newpipe.extractor.ServiceList.YouTube.getStreamExtractor(url)
@@ -899,6 +900,7 @@ class InnertubeApi(
                 // as invalid PoTokens cause immediate HTTP 403 Forbidden rejections on Android/Wi-Fi.
                 optimalStream?.getContent()?.takeIf { it.isNotBlank() }
             }.onFailure { err ->
+                tier2Error = "${err.javaClass.simpleName}: ${err.message.orEmpty().take(160)}"
                 Log.w(TAG, "Tier 2 (NewPipe) failed for $videoId: ${err.message}")
             }.getOrNull()
 
@@ -915,11 +917,18 @@ class InnertubeApi(
             }
 
             Log.e(TAG, "All stream resolution tiers failed for $videoId")
-            com.myplayer.app.telemetry.MyPlayerTelemetry.recordMessage(
-                tag = "InnertubeApi",
-                message = "All stream resolution tiers failed",
-                extra = mapOf("op" to "resolveStreamUrl", "videoId" to videoId, "quality" to targetQuality.name)
-            )
+            if (com.myplayer.app.telemetry.MyPlayerTelemetry.isDeviceOnline()) {
+                com.myplayer.app.telemetry.MyPlayerTelemetry.recordMessage(
+                    tag = "InnertubeApi",
+                    message = "All stream resolution tiers failed",
+                    extra = mapOf(
+                        "op" to "resolveStreamUrl",
+                        "videoId" to videoId,
+                        "quality" to targetQuality.name,
+                        "tier2Err" to (tier2Error ?: "none")
+                    )
+                )
+            }
             null
         }
     }

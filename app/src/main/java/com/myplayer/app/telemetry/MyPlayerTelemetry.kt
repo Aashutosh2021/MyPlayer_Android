@@ -1,6 +1,8 @@
 package com.myplayer.app.telemetry
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.content.SharedPreferences
 import android.os.Build
 import android.provider.Settings
@@ -20,6 +22,12 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.InterruptedIOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -207,6 +215,41 @@ object MyPlayerTelemetry {
      * Records a non-fatal exception with exact file/line, device info, Android version,
      * and active screen — direct replacement for FirebaseCrashlytics.recordException(e).
      */
+    /**
+     * Returns true if the device currently reports a validated internet-capable network.
+     * Defaults to true if ConnectivityManager cannot be queried (e.g. unit tests).
+     */
+    fun isDeviceOnline(): Boolean {
+        val ctx = appContext ?: return true
+        return runCatching {
+            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return@runCatching true
+            val network = cm.activeNetwork ?: return@runCatching false
+            val caps = cm.getNetworkCapabilities(network) ?: return@runCatching false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }.getOrDefault(true)
+    }
+
+    internal fun isTransientNetworkError(throwable: Throwable): Boolean {
+        var curr: Throwable? = throwable
+        var depth = 0
+        while (curr != null && depth < 6) {
+            if (curr is UnknownHostException ||
+                curr is ConnectException ||
+                curr is SocketTimeoutException ||
+                curr is SocketException ||
+                curr is NoRouteToHostException ||
+                curr is InterruptedIOException
+            ) {
+                return true
+            }
+            curr = curr.cause
+            depth++
+        }
+        return false
+    }
+
     fun recordException(
         throwable: Throwable,
         tag: String = "App",
@@ -215,6 +258,8 @@ object MyPlayerTelemetry {
         if (throwable is kotlinx.coroutines.CancellationException) return
         // Skip local JVM unit tests where init(context) was never called (avoids `unknown unknown` / API 0 noise).
         if (!initialized.get() || appContext == null) return
+        // Do not flood telemetry with expected user-offline / mobile-handoff network drops.
+        if (isTransientNetworkError(throwable)) return
         runCatching {
             val payload = buildLogPayload(
                 throwable = throwable,

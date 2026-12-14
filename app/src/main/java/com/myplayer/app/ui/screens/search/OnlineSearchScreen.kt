@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
@@ -654,7 +655,7 @@ fun OnlineResultsList(
 
                     if (matchingArtists.size > 1) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(matchingArtists.drop(1), key = { "artist_chip_${it.name}" }) { artist ->
+                            itemsIndexed(matchingArtists.drop(1), key = { idx, artist -> "artist_chip_${artist.name.trim().lowercase()}_$idx" }) { _, artist ->
                                 Surface(
                                     shape = themeShape(18.dp),
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
