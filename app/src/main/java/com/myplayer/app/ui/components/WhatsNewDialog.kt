@@ -80,8 +80,8 @@ object WhatsNewRepository {
         ),
         WhatsNewFeature(
             icon = Icons.Filled.Palette,
-            title = "Liquid Glass UI, Color Picker & Artist Hub",
-            description = "Introducing the refractive Liquid Glass theme alongside Original & Crimson UI, live custom Color Picker controls, and rich Artist Hub detail pages with discography & top songs."
+            title = "Custom Color Picker & Artist Hub",
+            description = "Customize accents and surfaces live with the new Color Picker in Settings → Appearance alongside Original & Crimson UI, and explore rich Artist Hub detail pages with discography & top songs."
         ),
         WhatsNewFeature(
             icon = Icons.Filled.Bolt,

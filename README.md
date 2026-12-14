@@ -10,7 +10,7 @@
 ![License](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)
 
 <p align="center">
-  <b>A state-of-the-art, high-performance Android music player crafted with Jetpack Compose, AndroidX Media3, on-device ONNX AI stem separation, and custom C++ DSP audio processing. Designed for locked 120 FPS fluid navigation, instant YouTube Music streaming, 4-Stem AI separation with an interactive Manual 3D Stage & recordable 1-finger gesture paths, Liquid Glass & Crimson UI, Studio Master acoustic enhancements, Apple-grade AutoMix crossfade, album-art Home Widgets, offline synchronized lyrics & artwork, DualBud playback, and multi-device SyncPlay.</b>
+  <b>A state-of-the-art, high-performance Android music player crafted with Jetpack Compose, AndroidX Media3, on-device ONNX AI stem separation, and custom C++ DSP audio processing. Designed for locked 120 FPS fluid navigation, instant YouTube Music streaming, 4-Stem AI separation with an interactive Manual 3D Stage & recordable 1-finger gesture paths, Crimson UI & Color Picker, Studio Master acoustic enhancements, Apple-grade AutoMix crossfade, album-art Home Widgets, offline synchronized lyrics & artwork, DualBud playback, and multi-device SyncPlay.</b>
 </p>
 
 <p align="center">
@@ -35,7 +35,7 @@
 - **🎛️ On-Device 4-Stem AI Separation (HTDemucs ONNX)**: Separate any song locally into **Vocals, Drums, Bass, and Music & BG** with real-time per-stem volume faders, solo/mute toggles, foreground separation service, and smart disk caching in Stem Studio.
 - **🌐 Interactive Manual 3D Stem Stage & Dual Manual 8D Editor**: Position every stem in a live **3D Sims-style stage** with horizontal azimuth, elevation, and distance cues — or switch anytime to the classic **Manual 8D** radar & path editor without losing either workflow.
 - **☝️ Recordable 1-Finger 3D Gesture Paths & Saved Custom Presets**: Teach any stem custom **Flat (L-R / Front-Back)** or **Up ↕ Down** motion with a single finger gesture, play it back in **Ping-Pong** or **Loop** mode with adjustable speed and glowing 3D motion trails, and save/load named custom 3D presets (`StemGesturePresetStore`).
-- **🧊 Liquid Glass UI Engine & Live Custom Color Picker**: Added a refractive **Liquid Glass** theme alongside **Original Smooth UI** and **Neo-Brutalist Crimson UI**, complete with a live custom **Color Picker** and instant zero-restart theme switching.
+- **🎨 Live Custom Color Picker**: Customize accents and theme surfaces in real time from **Settings → Appearance** alongside **Original Smooth UI** and **Neo-Brutalist Crimson UI** with zero restart.
 - **🎤 Artist Hub & Curated Developer Playlists**: Added dedicated **Artist Detail Hub** screens with artist top tracks, albums, and related discovery directly from Search, plus curated **Developer Playlists** on Home.
 - **⚡ Smart Playback Essentials & AutoSense Loudness**: Added **Zero-Volume Auto-Pause & Auto-Resume**, **Bluetooth Audio Codec Monitor**, **AutoSense Dynamic Loudness** audio processor, enhanced **Sleep Timer**, and a built-in **Ringtone Cutter**.
 - **🖼️ Redesigned Album-Art Home Widgets, Quick Tiles & App Shortcuts**: Added frosted album-art-adaptive **Compact Pill (4×1)**, **Square (2×2)**, and **Wide (4×2)** home screen widgets with play/pause, skip, shuffle, and repeat controls, plus **Quick Settings Tiles** (Playback & Identify Song) and launcher shortcuts.
@@ -99,7 +99,7 @@
   4. **Timeline Waveform**: Dynamic audio waveform visualizer with scrubbable timeline cues.
   5. **Lyrics Stage**: Immersive karaoke-style synchronized lyrics view with auto-centering.
   6. **Classic Modern**: Clean Material 3 card layout with quick transport controls.
-- **3 Live UI Themes (Original, Crimson & Liquid Glass)**: Switch instantly between Original Smooth UI, Neo-Brutalist Crimson UI with Color Studio, and refractive Liquid Glass UI with a live custom Color Picker.
+- **Dual Live UI Themes & Custom Color Picker**: Switch instantly between Original Smooth UI and Neo-Brutalist Crimson UI with Color Studio presets and a live custom Color Picker.
 - **Album-Art Home Widgets & Quick Tiles**: Frosted album-art-adaptive Pill (4×1), Square (2×2), and Wide (4×2) widgets plus Android Quick Settings tiles and launcher shortcuts.
 - **Electric Neon Lime & Dark Olive Aesthetic**: Custom design tokens featuring true-black backgrounds (`#12160E`), card surfaces (`#1A2216`), and vibrant electric neon lime accents (`#D2F83A`).
 - **Real-Time Synchronized Lyrics**: Powered by LRCLIB with silky-smooth auto-scrolling, manual line seeking, custom lyric editor, and multi-script transliteration (Original, Latin, Devanagari).
@@ -214,7 +214,7 @@ MyPlayer_Android/
 │   │   │   │   ├── sync/            # Multi-device Wi-Fi synchronized playback (Sync Play)
 │   │   │   │   ├── telemetry/       # Crash & error telemetry client
 │   │   │   │   ├── tile/            # Android Quick Settings tiles (Playback & Song ID)
-│   │   │   │   ├── ui/              # Compose screens (Home, Player, Artist Hub, Search, Settings, Liquid Glass)
+│   │   │   │   ├── ui/              # Compose screens (Home, Player, Artist Hub, Search, Settings, Downloads)
 │   │   │   │   ├── widget/          # Album-art-adaptive Home Screen Widgets (Pill, Square, Wide)
 │   │   │   │   └── util/            # Offline album art fetchers, tag helpers, image utils
 │   │   │   └── res/                 # Vector drawables, mipmaps, XML configurations
