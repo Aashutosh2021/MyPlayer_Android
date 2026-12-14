@@ -64,29 +64,39 @@ object WhatsNewRepository {
 
     fun getCurrentFeatures(): List<WhatsNewFeature> = listOf(
         WhatsNewFeature(
-            icon = Icons.Filled.Palette,
-            title = "New UI Option — Crimson UI & Color Studio",
-            description = "Switch live between Original UI and the Neo-Brutalist Crimson Poster UI in Settings → Appearance, complete with Color Studio presets, custom slot colors, and matching launcher icon."
-        ),
-        WhatsNewFeature(
-            icon = Icons.Filled.CloudDone,
-            title = "Bug Fix — Streaming & Download Stability",
-            description = "Fixed 'Failed to load audio stream' with 3-tier Innertube client fallback, clean stream URL handling, and hardened offline download & cache recovery."
-        ),
-        WhatsNewFeature(
-            icon = Icons.Filled.FolderOpen,
-            title = "Bug Fix — Local Folder Scan & Playback",
-            description = "Fixed fresh-install device MediaStore scanning across Music, Downloads, and subfolders, plus Android 10+ content:// URI validation so every local song loads and plays reliably."
+            icon = Icons.Filled.GraphicEq,
+            title = "On-Device 4-Stem AI Separation",
+            description = "Split any song locally into Vocals, Drums, Bass, and Music & BG using HTDemucs ONNX AI with live per-stem volume faders, solo/mute controls, and background stem caching."
         ),
         WhatsNewFeature(
             icon = Icons.Filled.Headphones,
-            title = "Bug Fix — Spatial 360°, Atmos & Audio Focus",
-            description = "Upgraded Dolby Atmos 7.1.4 & Spatial 360° orbit processing with clean DSP/AutoEq state resets and improved screen-off & Doze audio playback stability."
+            title = "Manual 3D Stem Stage & Dual 8D Editor",
+            description = "Place each stem freely on an interactive 3D Sims-style stage (horizontal position, elevation & distance) or switch anytime to the classic Manual 8D radar and path editor."
+        ),
+        WhatsNewFeature(
+            icon = Icons.Filled.TouchApp,
+            title = "Recordable 3D Gesture Paths & Saved Presets",
+            description = "Record custom 1-finger Flat L-R or Up ↕ Down motion for any stem, loop or ping-pong it at your preferred speed with live 3D glowing trails, and save or load named 3D presets."
+        ),
+        WhatsNewFeature(
+            icon = Icons.Filled.Palette,
+            title = "Liquid Glass UI, Color Picker & Artist Hub",
+            description = "Introducing the refractive Liquid Glass theme alongside Original & Crimson UI, live custom Color Picker controls, and rich Artist Hub detail pages with discography & top songs."
+        ),
+        WhatsNewFeature(
+            icon = Icons.Filled.Bolt,
+            title = "Smart Playback Essentials & AutoSense Loudness",
+            description = "Added Zero-Volume Auto-Pause & Auto-Resume, Bluetooth codec monitoring, AutoSense dynamic loudness leveling, upgraded Sleep Timer, and built-in Ringtone Cutter."
+        ),
+        WhatsNewFeature(
+            icon = Icons.Filled.Widgets,
+            title = "Upgraded Home Widgets, Quick Tiles & Shortcuts",
+            description = "Album-art-adaptive Compact Pill (4×1), Square (2×2), and Wide (4×2) home screen widgets, Quick Settings playback & song-ID tiles, app shortcuts, and curated Developer Playlists."
         ),
         WhatsNewFeature(
             icon = Icons.Filled.BugReport,
-            title = "Bug Fix — Lyrics, Favorites & Search Reliability",
-            description = "Fixed offline synced .LRC lookup, favorite/playlist sync consistency, duplicate recent searches, and in-app update reliability."
+            title = "Lyrics Engine, Crash Telemetry & Stability Fixes",
+            description = "Upgraded multi-provider lyrics matching & script conversion, lossless release crash diagnostics with exact source lines, hardened YouTube/Spotify imports, and playback queue fixes."
         )
     )
 }

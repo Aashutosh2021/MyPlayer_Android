@@ -3,19 +3,19 @@
 <div align="center">
 
 ![Platform](https://img.shields.io/badge/Platform-Android%20(API%2028--36)-3DDC84?style=for-the-badge&logo=android&logoColor=white)
-![Version](https://img.shields.io/badge/Version-v7.2%20Stable-D2F83A?style=for-the-badge&labelColor=1A2216&logoColor=black)
+![Version](https://img.shields.io/badge/Version-v7.4%20Stable-D2F83A?style=for-the-badge&labelColor=1A2216&logoColor=black)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.0+-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
 ![UI](https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)
 ![Architecture](https://img.shields.io/badge/Architecture-Clean%20%2B%20MVVM%20%2B%20UDF-FF6F00?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)
 
 <p align="center">
-  <b>A state-of-the-art, high-performance Android music player crafted with Jetpack Compose, AndroidX Media3, and custom C++ DSP audio processing. Designed for locked 120 FPS fluid navigation, instant YouTube Music streaming, Studio Master acoustic enhancements, Apple-grade AutoMix crossfade, 6 dynamic Now Playing styles, offline synchronized lyrics & artwork, DualBud playback, and multi-device SyncPlay.</b>
+  <b>A state-of-the-art, high-performance Android music player crafted with Jetpack Compose, AndroidX Media3, on-device ONNX AI stem separation, and custom C++ DSP audio processing. Designed for locked 120 FPS fluid navigation, instant YouTube Music streaming, 4-Stem AI separation with an interactive Manual 3D Stage & recordable 1-finger gesture paths, Liquid Glass & Crimson UI, Studio Master acoustic enhancements, Apple-grade AutoMix crossfade, album-art Home Widgets, offline synchronized lyrics & artwork, DualBud playback, and multi-device SyncPlay.</b>
 </p>
 
 <p align="center">
   <a href="https://github.com/Aashutosh2021/MyPlayer_Android/releases/latest">
-    <img src="https://img.shields.io/badge/Download-Latest%20APK%20(v7.2)-D2F83A?style=for-the-badge&labelColor=12160E&logo=android&logoColor=white" alt="Download Latest Release" />
+    <img src="https://img.shields.io/badge/Download-Latest%20APK%20(v7.4)-D2F83A?style=for-the-badge&labelColor=12160E&logo=android&logoColor=white" alt="Download Latest Release" />
   </a>
   <a href="https://github.com/Aashutosh2021/Myplayer_Windows">
     <img src="https://img.shields.io/badge/Windows%20Desktop-MyPlayer%20v7.2-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="MyPlayer for Windows" />
@@ -30,7 +30,18 @@
 
 ---
 
-## 🌟 What's New in v7.2
+## 🌟 What's New in v7.4
+
+- **🎛️ On-Device 4-Stem AI Separation (HTDemucs ONNX)**: Separate any song locally into **Vocals, Drums, Bass, and Music & BG** with real-time per-stem volume faders, solo/mute toggles, foreground separation service, and smart disk caching in Stem Studio.
+- **🌐 Interactive Manual 3D Stem Stage & Dual Manual 8D Editor**: Position every stem in a live **3D Sims-style stage** with horizontal azimuth, elevation, and distance cues — or switch anytime to the classic **Manual 8D** radar & path editor without losing either workflow.
+- **☝️ Recordable 1-Finger 3D Gesture Paths & Saved Custom Presets**: Teach any stem custom **Flat (L-R / Front-Back)** or **Up ↕ Down** motion with a single finger gesture, play it back in **Ping-Pong** or **Loop** mode with adjustable speed and glowing 3D motion trails, and save/load named custom 3D presets (`StemGesturePresetStore`).
+- **🧊 Liquid Glass UI Engine & Live Custom Color Picker**: Added a refractive **Liquid Glass** theme alongside **Original Smooth UI** and **Neo-Brutalist Crimson UI**, complete with a live custom **Color Picker** and instant zero-restart theme switching.
+- **🎤 Artist Hub & Curated Developer Playlists**: Added dedicated **Artist Detail Hub** screens with artist top tracks, albums, and related discovery directly from Search, plus curated **Developer Playlists** on Home.
+- **⚡ Smart Playback Essentials & AutoSense Loudness**: Added **Zero-Volume Auto-Pause & Auto-Resume**, **Bluetooth Audio Codec Monitor**, **AutoSense Dynamic Loudness** audio processor, enhanced **Sleep Timer**, and a built-in **Ringtone Cutter**.
+- **🖼️ Redesigned Album-Art Home Widgets, Quick Tiles & App Shortcuts**: Added frosted album-art-adaptive **Compact Pill (4×1)**, **Square (2×2)**, and **Wide (4×2)** home screen widgets with play/pause, skip, shuffle, and repeat controls, plus **Quick Settings Tiles** (Playback & Identify Song) and launcher shortcuts.
+- **🛡️ Lyrics Engine v2, Lossless Crash Diagnostics & Hardening**: Rebuilt multi-provider lyrics matching & script conversion, hardened release crash telemetry with readable Kotlin source/line numbers and atomic pending-log queue flushing, and stabilized YouTube/Spotify playlist imports, deep links, and queue ordering.
+
+### Previous v7.2 Highlights (Retained)
 
 - **🔌 Bit-Perfect USB DAC & USB Exclusive Routing Fix**: Queries actual DAC `AudioMixerAttributes` to dynamically match stream sample rates and PCM bit depths (`44.1 / 48 / 96 / 192 kHz`), handles USB DAC hot-plug/unplug, pins `ExoPlayer.setPreferredAudioDevice` when USB Exclusive is enabled, and cleanly bypasses all software DSP processors (EQ/Clarity DSP, Spatial, Reverb, Loudness, VolumeSink) and Android `LoudnessEnhancer`.
 - **🗂️ Separated Normal, YouTube & Spotify Playlists + Music-Only Filter**: Added Room v7 (`MIGRATION_6_7`) `source` & `externalId` columns to separate manually created playlists from YouTube Music and Spotify playlists (preventing custom playlists from disappearing during sync), and filtered out non-music YouTube video playlists on import.
@@ -73,6 +84,8 @@
 ## ✨ Highlights & Key Features
 
 ### 🎧 Listening & Audio Engine
+- **4-Stem AI Separation & 3D Gesture Stage**: Real-time on-device HTDemucs ONNX stem splitting (Vocals, Drums, Bass, Music & BG) with an interactive 3D Sims-style stage, classic Manual 8D path editor, 1-finger recordable gesture paths, and saved custom 3D presets.
+- **Smart Playback Essentials**: Zero-Volume Auto-Pause & Auto-Resume, AutoSense dynamic loudness normalization, Bluetooth audio codec monitoring, and built-in Ringtone Cutter.
 - **DualBud — Dual Audio Player**: Play two independent audio streams simultaneously—one in your left earbud and another in your right earbud with dedicated volume faders and scrubbers.
 - **Studio Master DSP & 10-Band EQ**: Custom C++ and Media3 audio processors delivering audiophile sound clarity, analog presence, virtual surround spatialization, and customizable EQ presets.
 - **Spotify-Style Progressive Chunking**: Audio streams buffer in rolling 9-second segments, saving up to 80% mobile data while guaranteeing instant startup even on weak cellular reception.
@@ -86,6 +99,8 @@
   4. **Timeline Waveform**: Dynamic audio waveform visualizer with scrubbable timeline cues.
   5. **Lyrics Stage**: Immersive karaoke-style synchronized lyrics view with auto-centering.
   6. **Classic Modern**: Clean Material 3 card layout with quick transport controls.
+- **3 Live UI Themes (Original, Crimson & Liquid Glass)**: Switch instantly between Original Smooth UI, Neo-Brutalist Crimson UI with Color Studio, and refractive Liquid Glass UI with a live custom Color Picker.
+- **Album-Art Home Widgets & Quick Tiles**: Frosted album-art-adaptive Pill (4×1), Square (2×2), and Wide (4×2) widgets plus Android Quick Settings tiles and launcher shortcuts.
 - **Electric Neon Lime & Dark Olive Aesthetic**: Custom design tokens featuring true-black backgrounds (`#12160E`), card surfaces (`#1A2216`), and vibrant electric neon lime accents (`#D2F83A`).
 - **Real-Time Synchronized Lyrics**: Powered by LRCLIB with silky-smooth auto-scrolling, manual line seeking, custom lyric editor, and multi-script transliteration (Original, Latin, Devanagari).
 
@@ -167,7 +182,8 @@ MyPlayer is engineered following **Clean Architecture** principles and the **MVV
 | **UI Toolkit** | [Jetpack Compose](https://developer.android.com/jetpack/compose) with Material 3, Custom Tokens & Strong Skipping Mode |
 | **Runtime Optimization** | [AndroidX Baseline Profiles](https://developer.android.com/topic/performance/baselineprofiles/overview) (AOT compilation for locked 120 FPS) |
 | **Audio Core** | [AndroidX Media3](https://developer.android.com/guide/topics/media/media3) 1.3+ (`ExoPlayer`, `MediaSession`, `MediaController`) |
-| **DSP Audio Engine** | Native **C++17** via CMake & NDK, custom `AudioProcessor` chain (ISO EQ, Spatializer, ReplayGain) |
+| **DSP Audio Engine** | Native **C++17** via CMake & NDK, custom `AudioProcessor` chain (ISO EQ, Spatializer, AutoSense Loudness, ReplayGain) |
+| **On-Device AI Stems** | **ONNX Runtime** (HTDemucs 4-Stem Separation) + Custom 3D/8D Spatial Stem Mixer |
 | **Dependency Injection** | [Hilt](https://developer.android.com/training/dependency-injection/hilt-android) / Dagger with KSP |
 | **Local Persistence** | [Room Database](https://developer.android.com/training/data-storage/room) & Jetpack DataStore Preferences |
 | **Networking** | [OkHttp3](https://square.github.io/okhttp/) & Custom HTTP Range Chunk DataSources |
@@ -194,8 +210,12 @@ MyPlayer_Android/
 │   │   │   │   ├── myplayerfx/      # Studio Master DSP, Equalizer, Reverb, Spatializer, ReplayGain
 │   │   │   │   ├── playback/        # Media3 MusicController, PlaybackService, Crossfade, Chunking
 │   │   │   │   ├── security/        # Play Integrity & runtime security verification
+│   │   │   │   ├── stems/           # On-device 4-stem AI separation, 3D Sims stage, 8D paths & presets
 │   │   │   │   ├── sync/            # Multi-device Wi-Fi synchronized playback (Sync Play)
-│   │   │   │   ├── ui/              # Compose screens (Home, Player, Search, Settings, Downloads)
+│   │   │   │   ├── telemetry/       # Crash & error telemetry client
+│   │   │   │   ├── tile/            # Android Quick Settings tiles (Playback & Song ID)
+│   │   │   │   ├── ui/              # Compose screens (Home, Player, Artist Hub, Search, Settings, Liquid Glass)
+│   │   │   │   ├── widget/          # Album-art-adaptive Home Screen Widgets (Pill, Square, Wide)
 │   │   │   │   └── util/            # Offline album art fetchers, tag helpers, image utils
 │   │   │   └── res/                 # Vector drawables, mipmaps, XML configurations
 │   │   └── test/                    # Comprehensive unit tests (DAOs, Artwork, Playback, Queue)

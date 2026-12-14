@@ -100,7 +100,7 @@ class SponsorBlockManager @Inject constructor(
 
         val request = Request.Builder()
             .url(urlBuilder.build())
-            .header("User-Agent", "MyPlayer/7.2 (https://myplayertelemetry.vercel.app)")
+            .header("User-Agent", "MyPlayer/7.4 (https://myplayertelemetry.vercel.app)")
             .build()
 
         val parsed = runCatching {

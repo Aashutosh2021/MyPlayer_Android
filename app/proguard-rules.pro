@@ -5,12 +5,10 @@
 # All rules are commented to explain WHY they exist.
 # =============================================================================
 
-# ── Strip source file names and line numbers from release stack traces ────────
-# WHY: Prevents attackers from reconstructing exact source locations.
--renamesourcefileattribute SourceFile
-# Keep line numbers ONLY if you need crash reporting (e.g., Firebase Crashlytics).
-# Uncomment the next line if you use Crashlytics and want readable stack traces:
-# -keepattributes SourceFile,LineNumberTable
+# ── Preserve source file names and line numbers for Release crash telemetry ───
+# WHY: MyPlayerTelemetry sends exact Kotlin source_file and line_number to Vercel /api/logs.
+# -renamesourcefileattribute SourceFile
+-keepattributes SourceFile,LineNumberTable
 
 # ── Standard R8 optimisation passes ──────────────────────────────────────────
 # Kept safe for reflection, dynamic class generators, and ServiceLoader libraries.

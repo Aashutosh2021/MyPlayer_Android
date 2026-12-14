@@ -61,8 +61,8 @@ android {
         applicationId = "com.myplayer.app"
         minSdk = 28
         targetSdk = 36
-        versionCode = 72
-        versionName = "7.2"
+        versionCode = 74
+        versionName = "7.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -76,14 +76,9 @@ android {
         buildConfigField("String", "LASTFM_API_KEY", "\"$lastFmApiKey\"")
 
         // Vercel + Neon Crash/Non-Fatal Telemetry & Onboarding User Registry
-        val telemetryBaseUrl = (localProps.getProperty("TELEMETRY_BASE_URL")
-            ?: project.findProperty("TELEMETRY_BASE_URL")?.toString()
-            ?: System.getenv("TELEMETRY_BASE_URL")
-            ?: "https://myplayertelemetry.vercel.app").trim()
-        val telemetryApiKey = (localProps.getProperty("TELEMETRY_API_KEY")
-            ?: project.findProperty("TELEMETRY_API_KEY")?.toString()
-            ?: System.getenv("TELEMETRY_API_KEY")
-            ?: "").trim()
+        val telemetryBaseUrl = resolveSecret("TELEMETRY_BASE_URL")
+            .ifBlank { "https://myplayertelemetry.vercel.app" }
+        val telemetryApiKey = resolveSecret("TELEMETRY_API_KEY")
         if (telemetryApiKey.isBlank()) {
             logger.warn("MyPlayerTelemetry: TELEMETRY_API_KEY is empty; POST /api/logs and /api/users may be rejected with HTTP 401.")
         }

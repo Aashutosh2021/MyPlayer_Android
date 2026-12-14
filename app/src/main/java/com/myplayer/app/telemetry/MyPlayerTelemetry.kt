@@ -322,30 +322,89 @@ object MyPlayerTelemetry {
 
     private fun appendPendingLog(payload: JSONObject) {
         val file = pendingFile() ?: return
+        appendPendingLineInternal(file, payload.toString())
+    }
+
+    internal fun appendPendingLineInternal(file: File, line: String) {
+        if (line.isBlank()) return
         synchronized(fileLock) {
             runCatching {
-                val existingLines = if (file.exists()) file.readLines() else emptyList()
-                val trimmed = (existingLines + payload.toString()).takeLast(MAX_PENDING_LOGS)
+                val existingLines = if (file.exists()) {
+                    file.readLines().filter { it.isNotBlank() }
+                } else {
+                    emptyList()
+                }
+                val trimmed = (existingLines + line).takeLast(MAX_PENDING_LOGS)
                 file.writeText(trimmed.joinToString("\n") + "\n")
             }
         }
     }
 
+    /**
+     * Atomically snapshots pending lines into an `.inflight` file before network upload so
+     * any new crash or non-fatal log appended during upload is preserved in [file] and never dropped.
+     * If upload fails (or the process dies mid-upload), unsent lines are merged back ahead of newer entries.
+     */
+    internal fun flushPendingLinesInternal(
+        file: File,
+        uploader: (List<String>) -> Boolean
+    ): Boolean {
+        val inFlightFile = File(file.parentFile, "${file.name}.inflight")
+        val snapshotLines = synchronized(fileLock) {
+            val recovered = if (inFlightFile.exists()) {
+                runCatching { inFlightFile.readLines().filter { it.isNotBlank() } }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+            val current = if (file.exists()) {
+                runCatching { file.readLines().filter { it.isNotBlank() } }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+            val combined = (recovered + current).takeLast(MAX_PENDING_LOGS)
+            if (combined.isEmpty()) {
+                runCatching { inFlightFile.delete() }
+                runCatching { file.delete() }
+                return false
+            }
+            runCatching {
+                inFlightFile.writeText(combined.joinToString("\n") + "\n")
+                file.delete()
+            }
+            combined
+        }
+
+        val uploaded = runCatching { uploader(snapshotLines) }.getOrDefault(false)
+
+        synchronized(fileLock) {
+            if (uploaded) {
+                runCatching { inFlightFile.delete() }
+            } else {
+                runCatching {
+                    val newlyAppended = if (file.exists()) {
+                        file.readLines().filter { it.isNotBlank() }
+                    } else {
+                        emptyList()
+                    }
+                    val merged = (snapshotLines + newlyAppended).takeLast(MAX_PENDING_LOGS)
+                    file.writeText(merged.joinToString("\n") + "\n")
+                    inFlightFile.delete()
+                }
+            }
+        }
+        return uploaded
+    }
+
     private fun flushPendingLogs() {
         if (!isConfigured()) return
         val file = pendingFile() ?: return
-        val payloads = synchronized(fileLock) {
-            if (!file.exists()) return
-            val lines = file.readLines().filter { it.isNotBlank() }
-            if (lines.isEmpty()) return
-            lines.mapNotNull { line -> runCatching { JSONObject(line) }.getOrNull() }
-        }
-        if (payloads.isEmpty()) return
-
-        if (postLogsBatch(payloads)) {
-            synchronized(fileLock) {
-                runCatching { file.delete() }
+        repeat(2) {
+            val uploaded = flushPendingLinesInternal(file) { lines ->
+                val payloads = lines.mapNotNull { line -> runCatching { JSONObject(line) }.getOrNull() }
+                if (payloads.isEmpty()) true else postLogsBatch(payloads)
             }
+            val hasMore = synchronized(fileLock) { file.exists() && file.length() > 0L }
+            if (!uploaded || !hasMore) return
         }
     }
 

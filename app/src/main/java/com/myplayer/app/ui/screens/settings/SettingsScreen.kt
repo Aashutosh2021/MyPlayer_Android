@@ -2114,11 +2114,11 @@ fun SettingsScreen(
             categoryKey = "support",
             categoryTitle = "Help, Tour & Support",
             groupTitle = "Guides & interactive tour",
-            title = "v7.2 Dual UI Guided Tour",
+            title = "v7.4 Dual UI Guided Tour",
             summary = "Replay the click-through walkthrough for Original UI, Crimson UI & Color Studio",
             render = {
                 OpenTuneNavRow(
-                    title = "v7.2 Dual UI Guided Tour",
+                    title = "v7.4 Dual UI Guided Tour",
                     summary = "Step-by-step interactive tour of Original UI, Crimson UI & Color Studio",
                     icon = Icons.Filled.Palette,
                     onClick = { showDualUiTour = true }
