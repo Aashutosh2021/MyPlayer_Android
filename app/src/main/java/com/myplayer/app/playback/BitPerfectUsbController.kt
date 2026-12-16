@@ -257,6 +257,58 @@ class BitPerfectUsbController @Inject constructor(
     }
 
     /**
+     * Resolves a safe phone-output upsampling target for non-USB routes (Bluetooth A2DP/BLE,
+     * wired 3.5mm/USB-C earphones, or internal speaker).
+     *
+     * On Samsung OneUI / Android <= 13, forcing a 96 kHz AudioTrack on Bluetooth A2DP (44.1/48 kHz)
+     * or wired routes that don't natively advertise 96 kHz triggers Direct/UHQA mixer rebinds that
+     * drop stream volume sharply (e.g. 30% -> 5%) on every song transition.
+     */
+    fun resolveSafePhoneOutputSampleRateHz(inputSampleRateHz: Int): Int {
+        val requested = phoneOutputSampleRateHz
+        if (requested <= 0) return 0
+        if (requested <= 48_000) return requested
+
+        val outputs = runCatching {
+            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        }.getOrNull().orEmpty()
+
+        val btOutput = outputs.firstOrNull { dev ->
+            dev.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    (dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET || dev.type == AudioDeviceInfo.TYPE_BLE_SPEAKER)) ||
+                dev.type == AudioDeviceInfo.TYPE_HEARING_AID
+        }
+        if (btOutput != null) {
+            val btRates = btOutput.sampleRates.filter { it > 0 }
+            if (btRates.isNotEmpty() && btRates.any { it >= requested }) {
+                return requested
+            }
+            // Standard Bluetooth A2DP/BLE (SBC/AAC/aptX/SSC/LC3) runs at 44.1/48 kHz
+            return maxOf(inputSampleRateHz.coerceAtMost(48_000), 48_000)
+        }
+
+        val wiredOutput = outputs.firstOrNull { dev ->
+            dev.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                dev.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                dev.type == AudioDeviceInfo.TYPE_LINE_ANALOG
+        }
+        if (wiredOutput != null) {
+            val wiredRates = wiredOutput.sampleRates.filter { it > 0 }
+            val isSamsungLegacyDirect = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                Build.MANUFACTURER.equals("samsung", ignoreCase = true)
+            if (isSamsungLegacyDirect) {
+                return maxOf(inputSampleRateHz.coerceAtMost(48_000), 48_000)
+            }
+            if (wiredRates.isNotEmpty() && wiredRates.none { it >= requested }) {
+                return wiredRates.maxOrNull()?.coerceAtMost(requested) ?: 48_000
+            }
+        }
+
+        return requested
+    }
+
+    /**
      * Resolves the target DAC sample rate for [inputSampleRateHz].
      * Online streams (typically 44.1/48 kHz) are upsampled to 96 kHz when a connected USB DAC
      * supports 96 kHz, matching local 96 kHz FLAC playback.

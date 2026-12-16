@@ -54,7 +54,7 @@ class RecommendationQueueManager @Inject constructor(
 
         if (session == null) {
             logger.logEvent("SessionStarted", mapOf("seedSongId" to seed.songId))
-            session = RecommendationSession(seedSong = seed)
+            session = RecommendationSession(seedSong = seed, anchorSeed = seed)
             queue.clear()
             history.clear()
             recentPlaybackWindow.clear()
@@ -67,13 +67,17 @@ class RecommendationQueueManager @Inject constructor(
                 val sizeBeforeClear = queue.size()
                 queue.clear()
                 health.recordExpiredEntries(sizeBeforeClear)
+                if (!isContinuationOfSession) {
+                    session?.anchorSeed = seed
+                }
             } else if (isNewSeed && !isContinuationOfSession) {
                 // User explicitly selected an unrelated song from outside the recommendation stream.
-                // Reset the queue for the new seed.
+                // Reset the queue and anchor for the new manual seed.
                 logger.log("Manual new seed song detected (${seed.songId}), refreshing recommendation queue")
                 val sizeBeforeClear = queue.size()
                 queue.clear()
                 health.recordExpiredEntries(sizeBeforeClear)
+                session?.anchorSeed = seed
             } else {
                 // Continuation of recommendation autoplay — preserve existing recommendations in queue!
                 // Simply remove the newly started song so it isn't recommended again.
@@ -93,7 +97,7 @@ class RecommendationQueueManager @Inject constructor(
         if (seed.songId.isNotBlank()) {
             history.recordState(seed.songId, RecommendationHistoryState.PLAYED)
         }
-        checkAndRefillQueue(seed)
+        checkAndRefillQueue(session?.anchorSeed ?: seed)
     }
 
     @Synchronized
@@ -112,7 +116,7 @@ class RecommendationQueueManager @Inject constructor(
         } else {
             health.recordEmptyQueue()
         }
-        checkAndRefillQueue(session?.seedSong)
+        checkAndRefillQueue(session?.anchorSeed ?: session?.seedSong)
         return nextSong
     }
 
@@ -168,7 +172,7 @@ class RecommendationQueueManager @Inject constructor(
      * Returns true if songs were successfully enqueued.
      */
     suspend fun recoverQueueSynchronously(): Boolean {
-        val seed = session?.seedSong ?: return false
+        val seed = session?.anchorSeed ?: session?.seedSong ?: return false
         logger.logEvent("RecoveryStarted", mapOf("seedId" to seed.songId))
         
         try {

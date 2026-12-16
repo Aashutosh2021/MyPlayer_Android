@@ -63,7 +63,7 @@ class UsbBitPerfectFormatProcessor(
 
         val status = bitPerfectUsbController.status.value
         val maxRateHz = maxOf(BitPerfectUsbController.MAX_USB_DAC_SAMPLE_RATE_HZ, MAX_SUPPORTED_RATE_HZ)
-        val phoneRateHz = bitPerfectUsbController.phoneOutputSampleRateHz
+        val phoneRateHz = bitPerfectUsbController.resolveSafePhoneOutputSampleRateHz(inputAudioFormat.sampleRate)
 
         val (effectiveOutRate, effectiveOutEnc) = if (status.connected && status.bitPerfectActive) {
             val desiredEnc = bitPerfectUsbController.activeMedia3PcmEncoding

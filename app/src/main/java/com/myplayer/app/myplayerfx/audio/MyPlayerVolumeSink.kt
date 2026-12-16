@@ -1,5 +1,6 @@
 package com.myplayer.app.myplayerfx.audio
 
+import androidx.media3.common.Format
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
@@ -54,6 +55,18 @@ class MyPlayerVolumeSink(
             applyVolume()
         }
         return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+    }
+
+    override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
+        lastTimestampUs = Long.MIN_VALUE
+        lastDispatchedGain = -1f
+        super.configure(inputFormat, specifiedBufferSize, outputChannels)
+        applyVolume()
+    }
+
+    override fun play() {
+        applyVolume()
+        super.play()
     }
 
     override fun setVolume(volume: Float) {

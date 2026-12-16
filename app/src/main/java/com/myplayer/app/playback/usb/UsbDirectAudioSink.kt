@@ -164,6 +164,7 @@ class UsbDirectAudioSink(
             sourceBits = bits,
         )
         super.configure(inputFormat, specifiedBufferSize, outputChannels)
+        super.setVolume(currentVolume)
     }
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {

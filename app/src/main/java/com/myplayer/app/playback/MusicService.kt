@@ -137,7 +137,8 @@ class MusicService : MediaSessionService() {
         // 8D Room Reverb is now rendered smoothly in PCM inside Multiband8d16dAudioProcessor
         // so it works identically on USB DACs, Direct USB, Bluetooth, and wired headphones.
         releaseEightDReverb()
-        if (strictDirectRoute) {
+        val isPhoneHighRateActive = state.phoneHiResSampleRateHz > 48_000
+        if (strictDirectRoute || isPhoneHighRateActive) {
             updateLoudnessEnhancer(enabled = false, gainMb = 0)
         } else if (loudnessConfig != null) {
             updateLoudnessEnhancer(
@@ -168,6 +169,10 @@ class MusicService : MediaSessionService() {
             if (sleepTimerManager.notifySongTransitionOrEnded()) {
                 player.pause()
                 playbackStateManager.updatePlayingState(false)
+                return
+            }
+            if (!audioFeatureManagers.isCrossfading && !sleepTimerManager.isFading && player.volume < 0.99f) {
+                player.volume = 1.0f
             }
         }
 
