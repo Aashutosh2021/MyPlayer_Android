@@ -203,10 +203,13 @@ class RecommendationAutoplayTest {
             }
         }
 
+        // Allow collector coroutine and coordinator listener to subscribe before emitting
+        kotlinx.coroutines.delay(50)
+
         // Simulate terminal recovery failure emitting AutoplayRequested
         playbackEventBus.emit(PlaybackEvent.AutoplayRequested)
 
-        kotlinx.coroutines.delay(100)
+        kotlinx.coroutines.delay(200)
         job.cancel()
 
         assertEquals("Next recommendation should be dequeued and requested", 1, emittedEvents.size)

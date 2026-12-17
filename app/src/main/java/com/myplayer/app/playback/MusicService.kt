@@ -1,10 +1,15 @@
 package com.myplayer.app.playback
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.PowerManager
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -25,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -162,6 +168,50 @@ class MusicService : MediaSessionService() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var delayedLockReleaseJob: kotlinx.coroutines.Job? = null
+    private var bootstrapCleanupJob: kotlinx.coroutines.Job? = null
+
+    companion object {
+        private const val BOOTSTRAP_CHANNEL_ID = "myplayer_playback_bootstrap"
+        private const val BOOTSTRAP_NOTIFICATION_ID = 1001
+    }
+
+    private fun ensureBootstrapForegroundNotification(): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                if (nm != null && nm.getNotificationChannel(BOOTSTRAP_CHANNEL_ID) == null) {
+                    val channel = NotificationChannel(
+                        BOOTSTRAP_CHANNEL_ID,
+                        "Playback Service",
+                        NotificationManager.IMPORTANCE_LOW
+                    ).apply {
+                        setShowBadge(false)
+                        setSound(null, null)
+                        enableVibration(false)
+                    }
+                    nm.createNotificationChannel(channel)
+                }
+            }
+            val notification = NotificationCompat.Builder(this, BOOTSTRAP_CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_media_play)
+                .setContentTitle("MyPlayer")
+                .setContentText("Preparing playback…")
+                .setSilent(true)
+                .setOngoing(false)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .build()
+            val fgType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            } else {
+                0
+            }
+            ServiceCompat.startForeground(this, BOOTSTRAP_NOTIFICATION_ID, notification, fgType)
+            true
+        } catch (e: Exception) {
+            android.util.Log.w("MusicService", "Bootstrap startForeground skipped: ${e.message}")
+            false
+        }
+    }
 
     private val servicePlayerListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -1098,6 +1148,41 @@ class MusicService : MediaSessionService() {
             ?: song?.id?.takeIf { it.startsWith("online://") }?.removePrefix("online://")?.takeIf { it.isNotBlank() }
     }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Android 12+ throws ForegroundServiceDidNotStartInTimeException if the system starts
+        // MusicService via startForegroundService() (e.g. cold-start MEDIA_BUTTON or resumption)
+        // and Media3 never promotes it because the player has no active items yet.
+        val startedForForegroundOrMedia = intent != null && (
+            intent.action == Intent.ACTION_MEDIA_BUTTON ||
+                !::player.isInitialized ||
+                (!player.isPlaying && !player.playWhenReady)
+            )
+        if (startedForForegroundOrMedia) {
+            ensureBootstrapForegroundNotification()
+        }
+
+        val result = super.onStartCommand(intent, flags, startId)
+
+        if (startedForForegroundOrMedia) {
+            bootstrapCleanupJob?.cancel()
+            bootstrapCleanupJob = serviceScope.launch {
+                delay(1500L)
+                val idleAndEmpty = ::player.isInitialized &&
+                    !player.playWhenReady &&
+                    !player.isPlaying &&
+                    player.mediaItemCount == 0 &&
+                    !isTransitionOrRecoveryState(playbackStateManager.playbackMachineState.value)
+                if (idleAndEmpty) {
+                    runCatching {
+                        ServiceCompat.stopForeground(this@MusicService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                    }
+                    stopSelf(startId)
+                }
+            }
+        }
+        return result
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
         return mediaSession
     }
@@ -1111,11 +1196,16 @@ class MusicService : MediaSessionService() {
         val isResolvingOrRecovering = isTransitionOrRecoveryState(state)
         val keepForeground = startInForegroundRequired || player.playWhenReady || isResolvingOrRecovering
         if (keepForeground) {
+            bootstrapCleanupJob?.cancel()
             acquireLocks()
         }
         try {
             super.onUpdateNotification(session, keepForeground)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            android.util.Log.w("MusicService", "onUpdateNotification failed (keepForeground=$keepForeground): ${e.message}")
+            if (keepForeground) {
+                ensureBootstrapForegroundNotification()
+            }
         }
     }
 
@@ -1141,6 +1231,7 @@ class MusicService : MediaSessionService() {
             audioFeatureManagers.release()
         } catch (_: Exception) {}
         runCatching { musicHapticsController.release() }
+        bootstrapCleanupJob?.cancel()
         serviceScope.cancel()
         mediaSession?.run {
             release()

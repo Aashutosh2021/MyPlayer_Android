@@ -51,7 +51,8 @@ class DownloadRepository @Inject constructor(
     private val cachedLyricsDao: CachedLyricsDao,
     private val lyricsRepository: com.myplayer.app.data.lyrics.LyricsRepository,
     private val okHttpClient: OkHttpClient,
-    private val preferencesManager: PreferencesManager
+    private val preferencesManager: PreferencesManager,
+    private val innertubeApi: com.myplayer.app.data.online.InnertubeApi
 ) {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val _manualProgress = MutableStateFlow<Map<String, Int>>(emptyMap())
@@ -522,12 +523,14 @@ class DownloadRepository @Inject constructor(
             .build()
         val userAgent = "com.google.android.youtube/19.29.37 (Linux; U; Android 14) gzip"
         val chunkSize = 4L * 1024L * 1024L
+        var activeStreamUrl = streamUrl
+        var renewedDuringTransfer = false
 
-        var totalSize = DownloadWorker.extractQueryContentLength(streamUrl)
+        var totalSize = DownloadWorker.extractQueryContentLength(activeStreamUrl)
         if (totalSize <= 0L) {
             try {
                 val headReq = Request.Builder()
-                    .url(streamUrl)
+                    .url(activeStreamUrl)
                     .addHeader("User-Agent", userAgent)
                     .addHeader("Range", "bytes=0-0")
                     .build()
@@ -552,15 +555,21 @@ class DownloadRepository @Inject constructor(
                 var bytesReadThisChunk = -1L
                 var lastErr: Exception? = null
 
-                for (attempt in 1..4) {
+                var attempt = 1
+                while (attempt <= 4) {
                     try {
                         val req = Request.Builder()
-                            .url(streamUrl)
+                            .url(activeStreamUrl)
                             .addHeader("User-Agent", userAgent)
                             .addHeader("Range", "bytes=$downloaded-$endOffset")
                             .build()
 
+                        var needsRenewalRetry = false
                         bytesReadThisChunk = alignedClient.newCall(req).execute().use { response ->
+                            if ((response.code == 403 || response.code == 410) && !renewedDuringTransfer) {
+                                needsRenewalRetry = true
+                                return@use -2L
+                            }
                             if (response.code == 416) return@use -1L
                             if (!response.isSuccessful && response.code != 206) throw IOException("HTTP ${response.code}")
                             if (response.code == 200) serverIgnoredRange = true
@@ -592,11 +601,29 @@ class DownloadRepository @Inject constructor(
                             }
                             readChunk
                         }
+                        if (needsRenewalRetry) {
+                            renewedDuringTransfer = true
+                            val refreshed = innertubeApi.getStreamUrl(videoId, forceRefresh = true)
+                                ?: throw IOException("Failed to refresh expired stream URL")
+                            val oldItag = runCatching {
+                                Uri.parse(activeStreamUrl).takeIf { it.isHierarchical }?.getQueryParameter("itag")
+                            }.getOrNull()
+                            val newItag = runCatching {
+                                Uri.parse(refreshed).takeIf { it.isHierarchical }?.getQueryParameter("itag")
+                            }.getOrNull()
+                            if (downloaded > 0L && oldItag != null && newItag != null && oldItag != newItag) {
+                                throw IOException("Stream itag changed ($oldItag -> $newItag) on renewal")
+                            }
+                            activeStreamUrl = refreshed
+                            lastErr = null
+                            continue
+                        }
                         lastErr = null
                         break
                     } catch (e: Exception) {
                         lastErr = e
                         if (attempt < 4) delay(250L * attempt)
+                        attempt++
                     }
                 }
                 if (lastErr != null) throw lastErr

@@ -91,6 +91,8 @@ class SpotifyIntegrationManager @Inject constructor(
         private val VALID_PLAYLIST_ID_REGEX = Regex("^[a-zA-Z0-9]{22}$")
         private const val KEY_LAST_TASTE_SYNC_MS = "last_taste_sync_ms"
         private const val TASTE_SYNC_COOLDOWN_MS = 6L * 60L * 60L * 1000L // 6 hours
+        private const val KEY_AUTH_BACKOFF_UNTIL_MS = "auth_backoff_until_ms"
+        private const val AUTH_BACKOFF_MS = 6L * 60L * 60L * 1000L // 6 hours
 
         const val USER_AGENT_DESKTOP =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -104,7 +106,25 @@ class SpotifyIntegrationManager @Inject constructor(
     @Volatile
     private var rateLimitedUntilMs: Long = 0L
 
+    @Volatile
+    private var authBackoffUntilMs: Long = 0L
+
     private fun isRateLimitedNow(): Boolean = System.currentTimeMillis() < rateLimitedUntilMs
+
+    private fun isAuthBackoffActive(): Boolean = System.currentTimeMillis() < authBackoffUntilMs
+
+    private fun markAuthExpired(reason: String) {
+        val until = System.currentTimeMillis() + AUTH_BACKOFF_MS
+        authBackoffUntilMs = until
+        invalidateAccessToken()
+        prefs.edit().putLong(KEY_AUTH_BACKOFF_UNTIL_MS, until).apply()
+        Log.w(TAG, "Spotify session expired ($reason); pausing automatic requests for 6h until re-login")
+    }
+
+    private fun clearAuthBackoff() {
+        authBackoffUntilMs = 0L
+        prefs.edit().remove(KEY_AUTH_BACKOFF_UNTIL_MS).apply()
+    }
 
     private fun markRateLimited(retryAfterSec: Long?) {
         val cooldownSec = (retryAfterSec ?: 60L).coerceIn(60L, 600L)
@@ -147,6 +167,7 @@ class SpotifyIntegrationManager @Inject constructor(
     init {
         _isLoggedIn.value = !prefs.getString("sp_dc", "").isNullOrBlank()
         _username.value = prefs.getString("spotify_username", null)
+        authBackoffUntilMs = prefs.getLong(KEY_AUTH_BACKOFF_UNTIL_MS, 0L)
     }
 
     /**
@@ -156,6 +177,7 @@ class SpotifyIntegrationManager @Inject constructor(
      */
     suspend fun completeLoginWithCookies(spDc: String, spKey: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
+            clearAuthBackoff()
             prefs.edit()
                 .putString("sp_dc", spDc)
                 .putString("sp_key", spKey)
@@ -200,6 +222,7 @@ class SpotifyIntegrationManager @Inject constructor(
 
     fun logout() {
         backgroundSyncScope.coroutineContext.cancelChildren()
+        authBackoffUntilMs = 0L
         prefs.edit().clear().apply()
         _isLoggedIn.value = false
         _username.value = null
@@ -215,21 +238,31 @@ class SpotifyIntegrationManager @Inject constructor(
             return@withLock currentToken
         }
 
+        if (isAuthBackoffActive()) {
+            return@withLock null
+        }
+
         val spDc = prefs.getString("sp_dc", null) ?: return@withLock null
         val spKey = prefs.getString("sp_key", "") ?: ""
 
         return@withLock try {
             val (freshToken, freshExpiry) = fetchAccessTokenViaTotp(spDc, spKey)
             saveAccessToken(freshToken, freshExpiry)
+            clearAuthBackoff()
             freshToken
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            Log.e(TAG, "Spotify token refresh failed", e)
-            com.myplayer.app.telemetry.MyPlayerTelemetry.recordException(
-                throwable = e,
-                tag = "SpotifySync",
-                extra = mapOf("op" to "tokenRefresh")
-            )
+            val msg = e.message.orEmpty()
+            if (msg.contains("401") || msg.contains("Unauthorized", ignoreCase = true)) {
+                markAuthExpired("tokenRefresh 401")
+            } else {
+                Log.e(TAG, "Spotify token refresh failed", e)
+                com.myplayer.app.telemetry.MyPlayerTelemetry.recordException(
+                    throwable = e,
+                    tag = "SpotifySync",
+                    extra = mapOf("op" to "tokenRefresh")
+                )
+            }
             null
         }
     }
@@ -1318,15 +1351,18 @@ class SpotifyIntegrationManager @Inject constructor(
                 conn.outputStream.use { it.write(postData) }
 
                 val code = conn.responseCode
-                if (code == 401 && !refreshedOn401) {
-                    refreshedOn401 = true
-                    Log.w(TAG, "GQL $operationName HTTP 401 — invalidating cached token and refreshing once")
-                    invalidateAccessToken()
-                    val fresh = getValidAccessToken()
-                    if (!fresh.isNullOrBlank()) {
-                        activeToken = fresh
-                        continue
+                if (code == 401) {
+                    if (!refreshedOn401) {
+                        refreshedOn401 = true
+                        Log.w(TAG, "GQL $operationName HTTP 401 — invalidating cached token and refreshing once")
+                        invalidateAccessToken()
+                        val fresh = getValidAccessToken()
+                        if (!fresh.isNullOrBlank()) {
+                            activeToken = fresh
+                            continue
+                        }
                     }
+                    markAuthExpired("GQL $operationName HTTP 401")
                 }
                 if (code == 429) {
                     val retryAfterSec = conn.getHeaderField("Retry-After")?.toLongOrNull()
@@ -1381,17 +1417,20 @@ class SpotifyIntegrationManager @Inject constructor(
                 activeHeaders.forEach { (k, v) -> conn.setRequestProperty(k, v) }
 
                 val code = conn.responseCode
-                if (code == 401 && isSpotifyAuthRequest && !refreshedOn401) {
-                    refreshedOn401 = true
-                    Log.w(TAG, "HTTP GET $urlString 401 — invalidating cached token and refreshing once")
-                    invalidateAccessToken()
-                    val fresh = getValidAccessToken()
-                    if (!fresh.isNullOrBlank()) {
-                        activeHeaders = activeHeaders.toMutableMap().apply {
-                            put("Authorization", "Bearer $fresh")
+                if (code == 401 && isSpotifyAuthRequest) {
+                    if (!refreshedOn401) {
+                        refreshedOn401 = true
+                        Log.w(TAG, "HTTP GET $urlString 401 — invalidating cached token and refreshing once")
+                        invalidateAccessToken()
+                        val fresh = getValidAccessToken()
+                        if (!fresh.isNullOrBlank()) {
+                            activeHeaders = activeHeaders.toMutableMap().apply {
+                                put("Authorization", "Bearer $fresh")
+                            }
+                            continue
                         }
-                        continue
                     }
+                    markAuthExpired("HTTP GET 401")
                 }
                 if (code == 429) {
                     val retryAfterSec = conn.getHeaderField("Retry-After")?.toLongOrNull()
