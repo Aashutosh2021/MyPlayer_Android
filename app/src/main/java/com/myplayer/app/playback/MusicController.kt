@@ -61,7 +61,10 @@ class MusicController @Inject constructor(
     private val mediaItemFactory: MediaItemFactory,
     private val audioFeatureManagers: AudioFeatureManagers,
     private val bluetoothAudioMonitor: BluetoothAudioMonitor,
-    private val audioFxService: com.myplayer.app.myplayerfx.AudioFxService
+    private val audioFxService: com.myplayer.app.myplayerfx.AudioFxService,
+    private val listeningAnalyticsStore: com.myplayer.app.data.analytics.ListeningAnalyticsStore,
+    private val scrobbleManager: com.myplayer.app.data.integrations.ScrobbleManager,
+    private val discordRpcManager: com.myplayer.app.data.integrations.DiscordRpcManager
 ) : PlaybackRouterDelegate {
     // IMPORTANT: MediaController.verifyApplicationThread() enforces that ALL MediaController
     // API calls (currentPosition, duration, seekTo, play, pause, setMediaItem, etc.) must
@@ -442,6 +445,24 @@ class MusicController @Inject constructor(
                                         playedAt = System.currentTimeMillis()
                                     )
                                 )
+                                listeningAnalyticsStore.recordPlay(
+                                    songId = songId,
+                                    title = title,
+                                    artist = artist,
+                                    durationMs = dur,
+                                    isOnline = isOnline
+                                )
+                                scrobbleManager.onTrackStarted(
+                                    songId = songId,
+                                    title = title,
+                                    artist = artist,
+                                    durationMs = dur
+                                )
+                                discordRpcManager.updatePlaying(
+                                    title = title,
+                                    artist = artist,
+                                    durationMs = dur
+                                )
                             } catch (e: Exception) {
                                 Log.e("MusicController", "Failed to record played history for $songId", e)
                             }
@@ -464,6 +485,7 @@ class MusicController @Inject constructor(
                     }
                 } else {
                     stopPositionUpdater()
+                    discordRpcManager.clearPresence()
                 }
                 val pos = mediaController?.currentPosition ?: 0L
                 syncPlaybackInterceptor?.onPlayerIsPlayingChanged(isPlaying, pos)
@@ -765,6 +787,7 @@ class MusicController @Inject constructor(
                     if (Looper.myLooper() == Looper.getMainLooper()) {
                         val pos = ctrl.currentPosition
                         playbackStateManager.updatePosition(pos)
+                        scrobbleManager.onPlaybackProgress(pos)
                         val dur = ctrl.duration
                         if (dur > 0L) {
                             playbackStateManager.updateDuration(dur)

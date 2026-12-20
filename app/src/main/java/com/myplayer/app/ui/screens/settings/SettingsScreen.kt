@@ -366,6 +366,17 @@ fun SettingsScreen(
     var showMultiOutputStudioDialog by remember { mutableStateOf(false) }
     val multiOutputState by viewModel.audioOutputRouterManager.state.collectAsStateWithLifecycle()
     var showReplayDialog by remember { mutableStateOf(false) }
+    var showAnalyticsDialog by remember { mutableStateOf(false) }
+    var showDiscordRpcDialog by remember { mutableStateOf(false) }
+    var showScrobbleDialog by remember { mutableStateOf(false) }
+    val offlineModeEnabled by viewModel.smartDownloadManager.offlineModeEnabled.collectAsStateWithLifecycle()
+    val smartDownloadsEnabled by viewModel.smartDownloadManager.smartDownloadsEnabled.collectAsStateWithLifecycle()
+    val smartDownloadLimit by viewModel.smartDownloadManager.smartDownloadLimit.collectAsStateWithLifecycle()
+    val discordRpcEnabled by viewModel.discordRpcManager.enabled.collectAsStateWithLifecycle()
+    val discordRpcConnected by viewModel.discordRpcManager.connected.collectAsStateWithLifecycle()
+    val lastFmEnabled by viewModel.scrobbleManager.lastFmEnabled.collectAsStateWithLifecycle()
+    val listenBrainzEnabled by viewModel.scrobbleManager.listenBrainzEnabled.collectAsStateWithLifecycle()
+    val pendingScrobbles by viewModel.scrobbleManager.pendingQueueCount.collectAsStateWithLifecycle()
     var showSongHistoryDialog by remember { mutableStateOf(false) }
     var showRecognizeDialog by remember { mutableStateOf(false) }
 
@@ -497,6 +508,28 @@ fun SettingsScreen(
             downloadedSongs = downloadedSongs,
             onPlaySong = { viewModel.playSong(it) },
             onDismiss = { showReplayDialog = false }
+        )
+    }
+
+    if (showAnalyticsDialog) {
+        ListeningAnalyticsDialog(
+            analyticsStore = viewModel.listeningAnalyticsStore,
+            userName = userName,
+            onDismiss = { showAnalyticsDialog = false }
+        )
+    }
+
+    if (showDiscordRpcDialog) {
+        DiscordRpcSettingsDialog(
+            discordRpcManager = viewModel.discordRpcManager,
+            onDismiss = { showDiscordRpcDialog = false }
+        )
+    }
+
+    if (showScrobbleDialog) {
+        ScrobblingSettingsDialog(
+            scrobbleManager = viewModel.scrobbleManager,
+            onDismiss = { showScrobbleDialog = false }
         )
     }
 
@@ -1448,6 +1481,48 @@ fun SettingsScreen(
                 )
             }
         ),
+        SearchableSettingEntry(
+            categoryKey = "account",
+            categoryTitle = "Account & integrations",
+            groupTitle = "Social & Scrobbling",
+            title = "Discord Rich Presence (RPC)",
+            summary = "Show live Listening to [Song] on MyPlayer status on Discord",
+            render = {
+                OpenTuneNavRow(
+                    title = "Discord Rich Presence (RPC)",
+                    summary = when {
+                        discordRpcConnected -> "Connected • Showing live track on Discord"
+                        discordRpcEnabled -> "Enabled • Tap to manage Discord token"
+                        else -> "Show live Listening status on your Discord profile"
+                    },
+                    icon = Icons.Filled.GroupWork,
+                    onClick = { showDiscordRpcDialog = true }
+                )
+            }
+        ),
+        SearchableSettingEntry(
+            categoryKey = "account",
+            categoryTitle = "Account & integrations",
+            groupTitle = "Social & Scrobbling",
+            title = "Last.fm & ListenBrainz Scrobbling",
+            summary = "Auto-scrobble plays to Last.fm and ListenBrainz with offline retry queue",
+            render = {
+                val activeServices = buildList {
+                    if (lastFmEnabled) add("Last.fm")
+                    if (listenBrainzEnabled) add("ListenBrainz")
+                }
+                OpenTuneNavRow(
+                    title = "Last.fm & ListenBrainz Scrobbling",
+                    summary = if (activeServices.isNotEmpty()) {
+                        "Active: ${activeServices.joinToString(" + ")}" + if (pendingScrobbles > 0) " • $pendingScrobbles queued" else ""
+                    } else {
+                        "Connect Last.fm or ListenBrainz (with offline scrobble queue)"
+                    },
+                    icon = Icons.Filled.Sync,
+                    onClick = { showScrobbleDialog = true }
+                )
+            }
+        ),
 
         // 2. Listening history & Replay
         SearchableSettingEntry(
@@ -1477,6 +1552,21 @@ fun SettingsScreen(
                     summary = "Weekly, monthly, yearly and all-time listening milestones",
                     icon = Icons.Filled.History,
                     onClick = { showReplayDialog = true }
+                )
+            }
+        ),
+        SearchableSettingEntry(
+            categoryKey = "history",
+            categoryTitle = "Listening history & Replay",
+            groupTitle = "Your year & stats",
+            title = "Listening Analytics, Clock & Receipt",
+            summary = "24-hour Listening Clock, streaks, top tracks/artists & shareable Listening Receipt PNG",
+            render = {
+                OpenTuneNavRow(
+                    title = "Listening Analytics & Receipt",
+                    summary = "24-hour Listening Clock, streaks & shareable Receipt PNG",
+                    icon = Icons.Filled.Celebration,
+                    onClick = { showAnalyticsDialog = true }
                 )
             }
         ),
@@ -1972,6 +2062,62 @@ fun SettingsScreen(
         ),
 
         // 10. Downloads and storage
+        SearchableSettingEntry(
+            categoryKey = "data",
+            categoryTitle = "Downloads and storage",
+            groupTitle = "Smart Downloads & Offline Mode",
+            title = "Offline Mode (Downloaded Only)",
+            summary = "Restrict playback and recommendations to downloaded & local tracks only",
+            render = {
+                OpenTuneToggleRow(
+                    title = "Offline Mode (Downloaded Only)",
+                    summary = "Pause background online syncs & Smart Downloads while offline",
+                    icon = Icons.Filled.CloudOff,
+                    checked = offlineModeEnabled,
+                    onChange = { viewModel.smartDownloadManager.setOfflineMode(it) }
+                )
+            }
+        ),
+        SearchableSettingEntry(
+            categoryKey = "data",
+            categoryTitle = "Downloads and storage",
+            groupTitle = "Smart Downloads & Offline Mode",
+            title = "Smart Downloads (Auto-Download Top Played)",
+            summary = "Automatically download your top $smartDownloadLimit most-played songs on Wi-Fi",
+            render = {
+                OpenTuneToggleRow(
+                    title = "Smart Downloads (Top $smartDownloadLimit Songs)",
+                    summary = "Auto-download most-played tracks on Wi-Fi in background",
+                    icon = Icons.Filled.FileDownloadDone,
+                    checked = smartDownloadsEnabled,
+                    onChange = { viewModel.smartDownloadManager.setSmartDownloadsEnabled(it) }
+                )
+            }
+        ),
+        SearchableSettingEntry(
+            categoryKey = "data",
+            categoryTitle = "Downloads and storage",
+            groupTitle = "Smart Downloads & Offline Mode",
+            title = "Smart Download Limit ($smartDownloadLimit tracks) & Sync Now",
+            summary = "Cycle limit (10 / 20 / 50) or trigger Smart Downloads right now",
+            render = {
+                OpenTuneNavRow(
+                    title = "Smart Download Limit: $smartDownloadLimit songs (Tap to cycle & sync)",
+                    summary = "Tap to cycle 10 -> 20 -> 50 and run Smart Download now",
+                    icon = Icons.Filled.Download,
+                    onClick = {
+                        val next = when (smartDownloadLimit) {
+                            10 -> 20
+                            20 -> 50
+                            else -> 10
+                        }
+                        viewModel.smartDownloadManager.setSmartDownloadLimit(next)
+                        viewModel.smartDownloadManager.triggerSmartDownloadNow()
+                        Toast.makeText(context, "Smart Download limit set to $next & syncing top tracks", Toast.LENGTH_SHORT).show()
+                    }
+                )
+            }
+        ),
         SearchableSettingEntry(
             categoryKey = "data",
             categoryTitle = "Downloads and storage",

@@ -76,7 +76,11 @@ class SettingsViewModel @Inject constructor(
     val musicController: MusicController,
     private val innertubeApi: com.myplayer.app.data.online.InnertubeApi,
     private val playedSongHistoryDao: com.myplayer.app.data.local.dao.PlayedSongHistoryDao,
-    private val downloadedSongDao: com.myplayer.app.data.local.dao.DownloadedSongDao
+    private val downloadedSongDao: com.myplayer.app.data.local.dao.DownloadedSongDao,
+    val listeningAnalyticsStore: com.myplayer.app.data.analytics.ListeningAnalyticsStore,
+    val smartDownloadManager: com.myplayer.app.data.download.SmartDownloadManager,
+    val discordRpcManager: com.myplayer.app.data.integrations.DiscordRpcManager,
+    val scrobbleManager: com.myplayer.app.data.integrations.ScrobbleManager
 ) : ViewModel() {
 
     val audioConfig = audioSettingsRepository.configFlow

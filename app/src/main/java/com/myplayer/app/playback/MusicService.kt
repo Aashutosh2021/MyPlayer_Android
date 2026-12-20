@@ -15,9 +15,13 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.common.MediaMetadata
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.SettableFuture
 import com.google.common.util.concurrent.ListenableFuture
 import com.myplayer.app.data.preferences.AudioPlaybackState
 import com.myplayer.app.data.preferences.AudioPlaybackStore
@@ -35,7 +39,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @AndroidEntryPoint
-class MusicService : MediaSessionService() {
+class MusicService : MediaLibraryService() {
 
     @Inject
     lateinit var deckFactory: com.myplayer.app.di.MyPlayerDeckFactory
@@ -88,6 +92,12 @@ class MusicService : MediaSessionService() {
     lateinit var bluetoothAudioMonitor: BluetoothAudioMonitor
     @Inject
     lateinit var localCastManager: com.myplayer.app.cast.LocalCastManager
+    @Inject
+    lateinit var playedSongHistoryDao: com.myplayer.app.data.local.dao.PlayedSongHistoryDao
+    @Inject
+    lateinit var downloadedSongDao: com.myplayer.app.data.local.dao.DownloadedSongDao
+    @Inject
+    lateinit var songDao: com.myplayer.app.data.local.dao.SongDao
 
     @Volatile private var currentAudioPlaybackState = AudioPlaybackState()
     @Volatile private var currentAudioConfig: com.myplayer.app.data.preferences.AudioPlaybackConfig? = null
@@ -164,7 +174,7 @@ class MusicService : MediaSessionService() {
 
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
-    private var mediaSession: MediaSession? = null
+    private var mediaSession: MediaLibrarySession? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var delayedLockReleaseJob: kotlinx.coroutines.Job? = null
@@ -610,7 +620,7 @@ class MusicService : MediaSessionService() {
         var headsetTapRunnable: Runnable? = null
         var lastHandledDownTime = -1L
 
-        val callback = object : MediaSession.Callback {
+        val callback = object : MediaLibrarySession.Callback {
             override fun onMediaButtonEvent(
                 session: MediaSession,
                 controllerInfo: MediaSession.ControllerInfo,
@@ -719,6 +729,94 @@ class MusicService : MediaSessionService() {
                     )
                 )
             }
+
+            override fun onGetLibraryRoot(
+                session: MediaLibrarySession,
+                browser: MediaSession.ControllerInfo,
+                params: LibraryParams?
+            ): ListenableFuture<LibraryResult<MediaItem>> {
+                val root = MediaItem.Builder()
+                    .setMediaId("myplayer_root")
+                    .setMediaMetadata(
+                        MediaMetadata.Builder()
+                            .setTitle("MyPlayer")
+                            .setIsBrowsable(true)
+                            .setIsPlayable(false)
+                            .build()
+                    )
+                    .build()
+                return Futures.immediateFuture(LibraryResult.ofItem(root, params))
+            }
+
+            override fun onGetChildren(
+                session: MediaLibrarySession,
+                browser: MediaSession.ControllerInfo,
+                parentId: String,
+                page: Int,
+                pageSize: Int,
+                params: LibraryParams?
+            ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+                return ioFuture {
+                    val items: List<MediaItem> = when (parentId) {
+                        "myplayer_root" -> listOf(
+                            browsableTab("tab_recent", "Recently Played"),
+                            browsableTab("tab_downloaded", "Downloaded"),
+                            browsableTab("tab_library", "Local Library")
+                        )
+                        "tab_recent" -> {
+                            val cutoff = System.currentTimeMillis() - 30L * 86_400_000L
+                            playedSongHistoryDao.getPlayedHistory(cutoff).firstOrNull().orEmpty()
+                                .take(50)
+                                .map { h -> playableItem(h.id, h.title, h.artist, null) }
+                        }
+                        "tab_downloaded" -> {
+                            downloadedSongDao.getAllDownloads().firstOrNull().orEmpty()
+                                .take(50)
+                                .map { d -> playableItem(d.id, d.title, d.artist, d.localPath) }
+                        }
+                        "tab_library" -> {
+                            songDao.getAllSongs().firstOrNull().orEmpty()
+                                .take(50)
+                                .map { song -> playableItem(song.id, song.title, song.artist, song.path) }
+                        }
+                        else -> emptyList()
+                    }
+                    LibraryResult.ofItemList(ImmutableList.copyOf(items), params)
+                }
+            }
+
+            override fun onSearch(
+                session: MediaLibrarySession,
+                browser: MediaSession.ControllerInfo,
+                query: String,
+                params: LibraryParams?
+            ): ListenableFuture<LibraryResult<Void>> {
+                return ioFuture {
+                    val q = query.trim().lowercase()
+                    val count = songDao.getAllSongs().firstOrNull().orEmpty()
+                        .count { it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) }
+                    session.notifySearchResultChanged(browser, query, count, params)
+                    LibraryResult.ofVoid()
+                }
+            }
+
+            override fun onGetSearchResult(
+                session: MediaLibrarySession,
+                browser: MediaSession.ControllerInfo,
+                query: String,
+                page: Int,
+                pageSize: Int,
+                params: LibraryParams?
+            ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+                return ioFuture {
+                    val q = query.trim().lowercase()
+                    val matches = songDao.getAllSongs().firstOrNull().orEmpty()
+                        .filter { it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) }
+                        .take(30)
+                        .map { song -> playableItem(song.id, song.title, song.artist, song.path) }
+                    LibraryResult.ofItemList(ImmutableList.copyOf(matches), params)
+                }
+            }
         }
 
         // Enforce standard Android AudioFocus + BecomingNoisy on primary deck startup
@@ -742,9 +840,8 @@ class MusicService : MediaSessionService() {
             android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
         )
 
-        mediaSession = MediaSession.Builder(this, buildForwardingPlayer(player))
+        mediaSession = MediaLibrarySession.Builder(this, buildForwardingPlayer(player), callback)
             .setSessionActivity(sessionActivityPendingIntent)
-            .setCallback(callback)
             .build()
 
         sponsorBlockManager.attachToPlayer(
@@ -1183,7 +1280,47 @@ class MusicService : MediaSessionService() {
         return result
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+    private fun <T> ioFuture(block: suspend () -> T): ListenableFuture<T> {
+        val future = SettableFuture.create<T>()
+        serviceScope.launch(Dispatchers.IO) {
+            try {
+                future.set(block())
+            } catch (t: Throwable) {
+                future.setException(t)
+            }
+        }
+        return future
+    }
+
+    private fun browsableTab(id: String, title: String): MediaItem = MediaItem.Builder()
+        .setMediaId(id)
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(title)
+                .setIsBrowsable(true)
+                .setIsPlayable(false)
+                .build()
+        )
+        .build()
+
+    private fun playableItem(id: String, title: String, artist: String, uriPath: String?): MediaItem {
+        val builder = MediaItem.Builder()
+            .setMediaId(id)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(title)
+                    .setArtist(artist)
+                    .setIsBrowsable(false)
+                    .setIsPlayable(true)
+                    .build()
+            )
+        if (!uriPath.isNullOrBlank()) {
+            builder.setUri(uriPath)
+        }
+        return builder.build()
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
         return mediaSession
     }
 

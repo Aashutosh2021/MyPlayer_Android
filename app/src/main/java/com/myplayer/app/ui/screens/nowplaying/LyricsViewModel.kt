@@ -33,11 +33,32 @@ data class LyricsMetadata(
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class LyricsViewModel @Inject constructor(
+    @param:dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
     private val lyricsRepository: LyricsRepository,
     private val scriptConverter: LyricsScriptConverter,
     private val musicController: MusicController,
     private val audioPlaybackStore: com.myplayer.app.data.preferences.AudioPlaybackStore
 ) : ViewModel() {
+    private val offsetPrefs by lazy {
+        appContext.getSharedPreferences("myplayer_lyrics_offsets", android.content.Context.MODE_PRIVATE)
+    }
+    private val _lyricsOffsetMs = MutableStateFlow(0L)
+    val lyricsOffsetMs: StateFlow<Long> = _lyricsOffsetMs.asStateFlow()
+
+    fun adjustLyricsOffset(deltaMs: Long) {
+        val next = (_lyricsOffsetMs.value + deltaMs).coerceIn(-5000L, 5000L)
+        _lyricsOffsetMs.value = next
+        lastMetadata?.songId?.takeIf { it.isNotBlank() }?.let { id ->
+            offsetPrefs.edit().putLong("offset_$id", next).apply()
+        }
+    }
+
+    fun resetLyricsOffset() {
+        _lyricsOffsetMs.value = 0L
+        lastMetadata?.songId?.takeIf { it.isNotBlank() }?.let { id ->
+            offsetPrefs.edit().remove("offset_$id").apply()
+        }
+    }
 
     private val rawState = MutableStateFlow<LyricsUiState>(LyricsUiState.Idle)
 
@@ -124,9 +145,11 @@ class LyricsViewModel @Inject constructor(
             }.distinctUntilChanged().collectLatest { metadata ->
                 lastMetadata = metadata
                 if (metadata == null) {
+                    _lyricsOffsetMs.value = 0L
                     rawState.value = LyricsUiState.Idle
                     return@collectLatest
                 }
+                _lyricsOffsetMs.value = offsetPrefs.getLong("offset_${metadata.songId}", 0L).coerceIn(-5000L, 5000L)
                 fetchLyrics(metadata)
             }
         }

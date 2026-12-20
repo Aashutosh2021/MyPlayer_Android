@@ -29,6 +29,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -225,22 +226,31 @@ private fun SignalNodeRow(step: String, title: String, subtitle: String) {
 /**
  * 2. OpenTune Shareable Instagram/WhatsApp Lyric Card Generator for MyPlayer.
  */
+enum class LyricCardTheme(val label: String, val colors: IntArray) {
+    MIDNIGHT_NEON("Midnight", intArrayOf(0xFF0F172A.toInt(), 0xFF1E1B4B.toInt(), 0xFF064E3B.toInt())),
+    SUNSET_GLOW("Sunset", intArrayOf(0xFF450A0A.toInt(), 0xFF9A3412.toInt(), 0xFF701A75.toInt())),
+    CRIMSON_EDITORIAL("Crimson", intArrayOf(0xFF1C1917.toInt(), 0xFF7F1D1D.toInt(), 0xFF991B1B.toInt())),
+    EMERALD_GLASS("Emerald", intArrayOf(0xFF022C22.toInt(), 0xFF065F46.toInt(), 0xFF0F766E.toInt()))
+}
+
 object LyricCardExporter {
     fun shareLyricCardPng(
         context: Context,
         songTitle: String,
         artistName: String,
-        selectedLines: List<String>
+        selectedLines: List<String>,
+        theme: LyricCardTheme = LyricCardTheme.MIDNIGHT_NEON,
+        storyAspect: Boolean = false
     ) {
         val width = 1080
-        val height = 1350
+        val height = if (storyAspect) 1920 else 1350
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
                 0f, 0f, width.toFloat(), height.toFloat(),
-                intArrayOf(0xFF0F172A.toInt(), 0xFF1E1B4B.toInt(), 0xFF064E3B.toInt()),
+                theme.colors,
                 floatArrayOf(0f, 0.55f, 1f),
                 Shader.TileMode.CLAMP
             )
@@ -270,7 +280,7 @@ object LyricCardExporter {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         var y = 440f
-        for (line in selectedLines.take(5)) {
+        for (line in selectedLines.take(6)) {
             val words = line.split(" ")
             var currentLine = StringBuilder()
             for (w in words) {
@@ -309,4 +319,105 @@ object LyricCardExporter {
         }
         context.startActivity(Intent.createChooser(intent, "Share Lyric Card"))
     }
+}
+
+
+@Composable
+fun ShareLyricsDialog(
+    songTitle: String,
+    artistName: String,
+    allLines: List<String>,
+    initialSelectedIndices: Set<Int>,
+    onDismiss: () -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var selected by remember { mutableStateOf(initialSelectedIndices) }
+    var selectedTheme by remember { mutableStateOf(LyricCardTheme.MIDNIGHT_NEON) }
+    var storyMode by remember { mutableStateOf(true) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Share Lyrics Card", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Tap up to 6 lines (${selected.size}/6 selected)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    LyricCardTheme.entries.forEach { theme ->
+                        FilterChip(
+                            selected = selectedTheme == theme,
+                            onClick = { selectedTheme = theme },
+                            label = { Text(theme.label, maxLines = 1) }
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Instagram Story (9:16)", style = MaterialTheme.typography.bodySmall)
+                    Switch(checked = storyMode, onCheckedChange = { storyMode = it })
+                }
+                androidx.compose.foundation.lazy.LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    items(allLines.size) { index ->
+                        val line = allLines[index]
+                        val isSelected = index in selected
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    selected = if (isSelected) {
+                                        selected - index
+                                    } else if (selected.size < 6) {
+                                        selected + index
+                                    } else {
+                                        selected
+                                    }
+                                }
+                        ) {
+                            Text(
+                                text = line,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val chosen = selected.sorted().mapNotNull { allLines.getOrNull(it) }
+                    if (chosen.isNotEmpty()) {
+                        LyricCardExporter.shareLyricCardPng(
+                            context = context,
+                            songTitle = songTitle,
+                            artistName = artistName,
+                            selectedLines = chosen,
+                            theme = selectedTheme,
+                            storyAspect = storyMode
+                        )
+                        onDismiss()
+                    }
+                },
+                enabled = selected.isNotEmpty()
+            ) {
+                Text("Share PNG")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }

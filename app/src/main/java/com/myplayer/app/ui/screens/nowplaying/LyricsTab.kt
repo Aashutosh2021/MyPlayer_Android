@@ -246,7 +246,39 @@ fun LyricsTab(
             }
 
             is LyricsUiState.Found -> {
-                val shareContext = androidx.compose.ui.platform.LocalContext.current
+                val lyricsVm: LyricsViewModel = hiltViewModel()
+                val lyricsOffsetMs by lyricsVm.lyricsOffsetMs.collectAsStateWithLifecycle()
+                var showOffsetBar by remember { mutableStateOf(false) }
+                var showShareSheet by remember { mutableStateOf(false) }
+                val effectivePositionMs = remember(positionMs, lyricsOffsetMs) {
+                    derivedStateOf { (positionMs.value + lyricsOffsetMs).coerceAtLeast(0L) }
+                }
+
+                if (showShareSheet) {
+                    val allLines = remember(lyricsState) {
+                        if (lyricsState.syncedLines.isNotEmpty()) {
+                            lyricsState.syncedLines.map { it.second }.filter { it.isNotBlank() }
+                        } else {
+                            (lyricsState.result.plainLyrics ?: "").lines().filter { it.isNotBlank() }
+                        }
+                    }
+                    val activeIdx = remember(lyricsState, effectivePositionMs.value) {
+                        if (lyricsState.syncedLines.isNotEmpty()) {
+                            lyricsState.syncedLines.indexOfLast { it.first <= effectivePositionMs.value }.coerceAtLeast(0)
+                        } else 0
+                    }
+                    val initialSet = remember(allLines, activeIdx) {
+                        (activeIdx until (activeIdx + 4).coerceAtMost(allLines.size)).toSet()
+                    }
+                    ShareLyricsDialog(
+                        songTitle = lyricsState.result.trackName,
+                        artistName = lyricsState.result.artistName,
+                        allLines = allLines,
+                        initialSelectedIndices = initialSet,
+                        onDismiss = { showShareSheet = false }
+                    )
+                }
+
                 Column(modifier = Modifier.fillMaxSize()) {
                     Row(
                         modifier = Modifier
@@ -255,26 +287,25 @@ fun LyricsTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         LyricsScriptPicker(modifier = Modifier.weight(1f))
-                        Spacer(Modifier.width(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Spacer(Modifier.width(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (lyricsState.syncedLines.isNotEmpty()) {
+                                Surface(
+                                    onClick = { showOffsetBar = !showOffsetBar },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (lyricsOffsetMs != 0L || showOffsetBar) MyPlayerAccentGreen.copy(alpha = 0.22f) else iconBg
+                                ) {
+                                    Text(
+                                        text = if (lyricsOffsetMs == 0L) "±ms" else "${if (lyricsOffsetMs > 0) "+" else ""}${lyricsOffsetMs}ms",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (lyricsOffsetMs != 0L) MyPlayerAccentGreen else textColor,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
                             IconButton(
-                                onClick = {
-                                    val lines = if (lyricsState.syncedLines.isNotEmpty()) {
-                                        val idx = lyricsState.syncedLines.indexOfLast { it.first <= positionMs.value }.coerceAtLeast(0)
-                                        lyricsState.syncedLines.drop(idx).map { it.second }.filter { it.isNotBlank() }.take(5)
-                                            .ifEmpty { lyricsState.syncedLines.map { it.second }.filter { it.isNotBlank() }.take(5) }
-                                    } else {
-                                        (lyricsState.result.plainLyrics ?: "").lines().filter { it.isNotBlank() }.take(5)
-                                    }
-                                    if (lines.isNotEmpty()) {
-                                        LyricCardExporter.shareLyricCardPng(
-                                            context = shareContext,
-                                            songTitle = lyricsState.result.trackName,
-                                            artistName = lyricsState.result.artistName,
-                                            selectedLines = lines
-                                        )
-                                    }
-                                },
+                                onClick = { showShareSheet = true },
                                 modifier = Modifier
                                     .size(34.dp)
                                     .liquidGlassPill(shape = CircleShape)
@@ -302,11 +333,53 @@ fun LyricsTab(
                         }
                     }
 
+                    if (showOffsetBar && lyricsState.syncedLines.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            listOf(-500L to "-0.5s", -100L to "-0.1s").forEach { (delta, label) ->
+                                Surface(
+                                    onClick = { lyricsVm.adjustLyricsOffset(delta) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = iconBg
+                                ) {
+                                    Text(label, style = MaterialTheme.typography.labelSmall, color = textColor, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                                }
+                            }
+                            Surface(
+                                onClick = { lyricsVm.resetLyricsOffset() },
+                                shape = RoundedCornerShape(10.dp),
+                                color = MyPlayerAccentPurple.copy(alpha = 0.25f)
+                            ) {
+                                Text(
+                                    text = "${if (lyricsOffsetMs > 0) "+" else ""}${lyricsOffsetMs}ms",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = textColor,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                            listOf(100L to "+0.1s", 500L to "+0.5s").forEach { (delta, label) ->
+                                Surface(
+                                    onClick = { lyricsVm.adjustLyricsOffset(delta) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = iconBg
+                                ) {
+                                    Text(label, style = MaterialTheme.typography.labelSmall, color = textColor, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                                }
+                            }
+                        }
+                    }
+
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         if (lyricsState.syncedLines.isNotEmpty()) {
                             SyncedLyricsView(
                                 lines = lyricsState.syncedLines,
-                                positionMs = positionMs,
+                                positionMs = effectivePositionMs,
                                 onSeek = onSeek
                             )
                         } else {
