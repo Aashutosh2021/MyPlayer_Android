@@ -94,7 +94,7 @@ val bottomNavItems = listOf(
 )
 
 val CHROME_TAB_HEIGHT = 64.dp
-val CHROME_MINI_EXPANDED_HEIGHT = 116.dp // Full height for MyPlayer's protruding-art MiniPlayer
+val CHROME_MINI_EXPANDED_HEIGHT = 134.dp // Full height for MyPlayer's protruding-art MiniPlayer (tablet & large font-scale safe)
 private val MINI_ROW_HEIGHT = 58.dp
 private val CARD_GAP = 8.dp
 private val SEARCH_GAP = 8.dp

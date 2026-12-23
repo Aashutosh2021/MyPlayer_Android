@@ -457,6 +457,10 @@ class DownloadWorker @AssistedInject constructor(
                                     if (downloaded > 0L && oldItag != null && newItag != null && oldItag != newItag) {
                                         throw IOException("Stream itag changed ($oldItag -> $newItag) on renewal")
                                     }
+                                    if (downloaded == 0L) {
+                                        val refreshedLen = extractQueryContentLength(refreshed)
+                                        totalSize = if (refreshedLen > 0L) refreshedLen else -1L
+                                    }
                                     activeStreamUrl = refreshed
                                     lastErr = null
                                     continue
@@ -494,10 +498,15 @@ class DownloadWorker @AssistedInject constructor(
                 }
             }
 
-            if (hasCustomFolder) {
-                val treeUri = Uri.parse(customFolderUriString!!)
-                val rootDoc = DocumentFile.fromTreeUri(context, treeUri)
-                    ?: return Result.failure(workDataOf(KEY_ERROR to "Could not access custom folder"))
+            val safRootDoc = if (hasCustomFolder && customFolderUriString!!.startsWith("content://")) {
+                runCatching { DocumentFile.fromTreeUri(context, Uri.parse(customFolderUriString)) }
+                    .getOrNull()
+                    ?.takeIf { it.exists() && it.canWrite() }
+            } else {
+                null
+            }
+            if (safRootDoc != null) {
+                val rootDoc = safRootDoc
 
                 rootDoc.findFile(tmpFileName)?.delete()
                 val tmpDoc = rootDoc.createFile(containerMime, tmpFileName)

@@ -48,6 +48,10 @@ class UsbBitPerfectFormatProcessor(
     // Circular history of 16 frames * up to 8 channels; zero per-sample allocations.
     private var history: DoubleArray = DoubleArray(HISTORY_FRAMES * MAX_CHANNELS)
     private val tapWeights: DoubleArray = DoubleArray(HISTORY_FRAMES)
+    // Precomputed polyphase Kaiser-sinc filter bank (256 phases x 16 taps = ~32 KB) so 96/192 kHz
+    // upsampling does ZERO per-sample sin()/sqrt()/besselI0() calls on the real-time audio thread.
+    private var polyphaseTable: DoubleArray = DoubleArray(0)
+    private var polyphaseCutoff: Double = -1.0
 
     // Fast inline xorshift32 state for TPDF dither (must remain non-zero).
     private var rngState: Int = 0x13579BDF
@@ -106,6 +110,9 @@ class UsbBitPerfectFormatProcessor(
             (outRate.toDouble() / inRate.toDouble()).coerceAtMost(1.0) * DOWNSAMPLE_CUTOFF_SCALE
         } else {
             1.0
+        }
+        if (inRate != outRate) {
+            ensurePolyphaseTable(resamplerCutoff)
         }
 
         return AudioFormat(outRate, channelCount, outEncoding)
@@ -200,6 +207,23 @@ class UsbBitPerfectFormatProcessor(
         history.fill(0.0)
     }
 
+    private fun ensurePolyphaseTable(cutoff: Double) {
+        if (polyphaseTable.size == (POLYPHASE_PHASES + 1) * HISTORY_FRAMES && abs(polyphaseCutoff - cutoff) < 1e-9) {
+            return
+        }
+        val table = DoubleArray((POLYPHASE_PHASES + 1) * HISTORY_FRAMES)
+        for (p in 0..POLYPHASE_PHASES) {
+            val frac = p.toDouble() / POLYPHASE_PHASES.toDouble()
+            computeKaiserSincTaps(frac, cutoff)
+            val base = p * HISTORY_FRAMES
+            for (t in 0 until HISTORY_FRAMES) {
+                table[base + t] = tapWeights[t]
+            }
+        }
+        polyphaseTable = table
+        polyphaseCutoff = cutoff
+    }
+
     private fun emitInterpolatedFramesForCurrentCenter(
         out: ByteBuffer,
         chCount: Int,
@@ -207,16 +231,23 @@ class UsbBitPerfectFormatProcessor(
     ) {
         // After writing frame n and advancing histWriteIdx, frame (n - 8) sits at (histWriteIdx - 9).
         val centerFrameIdx = (histWriteIdx - HALF_TAPS - 1 + HISTORY_FRAMES) and HISTORY_MASK
-        val cutoff = resamplerCutoff
+        val table = polyphaseTable
         val step = resamplerStep
 
         while (phase < 1.0) {
-            computeKaiserSincTaps(phase, cutoff)
+            val scaled = phase * POLYPHASE_PHASES
+            val idx0 = scaled.toInt().coerceIn(0, POLYPHASE_PHASES - 1)
+            val alpha = scaled - idx0
+            val base0 = idx0 * HISTORY_FRAMES
+            val base1 = base0 + HISTORY_FRAMES
+
             for (ch in 0 until chCount) {
                 var acc = 0.0
                 for (t in 0 until HISTORY_FRAMES) {
                     val slot = (centerFrameIdx + (t - 7) + HISTORY_FRAMES) and HISTORY_MASK
-                    acc += history[slot * chCount + ch] * tapWeights[t]
+                    val w0 = table[base0 + t]
+                    val w = w0 + (table[base1 + t] - w0) * alpha
+                    acc += history[slot * chCount + ch] * w
                 }
                 writeDoubleWithDither(out, outEnc, acc)
             }
@@ -473,6 +504,7 @@ class UsbBitPerfectFormatProcessor(
         private const val HISTORY_MASK = HISTORY_FRAMES - 1
         private const val HALF_TAPS = 8
         private const val HALF_TAPS_DOUBLE = 8.0
+        private const val POLYPHASE_PHASES = 256
         private const val KAISER_BETA = 6.0
         private const val DOWNSAMPLE_CUTOFF_SCALE = 0.92
         private const val PCM_16_SCALE = 32768.0

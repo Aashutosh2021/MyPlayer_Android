@@ -295,11 +295,6 @@ class BitPerfectUsbController @Inject constructor(
         }
         if (wiredOutput != null) {
             val wiredRates = wiredOutput.sampleRates.filter { it > 0 }
-            val isSamsungLegacyDirect = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
-                Build.MANUFACTURER.equals("samsung", ignoreCase = true)
-            if (isSamsungLegacyDirect) {
-                return maxOf(inputSampleRateHz.coerceAtMost(48_000), 48_000)
-            }
             if (wiredRates.isNotEmpty() && wiredRates.none { it >= requested }) {
                 return wiredRates.maxOrNull()?.coerceAtMost(requested) ?: 48_000
             }

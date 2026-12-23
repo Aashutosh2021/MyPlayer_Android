@@ -534,13 +534,21 @@ class DownloadRepository @Inject constructor(
                     .addHeader("User-Agent", userAgent)
                     .addHeader("Range", "bytes=0-0")
                     .build()
-                alignedClient.newCall(headReq).execute().use { response ->
+                val probeCode = alignedClient.newCall(headReq).execute().use { response ->
                     val cr = response.header("Content-Range")
                     val parsedFromRange = cr?.substringAfterLast('/')?.toLongOrNull()
                     totalSize = when {
                         parsedFromRange != null && parsedFromRange > 0L -> parsedFromRange
                         response.code == 200 -> response.body?.contentLength()?.takeIf { it > 0L } ?: -1L
                         else -> -1L
+                    }
+                    response.code
+                }
+                if ((probeCode == 403 || probeCode == 410) && !renewedDuringTransfer) {
+                    renewedDuringTransfer = true
+                    innertubeApi.getStreamUrl(videoId, forceRefresh = true)?.let { refreshed ->
+                        activeStreamUrl = refreshed
+                        totalSize = DownloadWorker.extractQueryContentLength(refreshed)
                     }
                 }
             } catch (_: Exception) {}
@@ -613,6 +621,10 @@ class DownloadRepository @Inject constructor(
                             }.getOrNull()
                             if (downloaded > 0L && oldItag != null && newItag != null && oldItag != newItag) {
                                 throw IOException("Stream itag changed ($oldItag -> $newItag) on renewal")
+                            }
+                            if (downloaded == 0L) {
+                                val refreshedLen = DownloadWorker.extractQueryContentLength(refreshed)
+                                totalSize = if (refreshedLen > 0L) refreshedLen else -1L
                             }
                             activeStreamUrl = refreshed
                             lastErr = null

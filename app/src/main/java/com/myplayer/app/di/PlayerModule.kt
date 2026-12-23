@@ -422,10 +422,10 @@ class MyPlayerDeckFactory @Inject constructor(
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 10_000,
-                /* maxBufferMs = */ 30_000,
-                /* bufferForPlaybackMs = */ if (isPrimary) 300 else 250,
-                /* bufferForPlaybackAfterRebufferMs = */ 900
+                /* minBufferMs = */ 15_000,
+                /* maxBufferMs = */ 45_000,
+                /* bufferForPlaybackMs = */ if (isPrimary) 400 else 250,
+                /* bufferForPlaybackAfterRebufferMs = */ 1_500
             )
             .setTargetBufferBytes(C.LENGTH_UNSET)
             .setPrioritizeTimeOverSizeThresholds(true)
@@ -537,9 +537,15 @@ class MyPlayerDeckFactory @Inject constructor(
                 // Keep 16-bit & lossy streams integer; wrap DefaultAudioSink inside UsbDirectAudioSink ->
                 // MyPlayerVolumeSink so Direct USB (usbdevfs), AAudio Exclusive, and Android 14+ Bit-Perfect
                 // Mixer negotiate synchronously before AudioTrack opens.
+                val antiStutterBufferProvider = androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider.Builder()
+                    .setMinPcmBufferDurationUs(600_000)
+                    .setMaxPcmBufferDurationUs(1_500_000)
+                    .setPcmBufferMultiplicationFactor(4)
+                    .build()
                 val defaultSink = DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(false)
                     .setEnableAudioTrackPlaybackParams(false)
+                    .setAudioTrackBufferSizeProvider(antiStutterBufferProvider)
                     .setAudioProcessors(
                         arrayOf(
                             effectiveMasterDsp,

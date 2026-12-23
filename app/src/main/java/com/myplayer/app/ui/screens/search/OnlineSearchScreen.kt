@@ -532,7 +532,7 @@ fun SearchHistorySection(
                     }
                 }
             }
-            items(searches.size, key = { i -> "search_${searches[i].query}" }) { i ->
+            items(searches.size, key = { i -> "search_${searches[i].query}_$i" }) { i ->
                 val s = searches[i]
                 Row(
                     modifier = Modifier
@@ -773,7 +773,7 @@ fun OnlineResultsList(
             }
         }
 
-        items(results.itemCount, key = { index -> "${results[index]?.videoId ?: "item"}_$index" }) { index ->
+        items(results.itemCount, key = { index -> "${results.peek(index)?.videoId ?: "item"}_$index" }) { index ->
             val song = results[index] ?: return@items
             val isDownloaded = song.videoId in downloadedIds
             val isStreaming = isLoadingStream == song.videoId

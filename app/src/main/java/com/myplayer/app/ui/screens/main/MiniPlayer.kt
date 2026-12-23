@@ -231,15 +231,15 @@ fun MiniPlayer(
                     onClick = onPlayerClick
                 )
                 .padding(
-                    top = lerpDp(10.dp, 6.dp, t),
-                    bottom = lerpDp(10.dp, 6.dp, t),
+                    top = lerpDp(8.dp, 6.dp, t),
+                    bottom = lerpDp(8.dp, 6.dp, t),
                     start = lerpDp(14.dp, 8.dp, t),
                     end = lerpDp(14.dp, 10.dp, t)
                 )
         ) {
             Column(
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = if (t > 0.6f) Arrangement.Center else Arrangement.Top
+                verticalArrangement = if (t > 0.6f) Arrangement.Center else Arrangement.SpaceBetween
             ) {
                 // Top Row: Title & "by Artist" + (When Docked t > 0.35f: inline Play/Pause & Next on the right)
                 Row(
@@ -375,7 +375,7 @@ fun MiniPlayer(
 
                 // Bottom Section (Expanded State): Left Interactive Ring-Thumb Seekbar + Right 5 Action Buttons
                 if (expandedContentAlpha > 0.01f) {
-                    Spacer(Modifier.height(lerpDp(10.dp, 0.dp, t)))
+                    Spacer(Modifier.height(lerpDp(6.dp, 0.dp, t)))
 
                     Row(
                         modifier = Modifier
@@ -475,7 +475,7 @@ fun MiniPlayer(
                                 contentDescription = "Previous",
                                 tint = miniInk,
                                 modifier = Modifier
-                                    .size(28.dp)
+                                    .size(30.dp)
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
@@ -484,7 +484,7 @@ fun MiniPlayer(
                             )
                             Box(
                                 modifier = Modifier
-                                    .size(38.dp)
+                                    .size(40.dp)
                                     .then(
                                         if (isCrimson) {
                                             Modifier.brutalistShadow(3.dp, 3.dp, CrimsonDayInk, enabled = true)
@@ -506,7 +506,7 @@ fun MiniPlayer(
                                     imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                                     contentDescription = if (isPlaying) "Pause" else "Play",
                                     tint = playBtnTint,
-                                    modifier = Modifier.size(23.dp)
+                                    modifier = Modifier.size(24.dp)
                                 )
                             }
                             Icon(
@@ -514,7 +514,7 @@ fun MiniPlayer(
                                 contentDescription = "Next",
                                 tint = miniInk,
                                 modifier = Modifier
-                                    .size(28.dp)
+                                    .size(30.dp)
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,

@@ -152,6 +152,17 @@ class AudioFeatureManagers @Inject constructor(
             val angle = p * (PI / 2.0)
             return cos(angle).toFloat().coerceIn(0f, 1f) to sin(angle).toFloat().coerceIn(0f, 1f)
         }
+
+        /**
+         * Equal-power gains with gentle midpoint headroom (-1.3 dB at p=0.5) so two loudness-mastered
+         * tracks summed in Android's 16-bit integer AudioFlinger mixer never clip/distort.
+         */
+        internal fun antiClipMixGains(progress: Float): Pair<Float, Float> {
+            val p = progress.coerceIn(0f, 1f)
+            val (outGain, inGain) = equalPowerGains(p)
+            val headroom = (1.0 - 0.14 * sin(PI * p)).toFloat().coerceIn(0.82f, 1.0f)
+            return (outGain * headroom).coerceIn(0f, 1f) to (inGain * headroom).coerceIn(0f, 1f)
+        }
     }
 
     /**
@@ -705,8 +716,8 @@ class AudioFeatureManagers @Inject constructor(
                 if (host.activePlayer !== outgoingPlayer || incomingPlayer.playerError != null) return
                 if (incomingPlayer.playbackState == Player.STATE_READY && incomingPlayer.isPlaying) {
                     val pos = incomingPlayer.currentPosition
-                    if (outgoingPlayer.playbackState == Player.STATE_ENDED ||
-                        (initialPos >= 0L && (pos > initialPos || pos > 20L))
+                    if ((initialPos >= 0L && (pos > initialPos || pos > 20L)) ||
+                        (outgoingPlayer.playbackState == Player.STATE_ENDED && pos >= 0L)
                     ) {
                         incomingHeard = true
                         break
@@ -851,7 +862,7 @@ class AudioFeatureManagers @Inject constructor(
                     outProcessor?.updateProgress(progress)
                     inProcessor?.updateProgress(progress)
 
-                    val (outGain, inGain) = equalPowerGains(progress)
+                    val (outGain, inGain) = antiClipMixGains(progress)
                     outgoingPlayer.volume = (startOutgoingVolume * outGain).coerceIn(0f, 1f)
                     incomingPlayer.volume = inGain.coerceIn(0f, 1f)
                 }

@@ -31,6 +31,21 @@ class CrossfadeEqualPowerTest {
     }
 
     @Test
+    fun antiClipMixGainsPreventMidpointDigitalClipping() {
+        val (outStart, inStart) = AudioFeatureManagers.antiClipMixGains(0f)
+        assertEquals(1f, outStart, 0.001f)
+        assertEquals(0f, inStart, 0.001f)
+
+        val (outEnd, inEnd) = AudioFeatureManagers.antiClipMixGains(1f)
+        assertEquals(0f, outEnd, 0.001f)
+        assertEquals(1f, inEnd, 0.001f)
+
+        val (outMid, inMid) = AudioFeatureManagers.antiClipMixGains(0.5f)
+        assertTrue("midpoint combined amplitude must stay below 1.25 to avoid clipping", outMid + inMid < 1.25f)
+        assertTrue("midpoint combined amplitude stays audible", outMid + inMid > 1.10f)
+    }
+
+    @Test
     @OptIn(UnstableApi::class)
     fun evaluateStyleKeepsPassbandGainUnitySoPreDecodedBuffersNeverSilence() {
         val params = MyPlayerFxParams()
