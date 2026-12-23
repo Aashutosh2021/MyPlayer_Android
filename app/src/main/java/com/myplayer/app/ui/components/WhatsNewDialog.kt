@@ -64,39 +64,29 @@ object WhatsNewRepository {
 
     fun getCurrentFeatures(): List<WhatsNewFeature> = listOf(
         WhatsNewFeature(
-            icon = Icons.Filled.GraphicEq,
-            title = "On-Device 4-Stem AI Separation",
-            description = "Split any song locally into Vocals, Drums, Bass, and Music & BG using HTDemucs ONNX AI with live per-stem volume faders, solo/mute controls, and background stem caching."
-        ),
-        WhatsNewFeature(
-            icon = Icons.Filled.Headphones,
-            title = "Manual 3D Stem Stage & Dual 8D Editor",
-            description = "Place each stem freely on an interactive 3D Sims-style stage (horizontal position, elevation & distance) or switch anytime to the classic Manual 8D radar and path editor."
+            icon = Icons.Filled.Search,
+            title = "Search Crash Fixed",
+            description = "Fixed an issue where typing or searching for songs could cause the app to crash or close unexpectedly."
         ),
         WhatsNewFeature(
             icon = Icons.Filled.TouchApp,
-            title = "Recordable 3D Gesture Paths & Saved Presets",
-            description = "Record custom 1-finger Flat L-R or Up ↕ Down motion for any stem, loop or ping-pong it at your preferred speed with live 3D glowing trails, and save or load named 3D presets."
+            title = "Mini Player Controls Fixed",
+            description = "Fixed Play/Pause and Previous/Next buttons appearing tiny or clipped at the bottom edge of the Mini Player on tablets and larger screens."
         ),
         WhatsNewFeature(
-            icon = Icons.Filled.Palette,
-            title = "Custom Color Picker & Artist Hub",
-            description = "Customize accents and surfaces live with the new Color Picker in Settings → Appearance alongside Original & Crimson UI, and explore rich Artist Hub detail pages with discography & top songs."
+            icon = Icons.Filled.GraphicEq,
+            title = "Hi-Res 96 kHz & Crossfade Fixed",
+            description = "Fixed 96 kHz Hi-Res audio dropouts and volume drops on wired earphones, and resolved crossfade audio distortion and unexpected auto-skipping."
         ),
         WhatsNewFeature(
-            icon = Icons.Filled.Bolt,
-            title = "Smart Playback Essentials & AutoSense Loudness",
-            description = "Added Zero-Volume Auto-Pause & Auto-Resume, Bluetooth codec monitoring, AutoSense dynamic loudness leveling, upgraded Sleep Timer, and built-in Ringtone Cutter."
+            icon = Icons.Filled.BluetoothAudio,
+            title = "Bluetooth Pocket Flickering Fixed",
+            description = "Fixed Bluetooth and earbuds audio stuttering or flickering when the phone is placed in a pocket."
         ),
         WhatsNewFeature(
-            icon = Icons.Filled.Widgets,
-            title = "Upgraded Home Widgets, Quick Tiles & Shortcuts",
-            description = "Album-art-adaptive Compact Pill (4×1), Square (2×2), and Wide (4×2) home screen widgets, Quick Settings playback & song-ID tiles, app shortcuts, and curated Developer Playlists."
-        ),
-        WhatsNewFeature(
-            icon = Icons.Filled.BugReport,
-            title = "Lyrics Engine, Crash Telemetry & Stability Fixes",
-            description = "Upgraded multi-provider lyrics matching & script conversion, lossless release crash diagnostics with exact source lines, hardened YouTube/Spotify imports, and playback queue fixes."
+            icon = Icons.Filled.Download,
+            title = "Song Download Issues Fixed",
+            description = "Fixed song download failures on Android 16/17 devices, expired stream URL errors, and custom download folder permission issues."
         )
     )
 }
@@ -190,7 +180,7 @@ fun WhatsNewDialog(
                 Spacer(Modifier.height(4.dp))
 
                 Text(
-                    text = "Here's what just got improved and added to your music experience.",
+                    text = "Bug fixes included in this update.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
