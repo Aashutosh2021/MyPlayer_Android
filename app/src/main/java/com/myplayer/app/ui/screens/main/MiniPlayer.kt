@@ -328,11 +328,11 @@ fun MiniPlayer(
                         Row(
                             modifier = Modifier.alpha(compactControlsAlpha),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(42.dp)
                                     .then(
                                         if (isCrimson) {
                                             Modifier.brutalistShadow(2.5.dp, 2.5.dp, CrimsonDayInk, enabled = true)
@@ -354,21 +354,27 @@ fun MiniPlayer(
                                     imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                                     contentDescription = if (isPlaying) "Pause" else "Play",
                                     tint = playBtnTint,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(24.dp)
                                 )
                             }
-                            Icon(
-                                imageVector = Icons.Filled.SkipNext,
-                                contentDescription = "Next",
-                                tint = miniInk,
+                            Box(
                                 modifier = Modifier
-                                    .size(26.dp)
+                                    .size(42.dp)
+                                    .clip(CircleShape)
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
                                         onClick = onNextClick
-                                    )
-                            )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.SkipNext,
+                                    contentDescription = "Next",
+                                    tint = miniInk,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -470,21 +476,27 @@ fun MiniPlayer(
                                         onClick = { mainViewModel.toggleFavorite() }
                                     )
                             )
-                            Icon(
-                                imageVector = Icons.Filled.SkipPrevious,
-                                contentDescription = "Previous",
-                                tint = miniInk,
+                            Box(
                                 modifier = Modifier
-                                    .size(30.dp)
+                                    .size(42.dp)
+                                    .clip(CircleShape)
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
                                         onClick = onPreviousClick
-                                    )
-                            )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.SkipPrevious,
+                                    contentDescription = "Previous",
+                                    tint = miniInk,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                            }
                             Box(
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(44.dp)
                                     .then(
                                         if (isCrimson) {
                                             Modifier.brutalistShadow(3.dp, 3.dp, CrimsonDayInk, enabled = true)
@@ -506,21 +518,27 @@ fun MiniPlayer(
                                     imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                                     contentDescription = if (isPlaying) "Pause" else "Play",
                                     tint = playBtnTint,
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(26.dp)
                                 )
                             }
-                            Icon(
-                                imageVector = Icons.Filled.SkipNext,
-                                contentDescription = "Next",
-                                tint = miniInk,
+                            Box(
                                 modifier = Modifier
-                                    .size(30.dp)
+                                    .size(42.dp)
+                                    .clip(CircleShape)
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
                                         onClick = onNextClick
-                                    )
-                            )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.SkipNext,
+                                    contentDescription = "Next",
+                                    tint = miniInk,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                            }
                             val repeatIcon = if (repeatMode == Player.REPEAT_MODE_ONE) {
                                 Icons.Filled.RepeatOne
                             } else {

@@ -144,6 +144,9 @@ class MyPlayerCrossmixAudioProcessor : AudioProcessor {
     @Volatile var idle: Boolean = true
         private set
 
+    val isCurrentlyMixing: Boolean
+        get() = armedScript != null || active || fadingOut
+
     @Volatile private var pendingTimestampUs = Long.MIN_VALUE
     @Volatile private var streamOffsetUs = 0L
     @Volatile private var supported = true

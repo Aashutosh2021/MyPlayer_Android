@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.database.ContentObserver
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -84,10 +85,23 @@ class ZeroVolumePlaybackObserver(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val gate = ZeroVolumeGate()
     private var registered = false
+    private val evaluateRunnable = Runnable { evaluateCurrentVolume() }
 
     private val settingsObserver = object : ContentObserver(mainHandler) {
         override fun onChange(selfChange: Boolean) {
-            evaluateCurrentVolume()
+            onChange(selfChange, null)
+        }
+
+        override fun onChange(selfChange: Boolean, uri: Uri?) {
+            val uriStr = uri?.toString().orEmpty()
+            if (uriStr.isNotEmpty() &&
+                !uriStr.contains("volume", ignoreCase = true) &&
+                !uriStr.contains("mute", ignoreCase = true)
+            ) {
+                return
+            }
+            mainHandler.removeCallbacks(evaluateRunnable)
+            mainHandler.postDelayed(evaluateRunnable, 120L)
         }
     }
 
@@ -125,6 +139,7 @@ class ZeroVolumePlaybackObserver(
     fun stop() {
         if (!registered) return
         registered = false
+        mainHandler.removeCallbacks(evaluateRunnable)
         gate.reset()
         runCatching { context.contentResolver.unregisterContentObserver(settingsObserver) }
         runCatching { context.unregisterReceiver(volumeReceiver) }

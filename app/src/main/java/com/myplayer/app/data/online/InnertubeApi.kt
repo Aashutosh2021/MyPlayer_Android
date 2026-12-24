@@ -82,6 +82,17 @@ class InnertubeApi(
     private val BASE_URL: String by lazy { enc.baseUrl }
     private val API_KEY: String by lazy { enc.ytmApiKey }
 
+    // Fast-fail client for Tier 1 direct player lookup so slow/stalled hosts fall through quickly
+    private val directPlayerHttpClient: OkHttpClient by lazy {
+        okHttpClient.newBuilder()
+            .connectTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(6, java.util.concurrent.TimeUnit.SECONDS)
+            .retryOnConnectionFailure(false)
+            .build()
+    }
+
     // YouTube Music web client context (Device Locale Auto-Detected - Zero Hardcoding)
     private val CLIENT_CONTEXT: String by lazy {
         val locale = java.util.Locale.getDefault()
@@ -859,7 +870,14 @@ class InnertubeApi(
             Log.i(TAG, "getStreamUrl: Starting resolution for $videoId (quality=${targetQuality.name})")
 
             // Tier 1 (Fast Path): Direct ANDROID_VR /youtubei/v1/player (~150ms JSON POST, zero JS deciphering)
-            val vrUrl = resolveViaDirectInnertubePlayer(videoId, targetQuality, listOf(directPlayerProfiles.first()))
+            val vrUrl = kotlinx.coroutines.withTimeoutOrNull(5_500L) {
+                resolveViaDirectInnertubePlayer(
+                    videoId,
+                    targetQuality,
+                    listOf(directPlayerProfiles.first()),
+                    httpClient = directPlayerHttpClient
+                )
+            }
             if (!vrUrl.isNullOrBlank()) {
                 cacheStreamUrl(videoId, vrUrl, targetQuality)
                 return@withTimeoutOrNull vrUrl
@@ -984,7 +1002,8 @@ class InnertubeApi(
     private fun resolveViaDirectInnertubePlayer(
         videoId: String,
         targetQuality: com.myplayer.app.data.preferences.StreamQuality,
-        profiles: List<InnertubePlayerClientProfile> = directPlayerProfiles
+        profiles: List<InnertubePlayerClientProfile> = directPlayerProfiles,
+        httpClient: OkHttpClient = okHttpClient
     ): String? {
         val locale = java.util.Locale.getDefault()
         val lang = locale.language.ifBlank { "en" }
@@ -1025,7 +1044,7 @@ class InnertubeApi(
                     .header("Content-Type", "application/json")
                     .build()
 
-                okHttpClient.newCall(req).execute().use { resp ->
+                httpClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) {
                         Log.w(TAG, "Direct player fallback (${profile.label}) HTTP ${resp.code} for $videoId")
                         return@use

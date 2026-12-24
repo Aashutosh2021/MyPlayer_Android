@@ -40,6 +40,47 @@ import javax.inject.Singleton
 import kotlin.math.abs
 import kotlin.math.pow
 
+internal fun computeSafePhoneOutputSampleRateHz(
+    inputSampleRateHz: Int,
+    requestedHz: Int,
+    hasBtOutput: Boolean,
+    btSampleRates: List<Int>,
+    hasWiredOutput: Boolean,
+    wiredSampleRates: List<Int>,
+    sdkInt: Int,
+    manufacturer: String,
+    crossfadeActive: Boolean
+): Int {
+    if (requestedHz <= 0) return 0
+    if (requestedHz <= 48_000) return requestedHz
+    val safe48Floor = maxOf(inputSampleRateHz.coerceAtMost(48_000), 48_000)
+
+    if (hasBtOutput) {
+        if (crossfadeActive) {
+            return safe48Floor
+        }
+        if (btSampleRates.isNotEmpty() && btSampleRates.any { it >= requestedHz }) {
+            return requestedHz
+        }
+        // Standard Bluetooth A2DP/BLE (SBC/AAC/aptX/SSC/LC3) runs at 44.1/48 kHz
+        return safe48Floor
+    }
+
+    if (hasWiredOutput) {
+        if (wiredSampleRates.isNotEmpty() && wiredSampleRates.none { it >= requestedHz }) {
+            return wiredSampleRates.maxOrNull()?.coerceAtMost(requestedHz) ?: 48_000
+        }
+    }
+
+    val isLegacySamsung = sdkInt <= Build.VERSION_CODES.TIRAMISU &&
+        manufacturer.equals("samsung", ignoreCase = true)
+    if (isLegacySamsung || crossfadeActive) {
+        return safe48Floor
+    }
+
+    return requestedHz
+}
+
 enum class UsbOutputTier(val label: String) {
     NONE("Standard AudioTrack"),
     BIT_PERFECT_MIXER("Android 14+ Bit-Perfect Mixer"),
@@ -244,6 +285,9 @@ class BitPerfectUsbController @Inject constructor(
     var phoneOutputSampleRateHz: Int = 0
         private set
 
+    @Volatile
+    var isCrossfadeConfigured: Boolean = false
+
     fun setCurrentTrackIsOnline(online: Boolean) {
         isCurrentTrackOnline = online
     }
@@ -279,28 +323,23 @@ class BitPerfectUsbController @Inject constructor(
                     (dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET || dev.type == AudioDeviceInfo.TYPE_BLE_SPEAKER)) ||
                 dev.type == AudioDeviceInfo.TYPE_HEARING_AID
         }
-        if (btOutput != null) {
-            val btRates = btOutput.sampleRates.filter { it > 0 }
-            if (btRates.isNotEmpty() && btRates.any { it >= requested }) {
-                return requested
-            }
-            // Standard Bluetooth A2DP/BLE (SBC/AAC/aptX/SSC/LC3) runs at 44.1/48 kHz
-            return maxOf(inputSampleRateHz.coerceAtMost(48_000), 48_000)
-        }
-
         val wiredOutput = outputs.firstOrNull { dev ->
             dev.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
                 dev.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
                 dev.type == AudioDeviceInfo.TYPE_LINE_ANALOG
         }
-        if (wiredOutput != null) {
-            val wiredRates = wiredOutput.sampleRates.filter { it > 0 }
-            if (wiredRates.isNotEmpty() && wiredRates.none { it >= requested }) {
-                return wiredRates.maxOrNull()?.coerceAtMost(requested) ?: 48_000
-            }
-        }
 
-        return requested
+        return computeSafePhoneOutputSampleRateHz(
+            inputSampleRateHz = inputSampleRateHz,
+            requestedHz = requested,
+            hasBtOutput = btOutput != null,
+            btSampleRates = btOutput?.sampleRates?.filter { it > 0 }.orEmpty(),
+            hasWiredOutput = wiredOutput != null,
+            wiredSampleRates = wiredOutput?.sampleRates?.filter { it > 0 }.orEmpty(),
+            sdkInt = Build.VERSION.SDK_INT,
+            manufacturer = Build.MANUFACTURER.orEmpty(),
+            crossfadeActive = isCrossfadeConfigured
+        )
     }
 
     /**
@@ -314,7 +353,9 @@ class BitPerfectUsbController @Inject constructor(
         val dac = findConnectedUsbDac()
         val usbAttached = dac != null || findUsbAudioDevice() != null
         if (!usbAttached) {
-            if (phoneOutputSampleRateHz > 0) return phoneOutputSampleRateHz
+            if (phoneOutputSampleRateHz > 0) {
+                return resolveSafePhoneOutputSampleRateHz(baseRate).takeIf { it > 0 } ?: baseRate
+            }
             return baseRate
         }
         if (!isCurrentTrackOnline || baseRate >= 96_000) return baseRate

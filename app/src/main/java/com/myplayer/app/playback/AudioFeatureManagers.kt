@@ -890,9 +890,19 @@ class AudioFeatureManagers @Inject constructor(
             followListener?.let { runCatching { incomingPlayer.removeListener(it) } }
             pendingIncomingPlayer = null
             if (promoted) {
-                outProcessor?.fadeOutNow()
-                delay(65L)
-                cleanupOutgoingDeck(outgoingPlayer, host)
+                if (rampAborted) {
+                    // User manually skipped/switched track: silence outgoing deck immediately (zero background overlap)
+                    runCatching {
+                        outgoingPlayer.volume = 0f
+                        outgoingPlayer.playWhenReady = false
+                        outgoingPlayer.pause()
+                    }
+                    cleanupOutgoingDeck(outgoingPlayer, host)
+                } else {
+                    outProcessor?.fadeOutNow()
+                    delay(65L)
+                    cleanupOutgoingDeck(outgoingPlayer, host)
+                }
                 if (host.activePlayer === incomingPlayer) {
                     inProcessor?.finish()
                     incomingPlayer.volume = 1.0f
@@ -949,27 +959,36 @@ class AudioFeatureManagers @Inject constructor(
                 it.volume = 1.0f
             }
             if (pending != null && pending !== active) {
+                runCatching {
+                    pending.volume = 0f
+                    pending.playWhenReady = false
+                    pending.pause()
+                    pending.stop()
+                }
                 deckFactory.releaseExoPlayerDeck(pending)
             }
 
             if (out != null && out !== active) {
-                val outProc = deckFactory.crossmixProcessorFor(out)
-                outProc?.fadeOutNow()
-                if (scope != null) {
-                    scope.launch(Dispatchers.Main) {
-                        delay(65L)
-                        cleanupOutgoingDeck(out, host)
-                    }
-                } else {
-                    cleanupOutgoingDeck(out, host)
+                // Immediately silence & pause outgoing deck so the skipped song never keeps playing in background
+                runCatching {
+                    out.volume = 0f
+                    out.playWhenReady = false
+                    out.pause()
+                    out.stop()
                 }
+                deckFactory.crossmixProcessorFor(out)?.fadeOutNow()
+                cleanupOutgoingDeck(out, host)
+            }
+
+            if (active != null) {
+                deckFactory.releaseAllDecksExcept(active)
             }
         }
 
         if (Looper.myLooper() == Looper.getMainLooper()) {
             cleanupOnMain()
         } else {
-            Handler(Looper.getMainLooper()).post(cleanupOnMain)
+            Handler(Looper.getMainLooper()).postAtFrontOfQueue(cleanupOnMain)
         }
     }
 

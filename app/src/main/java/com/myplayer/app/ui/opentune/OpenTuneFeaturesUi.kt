@@ -593,6 +593,8 @@ fun OpenTuneSpeedDialSection(
     items: List<OpenTuneSpeedDialItem>,
     userName: String,
     onOpenAll: () -> Unit,
+    isRefreshing: Boolean = false,
+    onRefresh: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val shown = items.take(18)
@@ -600,6 +602,12 @@ fun OpenTuneSpeedDialSection(
     val perPage = 9
     val pageCount = (shown.size + perPage - 1) / perPage
     val pagerState = rememberPagerState(pageCount = { pageCount })
+    val pagerScope = rememberCoroutineScope()
+    LaunchedEffect(pageCount) {
+        if (pagerState.currentPage >= pageCount) {
+            pagerState.scrollToPage((pageCount - 1).coerceAtLeast(0))
+        }
+    }
     val isCrimson = com.myplayer.app.ui.theme.ThemeState.isCrimsonTheme
     val avatarBlock = if (isCrimson) com.myplayer.app.ui.theme.crimsonPosterBlock(0) else null
     val avatarShape = com.myplayer.app.ui.theme.themeCircleOrSquare()
@@ -655,6 +663,28 @@ fun OpenTuneSpeedDialSection(
                     maxLines = 1
                 )
             }
+            if (onRefresh != null) {
+                IconButton(
+                    onClick = onRefresh,
+                    enabled = !isRefreshing,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    if (isRefreshing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = "Refresh Speed dial",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = "Show all",
@@ -707,19 +737,28 @@ fun OpenTuneSpeedDialSection(
         if (pageCount > 1) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                horizontalArrangement = Arrangement.Center
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 repeat(pageCount) { i ->
                     val active = pagerState.currentPage == i
                     Box(
-                        Modifier
-                            .padding(horizontal = 3.dp)
-                            .size(if (active) 7.dp else 6.dp)
-                            .clip(themeCircleOrSquare())
-                            .background(
-                                MaterialTheme.colorScheme.onSurface.copy(alpha = if (active) 0.9f else 0.28f)
-                            )
-                    )
+                        modifier = Modifier
+                            .clickable {
+                                pagerScope.launch { pagerState.animateScrollToPage(i) }
+                            }
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            Modifier
+                                .size(if (active) 8.dp else 6.dp)
+                                .clip(themeCircleOrSquare())
+                                .background(
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = if (active) 0.9f else 0.28f)
+                                )
+                        )
+                    }
                 }
             }
         }
@@ -745,7 +784,7 @@ private fun SpeedDialSquareTile(
                     Modifier.border(BorderStroke(2.dp, com.myplayer.app.ui.theme.CrimsonDayInk), tileShape)
                 } else Modifier
             )
-            .bouncyPopClick(onClick = item.onPlay)
+            .clickable(onClick = item.onPlay)
     ) {
         AlbumArtImage(
             uri = item.thumbnailUrl,
@@ -1388,7 +1427,7 @@ fun OpenTuneMadeForYouMixesShelf(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            items(mixes.indices.toList(), key = { idx -> mixes[idx].id }) { mixIdx ->
+            items(mixes.indices.toList(), key = { idx -> "${mixes[idx].id}_$idx" }) { mixIdx ->
                 val mix = mixes[mixIdx]
                 val covers = mix.songs.take(4)
                 val mixBlock = if (isCrimson) {
@@ -1528,7 +1567,26 @@ fun OpenTuneMadeForYouMixesShelf(
     }
 }
 
-/** OpenTune Recents Modal Bottom Sheet with List/Grid Toggle. */
+internal fun formatRelativePlayedTime(epochMs: Long, nowMs: Long = System.currentTimeMillis()): String {
+    if (epochMs <= 0L) return ""
+    val diffMs = (nowMs - epochMs).coerceAtLeast(0L)
+    val minutes = diffMs / 60_000L
+    val hours = minutes / 60L
+    val days = hours / 24L
+    return when {
+        minutes < 1L -> "Just now"
+        minutes < 60L -> "${minutes}m ago"
+        hours < 24L -> "${hours}h ago"
+        days == 1L -> "Yesterday"
+        days < 7L -> "${days}d ago"
+        else -> {
+            val weeks = (days / 7L).coerceAtLeast(1L)
+            "${weeks}w ago"
+        }
+    }
+}
+
+/** OpenTune Recents Modal Bottom Sheet with Search, Relative Timestamps & List/Grid Toggle. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OpenTuneRecentsBottomSheet(
@@ -1537,6 +1595,19 @@ fun OpenTuneRecentsBottomSheet(
     onDismiss: () -> Unit
 ) {
     var showAsGrid by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val filteredIndexed = remember(recentSongs, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        recentSongs.mapIndexedNotNull { idx, song ->
+            if (q.isEmpty() ||
+                song.title.lowercase().contains(q) ||
+                song.artist.lowercase().contains(q) ||
+                song.album.lowercase().contains(q)
+            ) {
+                idx to song
+            } else null
+        }
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = if (com.myplayer.app.ui.theme.ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer
@@ -1573,9 +1644,37 @@ fun OpenTuneRecentsBottomSheet(
                 }
             }
 
+            if (recentSongs.isNotEmpty()) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Search recently played...") },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Filled.Close, contentDescription = "Clear search")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = themeShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                )
+            }
+
             if (recentSongs.isEmpty()) {
                 Text(
                     text = "Your recently played & downloaded songs will appear here.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(24.dp)
+                )
+            } else if (filteredIndexed.isEmpty()) {
+                Text(
+                    text = "No recently played songs match \"$searchQuery\".",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(24.dp)
@@ -1585,12 +1684,13 @@ fun OpenTuneRecentsBottomSheet(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    itemsIndexed(recentSongs, key = { i, s -> "${s.id}_$i" }) { index, song ->
+                    items(filteredIndexed, key = { (i, s) -> "${s.id}_$i" }) { (originalIndex, song) ->
+                        val rel = remember(song.dateAdded) { formatRelativePlayedTime(song.dateAdded) }
                         Column(
                             modifier = Modifier
                                 .width(132.dp)
                                 .clickable {
-                                    onPlaySongAt(index)
+                                    onPlaySongAt(originalIndex)
                                     onDismiss()
                                 }
                         ) {
@@ -1610,7 +1710,7 @@ fun OpenTuneRecentsBottomSheet(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = song.artist,
+                                text = if (rel.isNotEmpty()) "${song.artist} · $rel" else song.artist,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -1626,13 +1726,14 @@ fun OpenTuneRecentsBottomSheet(
                         .heightIn(max = 380.dp),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)
                 ) {
-                    itemsIndexed(recentSongs, key = { i, s -> "${s.id}_$i" }) { index, song ->
+                    items(filteredIndexed, key = { (i, s) -> "${s.id}_$i" }) { (originalIndex, song) ->
+                        val rel = remember(song.dateAdded) { formatRelativePlayedTime(song.dateAdded) }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(themeShape(14.dp))
                                 .clickable {
-                                    onPlaySongAt(index)
+                                    onPlaySongAt(originalIndex)
                                     onDismiss()
                                 }
                                 .padding(horizontal = 8.dp, vertical = 8.dp),
@@ -1655,7 +1756,7 @@ fun OpenTuneRecentsBottomSheet(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = song.artist,
+                                    text = if (rel.isNotEmpty()) "${song.artist} · $rel" else song.artist,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -1972,7 +2073,7 @@ fun OpenTuneRecognizeDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
                     ) {
-                        items(historyList, key = { "${it.title}_${it.recognizedAtMs}" }) { item ->
+                        itemsIndexed(historyList, key = { idx, item -> "${item.title}_${item.recognizedAtMs}_$idx" }) { _, item ->
                             Surface(
                                 shape = themeShape(16.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainer,
@@ -2507,13 +2608,27 @@ fun OpenTuneReplayDialog(
     favoriteSongs: List<SongEntity>,
     downloadedSongs: List<SongEntity>,
     onPlaySong: (SongEntity) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    recentHistory: List<com.myplayer.app.data.local.entity.PlayedSongHistoryEntity> = emptyList()
 ) {
     val ranges = listOf("Weekly", "Monthly", "Yearly", "All time")
     var selectedRange by rememberSaveable { mutableStateOf("Monthly") }
 
-    val allPool = remember(mostPlayed, favoriteSongs, downloadedSongs) {
-        (mostPlayed + favoriteSongs + downloadedSongs).distinctBy { it.id }
+    val allPool = remember(mostPlayed, favoriteSongs, downloadedSongs, recentHistory) {
+        val historyEntities = recentHistory.map { h ->
+            SongEntity(
+                id = h.id,
+                title = h.title,
+                artist = h.artist,
+                album = if (h.isOnline) "Online" else "History",
+                duration = h.durationMs,
+                path = if (h.isOnline) "online://${h.id}" else h.id,
+                albumArt = h.thumbnailUrl,
+                dateAdded = h.playedAt,
+                videoId = if (h.isOnline) h.id else null
+            )
+        }
+        (mostPlayed + favoriteSongs + historyEntities + downloadedSongs).distinctBy { it.id }
     }
     val topArtists = remember(allPool) {
         allPool.groupBy { it.artist.ifBlank { "Unknown Artist" } }

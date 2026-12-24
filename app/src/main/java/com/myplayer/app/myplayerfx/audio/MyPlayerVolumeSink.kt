@@ -107,7 +107,7 @@ class MyPlayerVolumeSink(
             (requestedVolume.coerceIn(0f, 1f) * appliedSleepTimerGain).coerceIn(0f, 1f)
         } else {
             val userGain = curve.gain(appliedIndependentVolume.coerceIn(0f, 1f))
-            (requestedVolume.coerceIn(0f, 1f) * userGain * appliedReplayGain * appliedSleepTimerGain).coerceIn(0f, 2f)
+            (requestedVolume.coerceIn(0f, 1f) * userGain * appliedReplayGain * appliedSleepTimerGain).coerceIn(0f, 1f)
         }
 
         if (abs(targetGain - lastDispatchedGain) > 0.0004f) {

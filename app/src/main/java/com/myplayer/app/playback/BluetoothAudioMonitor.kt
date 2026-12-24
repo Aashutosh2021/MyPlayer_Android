@@ -150,6 +150,7 @@ class BluetoothAudioMonitor @Inject constructor(
     private var started = false
     private var initialCallbackSeen = false
     private var a2dpProxy: BluetoothA2dp? = null
+    private var pendingCodecRefresh: Runnable? = null
 
     private val profileListener = object : BluetoothProfile.ServiceListener {
         override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
@@ -189,12 +190,18 @@ class BluetoothAudioMonitor @Inject constructor(
     private val btReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
             val action = intent?.action ?: return
-            val statusParcelable = if (action == ACTION_A2DP_CODEC_CHANGED) {
-                extractCodecStatus(intent)
+            if (action == ACTION_A2DP_CODEC_CHANGED) {
+                val statusParcelable = extractCodecStatus(intent)
+                pendingCodecRefresh?.let { mainHandler.removeCallbacks(it) }
+                val runnable = Runnable {
+                    pendingCodecRefresh = null
+                    refreshFromSystem(codecStatusFromIntent = statusParcelable)
+                }
+                pendingCodecRefresh = runnable
+                mainHandler.postDelayed(runnable, 500L)
             } else {
-                null
+                refreshFromSystem(codecStatusFromIntent = null)
             }
-            refreshFromSystem(codecStatusFromIntent = statusParcelable)
         }
     }
 
@@ -222,6 +229,8 @@ class BluetoothAudioMonitor @Inject constructor(
     fun stop() {
         if (!started) return
         started = false
+        pendingCodecRefresh?.let { mainHandler.removeCallbacks(it) }
+        pendingCodecRefresh = null
         onBluetoothConnectedForResume = null
         runCatching { audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback) }
         runCatching { context.unregisterReceiver(btReceiver) }

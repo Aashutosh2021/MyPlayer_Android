@@ -932,6 +932,8 @@ class MusicService : MediaLibraryService() {
             audioPlaybackStore.stateFlow.collect { state ->
                 currentAudioPlaybackState = state
                 audioFeatureManagers.autoMixProEnabled = state.autoMixProEnabled
+                bitPerfectUsbController.isCrossfadeConfigured =
+                    state.crossfadeEnabled || state.autoMixProEnabled
                 applyBitPerfectAndFxPolicy(state, bitPerfectUsbController.status.value.connected, currentAudioConfig)
                 musicHapticsController.updateConfig(
                     com.myplayer.app.playback.haptics.MusicHapticsConfig(

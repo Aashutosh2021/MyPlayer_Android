@@ -42,7 +42,8 @@ class HomeViewModel @Inject constructor(
     val spotifyManager: com.myplayer.app.data.spotify.SpotifyIntegrationManager,
     val youtubeManager: com.myplayer.app.data.youtube.YouTubeIntegrationManager,
     val shazamRecognizer: ShazamRecognizer,
-    private val playedSongHistoryDao: com.myplayer.app.data.local.dao.PlayedSongHistoryDao
+    private val playedSongHistoryDao: com.myplayer.app.data.local.dao.PlayedSongHistoryDao,
+    private val playbackEventBus: com.myplayer.app.playback.PlaybackEventBus
 ) : ViewModel() {
 
 
@@ -119,6 +120,9 @@ class HomeViewModel @Inject constructor(
     private val _isLoadingRecommendations = MutableStateFlow(true)
     val isLoadingRecommendations: StateFlow<Boolean> = _isLoadingRecommendations.asStateFlow()
 
+    private val _feedGeneration = MutableStateFlow(0)
+    val feedGeneration: StateFlow<Int> = _feedGeneration.asStateFlow()
+
     private val _hotlistSongs = MutableStateFlow<List<RecommendationSong>>(emptyList())
     val hotlistSongs: StateFlow<List<RecommendationSong>> = _hotlistSongs.asStateFlow()
 
@@ -154,8 +158,27 @@ class HomeViewModel @Inject constructor(
             }
         }
 
-    val recentSongs: StateFlow<List<SongEntity>> = downloadedEntities
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val recentSongs: StateFlow<List<SongEntity>> = combine(
+        playedSongHistoryDao.getPlayedHistory(0L),
+        downloadedEntities
+    ) { played, downloaded ->
+        val downloadedById = downloaded.associateBy { it.id }
+        val playedEntities = played.map { h ->
+            val local = downloadedById[h.id]
+            SongEntity(
+                id = h.id,
+                title = h.title,
+                artist = h.artist,
+                album = local?.album ?: if (h.isOnline) "Online" else "History",
+                duration = if (h.durationMs > 0L) h.durationMs else (local?.duration ?: 0L),
+                path = local?.path ?: if (h.isOnline) "online://${h.id}" else h.id,
+                albumArt = h.thumbnailUrl?.takeIf { it.isNotBlank() } ?: local?.albumArt,
+                dateAdded = h.playedAt,
+                videoId = if (h.isOnline) h.id else local?.videoId
+            )
+        }
+        (playedEntities + downloaded).distinctBy { it.id }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val mostPlayed: StateFlow<List<SongEntity>> = repository.getMostPlayedSongs()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -206,7 +229,7 @@ class HomeViewModel @Inject constructor(
             }
             launch {
                 refreshAiRecommendations()
-                val topIds = _aiRecommendations.value.take(4).map { it.videoId }
+                val topIds = _aiRecommendations.value.take(6).map { it.videoId }
                 if (topIds.isNotEmpty()) {
                     innertubeApi.prefetchVisibleStreams(topIds)
                 }
@@ -319,6 +342,15 @@ class HomeViewModel @Inject constructor(
                 runCatching { refreshAiRecommendations() }
             }
         }
+
+        // 6. Real-time explicit skip learning (Next button / notification skip)
+        viewModelScope.launch(Dispatchers.IO) {
+            playbackEventBus.events.collect { event ->
+                if (event is com.myplayer.app.playback.PlaybackEvent.SongSkipped) {
+                    aiModel.onExplicitSkip(event.songId)
+                }
+            }
+        }
     }
 
     fun syncSpotifyTasteAndRefresh() {
@@ -408,6 +440,7 @@ class HomeViewModel @Inject constructor(
                 aiJob.join()
                 categoryJob?.join()
                 hotlistJob.join()
+                _feedGeneration.update { it + 1 }
             } finally {
                 _isLoadingRecommendations.value = false
             }

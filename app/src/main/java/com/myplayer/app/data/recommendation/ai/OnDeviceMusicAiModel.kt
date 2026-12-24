@@ -39,6 +39,41 @@ class OnDeviceMusicAiModel @Inject constructor(
         private const val DIM = 128
         private const val MAX_HISTORY_ENTRIES = 80
         private const val PREFS_NAME = "on_device_music_ai_brain"
+        private const val KEY_RECO_SESSION_CYCLE = "reco_session_cycle"
+        private const val KEY_LAST_SHOWN_IDS_CSV = "last_shown_ids_csv"
+        private const val MAX_LAST_SHOWN_IDS = 60
+        private const val SKIPS_BEFORE_CACHE_INVALIDATE = 3
+
+        internal fun applyAntiRepetitionScore(
+            baseScore: Float,
+            videoId: String,
+            veryRecentIds: Set<String>,
+            olderRecentIds: Set<String>,
+            previousShownIds: Set<String>,
+            forceRefresh: Boolean,
+            jitter: Float = 0f
+        ): Float {
+            var score = baseScore
+            when (videoId) {
+                in veryRecentIds -> score *= 0.18f
+                in olderRecentIds -> score *= 0.48f
+            }
+            if (videoId in previousShownIds) {
+                score *= if (forceRefresh) 0.25f else 0.52f
+            } else if (forceRefresh) {
+                score += 4.5f
+            }
+            if (forceRefresh) {
+                score += jitter
+            }
+            return score
+        }
+
+        internal fun <T> rotateSeeds(items: List<T>, cycle: Int, count: Int): List<T> {
+            if (items.size <= count || count <= 0) return items.take(count.coerceAtLeast(0))
+            val offset = ((cycle % items.size) + items.size) % items.size
+            return (items.drop(offset) + items.take(offset)).take(count)
+        }
 
         private val STOP_WORDS = setOf(
             "official", "video", "audio", "full", "song", "songs", "lyrics", "lyrical",
@@ -75,7 +110,77 @@ class OnDeviceMusicAiModel @Inject constructor(
     @Volatile private var cachedRecos: List<RecommendationSong> = emptyList()
     @Volatile private var lastRecoTimeMs: Long = 0L
     @Volatile private var lastShownIds: Set<String> = emptySet()
+    @Volatile private var lastShownLoaded: Boolean = false
     private val refreshCycle = java.util.concurrent.atomic.AtomicInteger(0)
+    @Volatile private var cycleLoaded: Boolean = false
+    private val skipsSinceRefresh = java.util.concurrent.atomic.AtomicInteger(0)
+
+    private fun ensureRotationStateLoaded() {
+        if (!cycleLoaded) {
+            synchronized(this) {
+                if (!cycleLoaded) {
+                    refreshCycle.set(prefs.getInt(KEY_RECO_SESSION_CYCLE, 0))
+                    cycleLoaded = true
+                }
+            }
+        }
+        if (!lastShownLoaded) {
+            synchronized(this) {
+                if (!lastShownLoaded) {
+                    val csv = prefs.getString(KEY_LAST_SHOWN_IDS_CSV, "").orEmpty()
+                    lastShownIds = csv.split(",")
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                        .take(MAX_LAST_SHOWN_IDS)
+                        .toSet()
+                    lastShownLoaded = true
+                }
+            }
+        }
+    }
+
+    private fun persistLastShownIds(ids: Set<String>) {
+        val bounded = ids.filter { it.isNotBlank() }.take(MAX_LAST_SHOWN_IDS).toSet()
+        lastShownIds = bounded
+        lastShownLoaded = true
+        prefs.edit()
+            .putString(KEY_LAST_SHOWN_IDS_CSV, bounded.joinToString(","))
+            .apply()
+    }
+
+    /**
+     * Records an explicit user skip immediately (e.g. from Next button / notification skip),
+     * penalizing the track's 128-D taste affinity and invalidating cached recos after repeated skips.
+     */
+    @Synchronized
+    fun onExplicitSkip(videoId: String) {
+        val cleanId = videoId.removePrefix("online://").trim()
+        if (cleanId.isBlank()) return
+        if (lastStartedVideoId == cleanId) {
+            val title = lastStartedTitle
+            val artist = lastStartedArtist
+            val durationMs = lastStartedDurationMs
+            lastStartedVideoId = null
+            lastStartedTimestampMs = 0L
+            if (title.isNotBlank()) {
+                Log.d(TAG, "Explicit skip RL penalty (-0.85) for: $title")
+                learnFromInteraction(cleanId, title, artist, durationMs, reward = -0.85f)
+            }
+        } else {
+            val entry = loadHistoryEntries().firstOrNull { it.videoId == cleanId }
+            if (entry != null && entry.title.isNotBlank()) {
+                Log.d(TAG, "Explicit skip RL penalty (-0.85) for history track: ${entry.title}")
+                learnFromInteraction(cleanId, entry.title, entry.artist, entry.durationMs, reward = -0.85f)
+            }
+        }
+        val skipCount = skipsSinceRefresh.incrementAndGet()
+        if (skipCount >= SKIPS_BEFORE_CACHE_INVALIDATE) {
+            skipsSinceRefresh.set(0)
+            cachedRecos = emptyList()
+            lastRecoTimeMs = 0L
+            Log.d(TAG, "Invalidated AI recommendation cache after $SKIPS_BEFORE_CACHE_INVALIDATE skips")
+        }
+    }
 
     // Personalized YouTube Music seeds from authenticated FEmusic_home / Liked / Next endpoints
     @Volatile private var youtubePersonalizedSeeds: List<OnlineSong> = emptyList()
@@ -357,8 +462,11 @@ class OnDeviceMusicAiModel @Inject constructor(
             e.score * recency * (if (isSpotifySeed) 1.35 else 1.0)
         }
 
-        val cycle = if (forceRefresh) refreshCycle.incrementAndGet() else refreshCycle.get()
-        val previousShownSnapshot = if (forceRefresh) lastShownIds else emptySet()
+        ensureRotationStateLoaded()
+        val cycle = refreshCycle.incrementAndGet()
+        prefs.edit().putInt(KEY_RECO_SESSION_CYCLE, cycle).apply()
+        skipsSinceRefresh.set(0)
+        val previousShownSnapshot = lastShownIds
 
         val eligibleSeeds = rankedEntries
             .map { it.videoId }
@@ -368,7 +476,7 @@ class OnDeviceMusicAiModel @Inject constructor(
         val topSeeds = if (forceRefresh && eligibleSeeds.size > 3) {
             eligibleSeeds.shuffled().take(3)
         } else {
-            eligibleSeeds.take(3)
+            rotateSeeds(eligibleSeeds, cycle, 3)
         }
 
         val topSpotifyTracks = rankedEntries
@@ -518,7 +626,9 @@ class OnDeviceMusicAiModel @Inject constructor(
             } catch (_: Exception) {}
         }
 
-        val recentlyPlayedIds = entries.sortedByDescending { it.timestamp }.take(8).map { it.videoId }.toSet()
+        val sortedRecentIds = entries.sortedByDescending { it.timestamp }.map { it.videoId }
+        val veryRecentIds = sortedRecentIds.take(15).toSet()
+        val olderRecentIds = sortedRecentIds.drop(15).take(25).toSet()
 
         val scoredCandidates = candidatePool.values
             .map { cand ->
@@ -557,19 +667,16 @@ class OnDeviceMusicAiModel @Inject constructor(
                 }
                 learnedArtistBoost = learnedArtistBoost.coerceAtMost(3.5f)
 
-                var totalScore = (neuralSim * 8.0f) + graphScore + chosenArtistBoost + learnedArtistBoost
-                if (cand.videoId in recentlyPlayedIds) {
-                    totalScore *= 0.25f
-                }
-                if (forceRefresh) {
-                    // Strongly demote tracks already shown in the previous feed so refresh delivers a genuinely new mix
-                    if (cand.videoId in previousShownSnapshot) {
-                        totalScore *= 0.28f
-                    } else {
-                        totalScore += 4.0f
-                    }
-                    totalScore += kotlin.random.Random.nextFloat() * 5.0f
-                }
+                val baseTotalScore = (neuralSim * 8.0f) + graphScore + chosenArtistBoost + learnedArtistBoost
+                val totalScore = applyAntiRepetitionScore(
+                    baseScore = baseTotalScore,
+                    videoId = cand.videoId,
+                    veryRecentIds = veryRecentIds,
+                    olderRecentIds = olderRecentIds,
+                    previousShownIds = previousShownSnapshot,
+                    forceRefresh = forceRefresh,
+                    jitter = if (forceRefresh) kotlin.random.Random.nextFloat() * 5.0f else 0f
+                )
                 cand to totalScore
             }
             .sortedByDescending { it.second }
@@ -611,7 +718,7 @@ class OnDeviceMusicAiModel @Inject constructor(
 
         if (finalRanked.isNotEmpty()) {
             cachedRecos = finalRanked
-            lastShownIds = finalRanked.map { it.videoId }.toSet()
+            persistLastShownIds(finalRanked.map { it.videoId }.toSet())
             lastRecoTimeMs = System.currentTimeMillis()
         }
         finalRanked

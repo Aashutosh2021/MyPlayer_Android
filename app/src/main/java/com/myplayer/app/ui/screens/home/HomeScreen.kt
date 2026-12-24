@@ -165,6 +165,7 @@ fun HomeScreen(
     val recommendations by viewModel.recommendations.collectAsStateWithLifecycle()
     val hotlistSongs by viewModel.hotlistSongs.collectAsStateWithLifecycle()
     val isLoadingRecommendations by viewModel.isLoadingRecommendations.collectAsStateWithLifecycle()
+    val feedGeneration by viewModel.feedGeneration.collectAsStateWithLifecycle()
 
     val popularPool = remember(mostPlayed, recentSongs, allSongs) {
         (mostPlayed.ifEmpty { recentSongs.ifEmpty { allSongs } }).take(8)
@@ -240,8 +241,8 @@ fun HomeScreen(
         }
     }
 
-    // Build unified OpenTune Speed Dial items from local favorites, mostPlayed, recents & AI recommendations
-    val speedDialItems = remember(mostPlayed, favoriteSongs, recentSongs, recommendations) {
+    // Build unified OpenTune Speed Dial items: 3 local anchors + 2:1 interleaved fresh AI recos vs local
+    val speedDialItems = remember(mostPlayed, favoriteSongs, recentSongs, recommendations, feedGeneration) {
         val localCombined = (mostPlayed + favoriteSongs + recentSongs).distinctBy { it.id }
         val localDial = localCombined.mapIndexed { idx, song ->
             OpenTuneSpeedDialItem(
@@ -267,7 +268,38 @@ fun HomeScreen(
                 }
             )
         }
-        (localDial + onlineDial).distinctBy { "${it.title.lowercase()}_${it.subtitle.lowercase()}" }.take(27)
+        val anchors = localDial.take(3)
+        val remainingLocal = localDial.drop(3).let { rest ->
+            if (rest.size > 1 && feedGeneration > 0) {
+                val shift = feedGeneration % rest.size
+                rest.drop(shift) + rest.take(shift)
+            } else {
+                rest
+            }
+        }
+        val rotatedOnline = onlineDial.let { recos ->
+            if (recos.size > 1 && feedGeneration > 0) {
+                val shift = (feedGeneration * 3) % recos.size
+                recos.drop(shift) + recos.take(shift)
+            } else {
+                recos
+            }
+        }
+        val interleaved = mutableListOf<OpenTuneSpeedDialItem>()
+        interleaved.addAll(anchors)
+        var oi = 0
+        var li = 0
+        while (interleaved.size < 27 && (oi < rotatedOnline.size || li < remainingLocal.size)) {
+            repeat(2) {
+                if (oi < rotatedOnline.size && interleaved.size < 27) {
+                    interleaved.add(rotatedOnline[oi++])
+                }
+            }
+            if (li < remainingLocal.size && interleaved.size < 27) {
+                interleaved.add(remainingLocal[li++])
+            }
+        }
+        interleaved.distinctBy { "${it.title.lowercase()}_${it.subtitle.lowercase()}" }.take(27)
     }
 
     if (showSpeedDialAll) {
@@ -742,7 +774,9 @@ fun HomeScreen(
                     OpenTuneSpeedDialSection(
                         items = speedDialItems,
                         userName = userName,
-                        onOpenAll = { showSpeedDialAll = true }
+                        onOpenAll = { showSpeedDialAll = true },
+                        isRefreshing = isLoadingRecommendations,
+                        onRefresh = { viewModel.refreshHomeFeed() }
                     )
                 }
             }
@@ -845,7 +879,7 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                             modifier = Modifier.padding(vertical = if (isCrimsonJbi) 12.dp else 8.dp)
                         ) {
-                            itemsIndexed(jumpBackInSongs, key = { _, song -> song.id }) { index, song ->
+                            itemsIndexed(jumpBackInSongs, key = { index, song -> "jbi_${song.id}_$index" }) { index, song ->
                                 JumpBackInCard(
                                     song = song,
                                     isPlaying = currentSong?.id == song.id,
@@ -948,7 +982,7 @@ fun HomeScreen(
                     )
                 }
             } else if (allSongs.isNotEmpty()) {
-                itemsIndexed(allSongs.take(12), key = { _, s -> s.id }) { index, s ->
+                itemsIndexed(allSongs.take(12), key = { index, s -> "all_${s.id}_$index" }) { index, s ->
                     val isPlaying = currentSong?.id == s.id
                     StitchTrackRow(
                         title = s.title,
@@ -1077,7 +1111,7 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         modifier = Modifier.padding(vertical = 10.dp)
                     ) {
-                        itemsIndexed(displayedDownloadedSongs, key = { _, song -> song.id }) { index, song ->
+                        itemsIndexed(displayedDownloadedSongs, key = { index, song -> "dl_${song.id}_$index" }) { index, song ->
                             PopularSongCard(
                                 song = song,
                                 isPlaying = currentSong?.id == song.id,

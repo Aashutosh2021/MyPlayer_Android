@@ -424,7 +424,7 @@ class MyPlayerDeckFactory @Inject constructor(
             .setBufferDurationsMs(
                 /* minBufferMs = */ 15_000,
                 /* maxBufferMs = */ 45_000,
-                /* bufferForPlaybackMs = */ if (isPrimary) 400 else 250,
+                /* bufferForPlaybackMs = */ 250,
                 /* bufferForPlaybackAfterRebufferMs = */ 1_500
             )
             .setTargetBufferBytes(C.LENGTH_UNSET)
@@ -538,8 +538,8 @@ class MyPlayerDeckFactory @Inject constructor(
                 // MyPlayerVolumeSink so Direct USB (usbdevfs), AAudio Exclusive, and Android 14+ Bit-Perfect
                 // Mixer negotiate synchronously before AudioTrack opens.
                 val antiStutterBufferProvider = androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider.Builder()
-                    .setMinPcmBufferDurationUs(600_000)
-                    .setMaxPcmBufferDurationUs(1_500_000)
+                    .setMinPcmBufferDurationUs(1_000_000)
+                    .setMaxPcmBufferDurationUs(2_500_000)
                     .setPcmBufferMultiplicationFactor(4)
                     .build()
                 val defaultSink = DefaultAudioSink.Builder(context)
@@ -666,6 +666,25 @@ class MyPlayerDeckFactory @Inject constructor(
             deck.stop()
             deck.clearMediaItems()
             deck.release()
+        }
+    }
+
+    /**
+     * Releases every tracked [ExoPlayer] deck except [keep] so orphaned secondary decks
+     * can never continue playing in the background after a manual skip or switch.
+     */
+    fun releaseAllDecksExcept(keep: Player?) {
+        val toRelease = synchronized(deckResourcesMap) {
+            deckResourcesMap.keys.filter { it !== keep && it is ExoPlayer }.map { it as ExoPlayer }
+        }
+        toRelease.forEach { deck ->
+            runCatching {
+                deck.volume = 0f
+                deck.playWhenReady = false
+                deck.pause()
+                deck.stop()
+            }
+            releaseExoPlayerDeck(deck)
         }
     }
 }

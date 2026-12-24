@@ -62,7 +62,8 @@ private enum class LibrarySubPage(val title: String) {
     LIKED("Liked"),
     DOWNLOADS("Downloads"),
     LOCAL("On this phone"),
-    PLAYLISTS("Playlists")
+    PLAYLISTS("Playlists"),
+    HISTORY("History")
 }
 
 @Composable
@@ -158,6 +159,7 @@ fun LibraryScreen(
             "DOWNLOADS" -> selectedSection = LibrarySubPage.DOWNLOADS
             "LOCAL" -> selectedSection = LibrarySubPage.LOCAL
             "PLAYLISTS" -> selectedSection = LibrarySubPage.PLAYLISTS
+            "HISTORY" -> selectedSection = LibrarySubPage.HISTORY
             "REPLAY" -> showReplayDialog = true
         }
     }
@@ -175,9 +177,23 @@ fun LibraryScreen(
             mostPlayed = mostPlayedEntities,
             favoriteSongs = likedSongEntities,
             downloadedSongs = downloadedSongEntities,
+            recentHistory = recentHistory,
             onPlaySong = { entity ->
                 showReplayDialog = false
-                onPlaySong(listOf(PlayableSong.Local(entity)), 0)
+                val playable = if (entity.path.startsWith("online://") ||
+                    (entity.videoId != null && entity.path == entity.videoId)
+                ) {
+                    PlayableSong.Online(
+                        id = entity.videoId ?: entity.id,
+                        title = entity.title,
+                        artist = entity.artist,
+                        durationMs = entity.duration,
+                        thumbnailUrl = entity.albumArt
+                    )
+                } else {
+                    PlayableSong.Local(entity)
+                }
+                onPlaySong(listOf(playable), 0)
             },
             onDismiss = { showReplayDialog = false }
         )
@@ -595,6 +611,15 @@ fun LibraryScreen(
                     onPlaylistClick = onPlaylistClick,
                     bottomPadding = bottomPadding
                 )
+                LibrarySubPage.HISTORY -> ListeningHistorySubPage(
+                    history = remember(recentHistory, sortAscending) {
+                        if (sortAscending) recentHistory.sortedByDescending { it.playedAt }
+                        else recentHistory.sortedBy { it.playedAt }
+                    },
+                    downloadedSongs = downloadedSongEntities,
+                    onPlaySong = onPlaySong,
+                    bottomPadding = bottomPadding
+                )
             }
         }
         return
@@ -640,10 +665,10 @@ fun LibraryScreen(
                         .padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = { showReplayDialog = true }) {
+                    IconButton(onClick = { selectedSection = LibrarySubPage.HISTORY }) {
                         Icon(
                             imageVector = Icons.Filled.History,
-                            contentDescription = "Listening history & Replay",
+                            contentDescription = "Listening history",
                             tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
@@ -783,6 +808,19 @@ fun LibraryScreen(
                         subtitleColor = s6?.mutedFg ?: MaterialTheme.colorScheme.onSurfaceVariant,
                         borderColor = s6?.border,
                         onClick = onNavigateToSyncPlay,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OpenTuneLibraryShortcut(
+                        icon = Icons.Filled.Schedule,
+                        title = "History",
+                        subtitle = if (recentHistory.isEmpty()) "Recently played" else "${recentHistory.size} played",
+                        badgeColor = s3?.badgeBg ?: badgeContainerColor,
+                        badgeTint = s3?.badgeFg ?: badgeIconTint,
+                        cardColor = s3?.bg ?: tileSurfaceColor,
+                        titleColor = s3?.fg ?: MaterialTheme.colorScheme.onSurface,
+                        subtitleColor = s3?.mutedFg ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                        borderColor = s3?.border,
+                        onClick = { selectedSection = LibrarySubPage.HISTORY },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -1511,6 +1549,176 @@ private fun OpenTunePlaylistTile(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+@Composable
+private fun ListeningHistorySubPage(
+    history: List<PlayedSongHistoryEntity>,
+    downloadedSongs: List<SongEntity>,
+    onPlaySong: (List<PlayableSong>, Int) -> Unit,
+    bottomPadding: Dp
+) {
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val downloadedById = remember(downloadedSongs) { downloadedSongs.associateBy { it.id } }
+    val filtered = remember(history, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) history
+        else history.filter {
+            it.title.lowercase().contains(q) || it.artist.lowercase().contains(q)
+        }
+    }
+    val playables = remember(filtered, downloadedById) {
+        filtered.map { entry ->
+            val dl = downloadedById[entry.id]
+            when {
+                dl != null -> PlayableSong.Local(dl)
+                entry.isOnline -> PlayableSong.Online(
+                    id = entry.id,
+                    title = entry.title,
+                    artist = entry.artist,
+                    durationMs = entry.durationMs,
+                    thumbnailUrl = entry.thumbnailUrl
+                )
+                else -> PlayableSong.Local(
+                    SongEntity(
+                        id = entry.id,
+                        title = entry.title,
+                        artist = entry.artist,
+                        album = "History",
+                        duration = entry.durationMs,
+                        path = entry.id,
+                        albumArt = entry.thumbnailUrl,
+                        dateAdded = entry.playedAt
+                    )
+                )
+            }
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (history.isNotEmpty()) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Search listening history...") },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(Icons.Filled.Close, contentDescription = "Clear search")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+            )
+        }
+
+        if (history.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxSize().padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        imageVector = Icons.Filled.History,
+                        contentDescription = null,
+                        modifier = Modifier.size(48.dp),
+                        tint = MaterialTheme.colorScheme.outline
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        text = "No listening history yet",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Songs you listen to will be saved here so you can always find them again.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else if (filtered.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxSize().padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "No history entries match \"$searchQuery\".",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 6.dp,
+                    bottom = bottomPadding + 28.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                itemsIndexed(
+                    filtered,
+                    key = { idx, item -> "hist_${item.id}_${item.playedAt}_$idx" }
+                ) { index, entry ->
+                    val rel = remember(entry.playedAt) {
+                        com.myplayer.app.ui.opentune.formatRelativePlayedTime(entry.playedAt)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .clickable { onPlaySong(playables, index) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AlbumArtImage(
+                            uri = entry.thumbnailUrl,
+                            title = entry.title,
+                            artist = entry.artist,
+                            size = 48.dp,
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = entry.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (rel.isNotEmpty()) "${entry.artist} · $rel" else entry.artist,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (entry.durationMs > 0L) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = formatDuration(entry.durationMs),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -64,7 +64,8 @@ class MusicController @Inject constructor(
     private val audioFxService: com.myplayer.app.myplayerfx.AudioFxService,
     private val listeningAnalyticsStore: com.myplayer.app.data.analytics.ListeningAnalyticsStore,
     private val scrobbleManager: com.myplayer.app.data.integrations.ScrobbleManager,
-    private val discordRpcManager: com.myplayer.app.data.integrations.DiscordRpcManager
+    private val discordRpcManager: com.myplayer.app.data.integrations.DiscordRpcManager,
+    private val stemPlaybackMixer: dagger.Lazy<com.myplayer.app.stems.engine.StemPlaybackMixer>
 ) : PlaybackRouterDelegate {
     // IMPORTANT: MediaController.verifyApplicationThread() enforces that ALL MediaController
     // API calls (currentPosition, duration, seekTo, play, pause, setMediaItem, etc.) must
@@ -402,6 +403,13 @@ class MusicController @Inject constructor(
                 playbackCompletionGuard.reset()
 
                 mediaItem?.let { item ->
+                    runCatching {
+                        val mixer = stemPlaybackMixer.get()
+                        val stemTrackId = mixer.activeTrack.value?.trackId
+                        if (stemTrackId != null && stemTrackId != item.mediaId) {
+                            mixer.stop()
+                        }
+                    }
                     val vId = extractVideoId(item.mediaId, item.localConfiguration?.uri?.toString())
                     if (vId != null) {
                         onlineRetryCount.remove(vId)
@@ -1066,11 +1074,24 @@ class MusicController @Inject constructor(
         onlineRetryCount.clear()
     }
 
+    private fun stopAuxiliaryAudioForManualSwitch(pauseActiveController: Boolean = false) {
+        audioFeatureManagers.abortActiveCrossfade(scope)
+        runCatching {
+            val mixer = stemPlaybackMixer.get()
+            if (mixer.activeTrack.value != null || mixer.isPlaying.value) {
+                mixer.stop()
+            }
+        }
+        if (pauseActiveController) {
+            runOnApplicationThread { it.pause() }
+        }
+    }
+
     // ── Local Playback ────────────────────────────────────────────────────────
 
     fun playSongs(songs: List<SongEntity>, startIndex: Int = 0) {
         if (songs.isEmpty()) return
-        audioFeatureManagers.abortActiveCrossfade(scope)
+        stopAuxiliaryAudioForManualSwitch()
         cancelActiveRecovery("playSongs")
         isNavigatingHistory = false
         isCurrentTrackAutoplayRecommendation = false
@@ -1204,7 +1225,7 @@ class MusicController @Inject constructor(
 
     fun playOnlineSongs(songs: List<OnlineSong>, startIndex: Int = 0) {
         if (songs.isEmpty()) return
-        audioFeatureManagers.abortActiveCrossfade(scope)
+        stopAuxiliaryAudioForManualSwitch()
         cancelActiveRecovery("playOnlineSongs")
         isNavigatingHistory = false
         isCurrentTrackAutoplayRecommendation = false
@@ -1284,8 +1305,11 @@ class MusicController @Inject constructor(
         _playbackQueue.value = _songQueue.toList()
     }
 
-    fun playOnlineQueueIndex(index: Int) {
+    fun playOnlineQueueIndex(index: Int, fromAutoCrossfade: Boolean = false) {
         if (index !in _songQueue.indices) return
+        if (!fromAutoCrossfade) {
+            stopAuxiliaryAudioForManualSwitch()
+        }
         cancelActiveRecovery("playOnlineQueueIndex")
         currentQueueIndex = index
         val rawTargetEntity = _songQueue[index]
@@ -1314,7 +1338,7 @@ class MusicController @Inject constructor(
             playbackStateManager.updateCurrentOnlineSong(null)
             playbackStateManager.updateCurrentSong(targetEntity)
         }
-        if (!audioFeatureManagers.shouldKeepOutgoingPlayingOnResolve) {
+        if (!fromAutoCrossfade) {
             playbackStateManager.updatePosition(0L)
             playbackStateManager.updateDuration(targetEntity.duration)
         }
@@ -1474,8 +1498,8 @@ class MusicController @Inject constructor(
     }
 
     fun skipToNext(fromAutoCrossfade: Boolean = false) {
-        if (!fromAutoCrossfade && (audioFeatureManagers.isCrossfading || audioFeatureManagers.awaitingOnlineCrossfadeNext)) {
-            audioFeatureManagers.abortActiveCrossfade(scope)
+        if (!fromAutoCrossfade) {
+            stopAuxiliaryAudioForManualSwitch()
         }
         cancelActiveRecovery("skipToNext")
         if (syncPlaybackInterceptor?.onTrackSkipRequested(isNext = true) == true) {
@@ -1508,7 +1532,7 @@ class MusicController @Inject constructor(
                     controller.seekTo(priorityIdx, C.TIME_UNSET)
                     controller.play()
                 } else {
-                    playOnlineQueueIndex(priorityIdx)
+                    playOnlineQueueIndex(priorityIdx, fromAutoCrossfade = fromAutoCrossfade)
                 }
                 return@runOnApplicationThread
             }
@@ -1521,13 +1545,13 @@ class MusicController @Inject constructor(
             if (playbackStateManager.isShuffleOn.value && _songQueue.size > 1) {
                 val nextIndex = _songQueue.indices.filter { it != currentIndex }.randomOrNull() ?: 0
                 if (currentIndex in _songQueue.indices) playbackHistory.push(currentIndex)
-                playOnlineQueueIndex(nextIndex)
+                playOnlineQueueIndex(nextIndex, fromAutoCrossfade = fromAutoCrossfade)
             } else if (currentIndex != -1 && currentIndex + 1 < _songQueue.size) {
                 playbackHistory.push(currentIndex)
-                playOnlineQueueIndex(currentIndex + 1)
+                playOnlineQueueIndex(currentIndex + 1, fromAutoCrossfade = fromAutoCrossfade)
             } else if (playbackStateManager.repeatMode.value == Player.REPEAT_MODE_ALL && _songQueue.isNotEmpty()) {
                 if (currentIndex in _songQueue.indices) playbackHistory.push(currentIndex)
-                playOnlineQueueIndex(0)
+                playOnlineQueueIndex(0, fromAutoCrossfade = fromAutoCrossfade)
             } else if (playbackStateManager.repeatMode.value == Player.REPEAT_MODE_ONE && currentIndex in _songQueue.indices) {
                 controller.seekTo(0L)
                 controller.play()
@@ -1538,9 +1562,7 @@ class MusicController @Inject constructor(
     }
 
     fun skipToPrevious() {
-        if (audioFeatureManagers.isCrossfading || audioFeatureManagers.awaitingOnlineCrossfadeNext) {
-            audioFeatureManagers.abortActiveCrossfade(scope)
-        }
+        stopAuxiliaryAudioForManualSwitch()
         cancelActiveRecovery("skipToPrevious")
         if (syncPlaybackInterceptor?.onTrackSkipRequested(isNext = false) == true) {
             return
@@ -2155,7 +2177,7 @@ class MusicController @Inject constructor(
     }
 
     fun playQueueIndex(index: Int) {
-        audioFeatureManagers.abortActiveCrossfade(scope)
+        stopAuxiliaryAudioForManualSwitch()
         val queueSnapshot = synchronized(_songQueue) { _songQueue.toList() }
         if (index !in queueSnapshot.indices) return
         val target = queueSnapshot[index]
