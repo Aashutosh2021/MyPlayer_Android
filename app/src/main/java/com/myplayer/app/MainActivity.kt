@@ -205,7 +205,7 @@ class MainActivity : ComponentActivity() {
                         inAppUpdateManager = inAppUpdateManager,
                         userName = savedUserName,
                         onSnooze24h = {
-                            updateChecker.snoozeUpdateFor24Hours(update.versionName)
+                            updateChecker.snoozeUpdateFor24Hours(update.updateKey)
                             launchUpdateAvailable = null
                         },
                         onDismiss = {
@@ -323,7 +323,7 @@ class MainActivity : ComponentActivity() {
             try {
                 val update = updateChecker.checkForUpdate()
                 if (update != null) {
-                    if (forceShowEvenIfSnoozed || !updateChecker.isUpdateSnoozed(update.versionName)) {
+                    if (forceShowEvenIfSnoozed || !updateChecker.isUpdateSnoozed(update.updateKey)) {
                         launchUpdateAvailable = update
                     }
                     if (updateChecker.shouldNotifyFor(update)) {

@@ -199,7 +199,12 @@ fun MyPlayerInAppUpdateSheet(
                         }
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = if (userName.isBlank()) "Update available!" else "Update available, $userName!",
+                            text = if (updateInfo.isSameVersionBuildUpdate) {
+                                if (userName.isBlank()) "New v${BuildConfig.VERSION_NAME} build available!"
+                                else "New v${BuildConfig.VERSION_NAME} build, $userName!"
+                            } else {
+                                if (userName.isBlank()) "Update available!" else "Update available, $userName!"
+                            },
                             color = (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White),
                             fontSize = 20.sp,
                             fontWeight = FontWeight.ExtraBold
@@ -248,6 +253,14 @@ fun MyPlayerInAppUpdateSheet(
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold
                         )
+                        if (updateInfo.isSameVersionBuildUpdate) {
+                            Text(
+                                text = "Build ${BuildConfig.VERSION_CODE}",
+                                color = (if (ThemeState.isCrimsonTheme) CrimsonDayInk else Color.White).copy(alpha = 0.55f),
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
                     }
                     Icon(
                         imageVector = Icons.Filled.SystemUpdate,
@@ -257,7 +270,7 @@ fun MyPlayerInAppUpdateSheet(
                     )
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
-                            text = "NEW RELEASE",
+                            text = if (updateInfo.isSameVersionBuildUpdate) "NEW BUILD" else "NEW RELEASE",
                             color = AccentGreen,
                             fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace,
@@ -269,6 +282,15 @@ fun MyPlayerInAppUpdateSheet(
                             fontSize = 22.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
+                        if (updateInfo.isSameVersionBuildUpdate && updateInfo.versionCode != null && !updateInfo.versionName.contains(updateInfo.versionCode.toString())) {
+                            Text(
+                                text = "Build ${updateInfo.versionCode}",
+                                color = AccentGreen.copy(alpha = 0.85f),
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
             }

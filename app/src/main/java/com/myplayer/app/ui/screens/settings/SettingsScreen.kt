@@ -1223,7 +1223,7 @@ fun SettingsScreen(
                 inAppUpdateManager = viewModel.inAppUpdateManager,
                 userName = userName,
                 onSnooze24h = {
-                    viewModel.updateChecker.snoozeUpdateFor24Hours(state.updateInfo.versionName)
+                    viewModel.updateChecker.snoozeUpdateFor24Hours(state.updateInfo.updateKey)
                     viewModel.resetUpdateState()
                 },
                 onDismiss = { viewModel.resetUpdateState() }

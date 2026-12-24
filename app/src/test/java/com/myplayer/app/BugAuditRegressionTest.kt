@@ -122,6 +122,20 @@ class BugAuditRegressionTest {
         assertEquals("2.5.0", UpdateChecker.extractVersion("", "Bugfix update", "MyPlayer-arm64-v8a-v2.5.0.apk"))
         assertTrue(UpdateChecker.isNewerVersion("2.10", "2.9.9"))
         assertFalse(UpdateChecker.isNewerVersion("2.9.9", "2.10"))
+
+        // Same versionName with higher versionCode must trigger an update popup
+        assertEquals(80, UpdateChecker.extractVersionCode("v7.5-vc80", "v7.5", "MyPlayer-v7.5-release.apk"))
+        assertEquals(81, UpdateChecker.extractVersionCode("v7.5", "MyPlayer v7.5 (81)", "MyPlayer-v7.5-release.apk"))
+        assertEquals(82, UpdateChecker.extractVersionCode("v7.5", "MyPlayer v7.5", "MyPlayer-v7.5-b82-release.apk"))
+        assertEquals(83, UpdateChecker.extractVersionCode("v7.5", "v7.5", "MyPlayer-v7.5.apk", "Version Code: 83\n- Fixed bugs"))
+        assertEquals(null, UpdateChecker.extractVersionCode("v7.5", "v7.5", "MyPlayer-v7.5-release.apk", "Fixed 96 kHz Hi-Res audio on Android 16/17"))
+
+        assertTrue(UpdateChecker.isNewerRelease("7.5", 80, "7.5", 79))
+        assertFalse(UpdateChecker.isNewerRelease("7.5", 79, "7.5", 79))
+        assertFalse(UpdateChecker.isNewerRelease("7.5", 78, "7.5", 79))
+        assertFalse(UpdateChecker.isNewerRelease("7.5", null, "7.5", 79))
+        assertTrue(UpdateChecker.isNewerRelease("7.6", null, "7.5", 79))
+        assertFalse(UpdateChecker.isNewerRelease("7.4", 99, "7.5", 79))
     }
 
     @Test

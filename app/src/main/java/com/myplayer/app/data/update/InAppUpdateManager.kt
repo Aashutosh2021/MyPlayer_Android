@@ -118,9 +118,15 @@ class InAppUpdateManager @Inject constructor(
 
     fun apkFileFor(update: UpdateInfo): File {
         val safeVer = update.tagName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-        val rawName = update.apkName?.takeIf { it.endsWith(".apk", ignoreCase = true) }
+        val baseName = update.apkName?.takeIf { it.endsWith(".apk", ignoreCase = true) }
             ?: "MyPlayer-$safeVer.apk"
-        return File(getUpdatesDir(), rawName)
+        val vc = update.versionCode
+        val finalName = if (vc != null && !baseName.contains(vc.toString())) {
+            baseName.removeSuffix(".apk") + "-b$vc.apk"
+        } else {
+            baseName
+        }
+        return File(getUpdatesDir(), finalName)
     }
 
     /**

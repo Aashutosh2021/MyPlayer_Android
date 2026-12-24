@@ -59,7 +59,13 @@ class UpdateNotifier @Inject constructor(
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("MyPlayer ${update.versionName} is out")
+            .setContentTitle(
+                if (update.isSameVersionBuildUpdate && update.versionCode != null && !update.versionName.contains(update.versionCode.toString())) {
+                    "New MyPlayer ${update.versionName} (Build ${update.versionCode}) is out"
+                } else {
+                    "MyPlayer ${update.versionName} is out"
+                }
+            )
             .setContentText("Tap to download & install inside MyPlayer")
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(

@@ -24,6 +24,8 @@ import javax.inject.Singleton
 data class UpdateInfo(
     val versionName: String,
     val tagName: String = versionName,
+    val versionCode: Int? = null,
+    val isSameVersionBuildUpdate: Boolean = false,
     val releaseUrl: String = UpdateChecker.UPDATE_WEBSITE_URL,
     val releaseNotes: String = "",
     val apkUrl: String? = null,
@@ -32,7 +34,11 @@ data class UpdateInfo(
     val publishedAt: String = "",
     val isPreRelease: Boolean = false,
     val githubReleaseUrl: String? = null
-)
+) {
+    /** Unique key per release + build so snooze/notification never collide across same-version builds. */
+    val updateKey: String
+        get() = if (versionCode != null) "${versionName}#${versionCode}" else versionName
+}
 
 class NoInternetException(
     message: String = "No internet connection detected. Please check your network or turn off Airplane Mode."
@@ -68,6 +74,15 @@ class UpdateChecker @Inject constructor(
         private const val KEY_INCLUDE_BETA = "update_include_beta"
 
         private val VERSION_REGEX = Regex("""(?i)\bv?(\d+(?:\.\d+)+)\b""")
+        private val EXPLICIT_VC_REGEX = Regex(
+            """(?i)(?:\bversion[\s_-]*code\b|\bvc\b|\bbuild\b)\s*[:=#\-]?\s*(\d{1,7})\b"""
+        )
+        private val COMPACT_VC_REGEX = Regex(
+            """(?i)(?:^|[\s\-_./])(?:vc|build|b)(\d{1,7})(?:$|[\s\-_.)/])"""
+        )
+        private val VERSION_META_VC_REGEX = Regex(
+            """(?i)\bv?\d+(?:\.\d+)+\s*(?:\(\s*(?:build\s*|vc\s*)?(\d{1,7})\s*\)|\+(\d{1,7})\b)"""
+        )
 
         /**
          * Extracts semantic version numbers (e.g. "3.1") from tagName, releaseName, or APK name.
@@ -86,17 +101,74 @@ class UpdateChecker @Inject constructor(
             return clean.ifBlank { "0.0" }
         }
 
-        /** Numeric, per-segment comparison — "2.10" > "2.9", unlike plain string comparison. */
-        fun isNewerVersion(remote: String, local: String): Boolean {
+        /**
+         * Extracts an optional Android versionCode / build number from tagName, releaseName,
+         * APK filename, or explicit `versionCode:` / `Build:` markers in release notes.
+         * Supported examples: `v7.5-vc80`, `v7.5-b80`, `v7.5+80`, `v7.5 (80)`,
+         * `MyPlayer v7.5 (Build 80)`, `MyPlayer-v7.5-vc80-release.apk`, `Version Code: 80`.
+         */
+        fun extractVersionCode(
+            tagName: String,
+            releaseName: String,
+            assetName: String?,
+            releaseNotes: String = ""
+        ): Int? {
+            fun matchMetadata(source: String?): Int? {
+                if (source.isNullOrBlank()) return null
+                EXPLICIT_VC_REGEX.find(source)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { return it }
+                VERSION_META_VC_REGEX.find(source)?.let { m ->
+                    val raw = m.groupValues.getOrNull(1)?.takeIf { it.isNotBlank() }
+                        ?: m.groupValues.getOrNull(2)?.takeIf { it.isNotBlank() }
+                    raw?.toIntOrNull()?.let { return it }
+                }
+                COMPACT_VC_REGEX.find(source)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { return it }
+                return null
+            }
+
+            matchMetadata(tagName)?.let { return it }
+            matchMetadata(releaseName)?.let { return it }
+            matchMetadata(assetName)?.let { return it }
+            if (releaseNotes.isNotBlank()) {
+                EXPLICIT_VC_REGEX.find(releaseNotes)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { return it }
+                VERSION_META_VC_REGEX.find(releaseNotes)?.let { m ->
+                    val raw = m.groupValues.getOrNull(1)?.takeIf { it.isNotBlank() }
+                        ?: m.groupValues.getOrNull(2)?.takeIf { it.isNotBlank() }
+                    raw?.toIntOrNull()?.let { return it }
+                }
+            }
+            return null
+        }
+
+        /** Numeric, per-segment comparison — returns >0 if remote > local, 0 if equal, <0 if remote < local. */
+        fun compareVersions(remote: String, local: String): Int {
             val r = remote.split(".").mapNotNull { it.filter(Char::isDigit).toIntOrNull() }
             val l = local.split(".").mapNotNull { it.filter(Char::isDigit).toIntOrNull() }
             val maxLen = maxOf(r.size, l.size)
             for (i in 0 until maxLen) {
                 val rv = r.getOrElse(i) { 0 }
                 val lv = l.getOrElse(i) { 0 }
-                if (rv != lv) return rv > lv
+                if (rv != lv) return rv.compareTo(lv)
             }
-            return false
+            return 0
+        }
+
+        /** Numeric, per-segment comparison — "2.10" > "2.9", unlike plain string comparison. */
+        fun isNewerVersion(remote: String, local: String): Boolean = compareVersions(remote, local) > 0
+
+        /**
+         * Returns true if the remote release is strictly newer than the installed app:
+         * - Remote semantic version is higher (e.g. 7.6 > 7.5), OR
+         * - Remote semantic version equals local (e.g. 7.5 == 7.5) AND remote versionCode > localVersionCode.
+         */
+        fun isNewerRelease(
+            remoteVersion: String,
+            remoteVersionCode: Int?,
+            localVersion: String,
+            localVersionCode: Int
+        ): Boolean {
+            val cmp = compareVersions(remoteVersion, localVersion)
+            if (cmp != 0) return cmp > 0
+            return remoteVersionCode != null && remoteVersionCode > localVersionCode
         }
     }
 
@@ -175,6 +247,7 @@ class UpdateChecker @Inject constructor(
 
                 var bestCandidate: UpdateInfo? = null
                 var bestRemoteVersion = BuildConfig.VERSION_NAME
+                var bestRemoteVersionCode = BuildConfig.VERSION_CODE
 
                 for (i in 0 until releasesArray.length()) {
                     val releaseJson = releasesArray.optJSONObject(i) ?: continue
@@ -188,8 +261,9 @@ class UpdateChecker @Inject constructor(
                         parsed.versionName,
                         parsed.apkName
                     )
-                    if (isNewerVersion(remoteVer, bestRemoteVersion)) {
+                    if (isNewerRelease(remoteVer, parsed.versionCode, bestRemoteVersion, bestRemoteVersionCode)) {
                         bestRemoteVersion = remoteVer
+                        bestRemoteVersionCode = parsed.versionCode ?: 0
                         bestCandidate = parsed
                     }
                 }
@@ -226,7 +300,11 @@ class UpdateChecker @Inject constructor(
         }
         val parsed = parseReleaseObject(json) ?: return null
         val remoteVer = extractVersion(parsed.tagName, parsed.versionName, parsed.apkName)
-        return if (isNewerVersion(remoteVer, BuildConfig.VERSION_NAME)) parsed else null
+        return if (isNewerRelease(remoteVer, parsed.versionCode, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)) {
+            parsed
+        } else {
+            null
+        }
     }
 
     /**
@@ -305,13 +383,24 @@ class UpdateChecker @Inject constructor(
         }
 
         val remoteVersion = extractVersion(tagName, releaseName, apkFileName)
+        val remoteVersionCode = extractVersionCode(tagName, releaseName, apkFileName, notes)
+        val isSameVerNewBuild = compareVersions(remoteVersion, BuildConfig.VERSION_NAME) == 0 &&
+            remoteVersionCode != null && remoteVersionCode > BuildConfig.VERSION_CODE
         val defaultUrl = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases"
         val releaseHtmlUrl = json.optString("html_url", defaultUrl)
-        val displayName = releaseName.ifBlank { "v$remoteVersion" }
+        val displayName = releaseName.ifBlank {
+            if (isSameVerNewBuild && remoteVersionCode != null) {
+                "v$remoteVersion (Build $remoteVersionCode)"
+            } else {
+                "v$remoteVersion"
+            }
+        }
 
         return UpdateInfo(
             versionName = displayName,
             tagName = tagName.ifBlank { "v$remoteVersion" },
+            versionCode = remoteVersionCode,
+            isSameVersionBuildUpdate = isSameVerNewBuild,
             releaseUrl = UPDATE_WEBSITE_URL,
             releaseNotes = notes,
             apkUrl = apkDownloadUrl,
@@ -323,13 +412,13 @@ class UpdateChecker @Inject constructor(
         )
     }
 
-    /** True only if this exact version hasn't already triggered a notification. */
+    /** True only if this exact version/build hasn't already triggered a notification. */
     fun shouldNotifyFor(update: UpdateInfo): Boolean {
-        return prefs.getString(KEY_LAST_NOTIFIED_VERSION, null) != update.versionName
+        return prefs.getString(KEY_LAST_NOTIFIED_VERSION, null) != update.updateKey
     }
 
     fun markNotified(update: UpdateInfo) {
-        prefs.edit().putString(KEY_LAST_NOTIFIED_VERSION, update.versionName).apply()
+        prefs.edit().putString(KEY_LAST_NOTIFIED_VERSION, update.updateKey).apply()
     }
 
     /**
