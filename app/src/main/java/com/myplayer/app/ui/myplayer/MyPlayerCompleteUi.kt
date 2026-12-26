@@ -977,7 +977,7 @@ class MyPlayerUiStateHolder(context: Context) {
 
 
 
-    var autoCrossfade by mutableStateOf(true)
+    var autoCrossfade by mutableStateOf(false)
 
 
 
@@ -1263,7 +1263,7 @@ class MyPlayerUiStateHolder(context: Context) {
 
 
 
-        autoCrossfade = prefs.getBoolean("al_auto_xfade", autoCrossfade)
+        autoCrossfade = prefs.getBoolean("al_auto_xfade", false)
 
 
 

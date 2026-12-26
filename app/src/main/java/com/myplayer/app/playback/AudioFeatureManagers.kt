@@ -59,6 +59,13 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 
+internal fun didOutgoingReachEndDuringUnpromotedCrossfade(
+    playbackState: Int,
+    durationMs: Long,
+    positionMs: Long
+): Boolean = playbackState == Player.STATE_ENDED ||
+    (durationMs > 0L && positionMs >= (durationMs - 350L).coerceAtLeast(0L))
+
 /**
  * Host callbacks implemented by [MusicService] so [AudioFeatureManagers] can promote a newly
  * prepared incoming [ExoPlayer] deck without ever seeking or interrupting the outgoing deck
@@ -918,7 +925,12 @@ class AudioFeatureManagers @Inject constructor(
                 if (!rampAborted) {
                     val active = host.activePlayer
                     if (active === outgoingPlayer) {
-                        if (active.playbackState == Player.STATE_ENDED) {
+                        if (didOutgoingReachEndDuringUnpromotedCrossfade(
+                                active.playbackState,
+                                active.duration,
+                                active.currentPosition
+                            )
+                        ) {
                             if (active.hasNextMediaItem()) {
                                 active.seekToNext()
                                 active.playWhenReady = true

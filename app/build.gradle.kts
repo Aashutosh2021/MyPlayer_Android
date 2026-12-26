@@ -36,18 +36,18 @@ android {
     fun resolveSecret(vararg keys: String): String {
         for (key in keys) {
             val fromEnv = System.getenv(key)
-            if (!fromEnv.isNullOrBlank()) return fromEnv.trim().replace("\r", "").replace("\n", "").replace("\"", "").replace("\\", "")
+            if (!fromEnv.isNullOrBlank()) return fromEnv.trim().replace("\r", "").replace("\n", "").removeSurrounding("\"").removeSurrounding("'")
             val fromGradle = project.findProperty(key) as? String
-            if (!fromGradle.isNullOrBlank()) return fromGradle.trim().replace("\r", "").replace("\n", "").replace("\"", "").replace("\\", "")
+            if (!fromGradle.isNullOrBlank()) return fromGradle.trim().replace("\r", "").replace("\n", "").removeSurrounding("\"").removeSurrounding("'")
             val fromLocal = localProps.getProperty(key)
-            if (!fromLocal.isNullOrBlank()) return fromLocal.trim().replace("\r", "").replace("\n", "").replace("\"", "").replace("\\", "")
+            if (!fromLocal.isNullOrBlank()) return fromLocal.trim().replace("\r", "").replace("\n", "").removeSurrounding("\"").removeSurrounding("'")
             val dotEnv = rootProject.file(".env")
             if (dotEnv.isFile) {
                 dotEnv.useLines { lines ->
                     for (line in lines) {
                         val trimmed = line.trim()
                         if (trimmed.startsWith("$key=")) {
-                            val v = trimmed.substringAfter("=").trim().replace("\"", "").replace("\\", "")
+                            val v = trimmed.substringAfter("=").trim().removeSurrounding("\"").removeSurrounding("'")
                             if (v.isNotBlank()) return v
                         }
                     }
@@ -61,7 +61,7 @@ android {
         applicationId = "com.myplayer.app"
         minSdk = 28
         targetSdk = 36
-        versionCode = 79
+        versionCode = 80
         versionName = "7.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -140,6 +140,8 @@ android {
                 enableV1Signing = true
                 enableV2Signing = true
                 enableV3Signing = true
+            } else if (base64Key.isNotBlank() || storeFilePath.isNotBlank()) {
+                throw GradleException("Release signing credentials were provided (SIGNING_KEY / RELEASE_STORE_FILE), but keystore loading failed. Refusing to silently sign release build with debug key.")
             }
         }
     }
@@ -196,6 +198,9 @@ android {
     }
 
     packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
@@ -274,7 +279,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
 
     // NewPipeExtractor
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.3")
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.5")
 
     // WorkManager
     implementation(libs.work.runtime.ktx)

@@ -74,6 +74,43 @@ class InnertubeApi(
             )
             return pattern.find(trimmed)?.groupValues?.getOrNull(1)
         }
+
+        /**
+         * Separates a YouTube video ID from an already-resolved direct HTTP stream URL so callers
+         * never pass a googlevideo.com URL into `youtube.com/watch?v=...`.
+         */
+        fun normalizeVideoIdOrDirectUrl(input: String): Pair<String?, String?> {
+            val trimmed = input.removePrefix("online://").trim()
+            if (trimmed.isBlank()) return null to null
+            extractYouTubeVideoId(trimmed)?.let { return it to null }
+            if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
+                return null to trimmed
+            }
+            return trimmed to null
+        }
+
+        private const val VISIONOS_USER_AGENT =
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
+        private const val VISITOR_DATA_TTL_MS = 25 * 60 * 1000L
+        private val VISITOR_DATA_FALLBACK_REGEX = Regex(""""(Cg[ts][A-Za-z0-9_%=-]{16,})"""")
+
+        fun parseVisitorDataFromSwJsData(raw: String): String? {
+            if (raw.isBlank()) return null
+            val start = raw.indexOf('[')
+            if (start >= 0) {
+                val parsed = runCatching {
+                    JSONArray(raw.substring(start))
+                        .optJSONArray(0)
+                        ?.optJSONArray(2)
+                        ?.optJSONArray(0)
+                        ?.optJSONArray(0)
+                        ?.optString(13)
+                        ?.takeIf { it.isNotBlank() }
+                }.getOrNull()
+                if (parsed != null) return parsed
+            }
+            return VISITOR_DATA_FALLBACK_REGEX.find(raw)?.groupValues?.getOrNull(1)
+        }
     }
 
     fun extractYouTubeVideoId(input: String): String? = Companion.extractYouTubeVideoId(input)
@@ -797,25 +834,36 @@ class InnertubeApi(
     suspend fun getStreamUrl(
         videoId: String,
         targetQuality: com.myplayer.app.data.preferences.StreamQuality = com.myplayer.app.data.preferences.StreamQuality.HIGH,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        excludedClients: Set<String> = emptySet()
     ): String? = withContext(Dispatchers.IO) {
-        if (videoId.isBlank()) return@withContext null
+        val (normalizedId, directUrl) = normalizeVideoIdOrDirectUrl(videoId)
+        val effectiveVideoId = if (directUrl != null) {
+            val reverseId = findVideoIdForUrl(directUrl)
+            if (reverseId == null) {
+                return@withContext if (!forceRefresh) directUrl else null
+            }
+            reverseId
+        } else {
+            normalizedId ?: return@withContext null
+        }
 
-        val cacheKey = streamCacheKey(videoId, targetQuality)
+        val bypassSingleFlight = forceRefresh || excludedClients.isNotEmpty()
+        val cacheKey = streamCacheKey(effectiveVideoId, targetQuality)
 
         if (forceRefresh) {
-            invalidateCachedStreamUrl(videoId)
-        } else {
-            getCachedStreamUrl(videoId, targetQuality)?.let { cachedUrl ->
-                Log.i(TAG, "getStreamUrl: Returning cached stream URL for $videoId (<1ms)")
+            invalidateCachedStreamUrl(effectiveVideoId)
+        } else if (!bypassSingleFlight) {
+            getCachedStreamUrl(effectiveVideoId, targetQuality)?.let { cachedUrl ->
+                Log.i(TAG, "getStreamUrl: Returning cached stream URL for $effectiveVideoId (<1ms)")
                 return@withContext cachedUrl
             }
         }
 
-        if (!forceRefresh) {
-            // Single-flight deduplication: Join existing in-flight extraction if one is running
+        if (!bypassSingleFlight) {
+            // Single-flight deduplication: Join existing in-flight extraction if active
             val existingDeferred = inFlightResolutions[cacheKey]
-            if (existingDeferred != null) {
+            if (existingDeferred != null && existingDeferred.isActive) {
                 Log.d(TAG, "getStreamUrl: Joining in-flight resolution for $cacheKey")
                 return@withContext try {
                     existingDeferred.await()
@@ -828,107 +876,156 @@ class InnertubeApi(
         lateinit var deferred: kotlinx.coroutines.Deferred<String?>
         deferred = extractionScope.async(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
-                resolveStreamUrlInternal(videoId, targetQuality)
+                resolveStreamUrlInternal(effectiveVideoId, targetQuality, excludedClients)
             } finally {
                 inFlightResolutions.remove(cacheKey, deferred)
             }
         }
 
-        val targetDeferred = if (forceRefresh) {
-            inFlightResolutions[cacheKey] = deferred
+        val targetDeferred = if (bypassSingleFlight) {
+            if (forceRefresh) {
+                inFlightResolutions[cacheKey] = deferred
+            }
             deferred.start()
             deferred
         } else {
             val winner = inFlightResolutions.putIfAbsent(cacheKey, deferred)
-            if (winner != null) {
+            if (winner != null && winner.isActive) {
                 deferred.cancel()
+                winner
             } else {
+                inFlightResolutions[cacheKey] = deferred
                 deferred.start()
+                deferred
             }
-            winner ?: deferred
         }
 
         try {
             targetDeferred.await()
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
-            Log.e(TAG, "getStreamUrl failed for $videoId", e)
+            Log.e(TAG, "getStreamUrl failed for $effectiveVideoId", e)
             com.myplayer.app.telemetry.MyPlayerTelemetry.recordException(
                 throwable = e,
                 tag = "InnertubeApi",
-                extra = mapOf("op" to "getStreamUrl", "videoId" to videoId)
+                extra = mapOf("op" to "getStreamUrl", "videoId" to effectiveVideoId)
             )
             null
         }
     }
 
+    @Volatile private var cachedVisitorData: String? = null
+    @Volatile private var cachedVisitorDataExpiryMs: Long = 0L
+    private val visitorDataLock = Any()
+
+    private fun fetchVisitorData(forceRefresh: Boolean = false): String? {
+        val now = System.currentTimeMillis()
+        if (!forceRefresh) {
+            val cached = cachedVisitorData
+            if (!cached.isNullOrBlank() && now < cachedVisitorDataExpiryMs) {
+                return cached
+            }
+        }
+        synchronized(visitorDataLock) {
+            val checkedAt = System.currentTimeMillis()
+            if (!forceRefresh) {
+                val cached = cachedVisitorData
+                if (!cached.isNullOrBlank() && checkedAt < cachedVisitorDataExpiryMs) {
+                    return cached
+                }
+            }
+            return runCatching {
+                val req = Request.Builder()
+                    .url("https://www.youtube.com/sw.js_data")
+                    .header("User-Agent", VISIONOS_USER_AGENT)
+                    .build()
+                directPlayerHttpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    val parsed = parseVisitorDataFromSwJsData(resp.body?.string().orEmpty())
+                    if (!parsed.isNullOrBlank()) {
+                        cachedVisitorData = parsed
+                        cachedVisitorDataExpiryMs = System.currentTimeMillis() + VISITOR_DATA_TTL_MS
+                    }
+                    parsed
+                }
+            }.getOrNull()
+        }
+    }
+
     private suspend fun resolveStreamUrlInternal(
         videoId: String,
-        targetQuality: com.myplayer.app.data.preferences.StreamQuality = com.myplayer.app.data.preferences.StreamQuality.HIGH
+        targetQuality: com.myplayer.app.data.preferences.StreamQuality = com.myplayer.app.data.preferences.StreamQuality.HIGH,
+        excludedClients: Set<String> = emptySet()
     ): String? {
-        return kotlinx.coroutines.withTimeoutOrNull(35_000L) { // 35s timeout for slow mobile data
-            Log.i(TAG, "getStreamUrl: Starting resolution for $videoId (quality=${targetQuality.name})")
+        return kotlinx.coroutines.withTimeoutOrNull(14_000L) {
+            Log.i(TAG, "getStreamUrl: Starting resolution for $videoId (quality=${targetQuality.name}, excluded=$excludedClients)")
 
-            // Tier 1 (Fast Path): Direct ANDROID_VR /youtubei/v1/player (~150ms JSON POST, zero JS deciphering)
-            val vrUrl = kotlinx.coroutines.withTimeoutOrNull(5_500L) {
+            // Tier 1 (Fast Path): Direct VISIONOS /youtubei/v1/player with visitorData (~300-450ms, no PoToken required)
+            val primaryUrl = kotlinx.coroutines.withTimeoutOrNull(4_500L) {
                 resolveViaDirectInnertubePlayer(
                     videoId,
                     targetQuality,
                     listOf(directPlayerProfiles.first()),
-                    httpClient = directPlayerHttpClient
+                    httpClient = directPlayerHttpClient,
+                    excludedClients = excludedClients
                 )
             }
-            if (!vrUrl.isNullOrBlank()) {
-                cacheStreamUrl(videoId, vrUrl, targetQuality)
-                return@withTimeoutOrNull vrUrl
+            if (!primaryUrl.isNullOrBlank()) {
+                cacheStreamUrl(videoId, primaryUrl, targetQuality)
+                return@withTimeoutOrNull primaryUrl
             }
 
-            // Tier 2: NewPipeExtractor (handles signature deciphering & age/region edge cases)
+            // Tier 2: NewPipeExtractor v0.26.5 (bounded 8s timeout so slow/blocked hosts never stall playback)
             var tier2Error: String? = null
-            val newPipeUrl = runCatching {
-                val url = "https://www.youtube.com/watch?v=$videoId"
-                val extractor = org.schabi.newpipe.extractor.ServiceList.YouTube.getStreamExtractor(url)
-                extractor.fetchPage()
+            val newPipeUrl = kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                runCatching {
+                    val url = "https://www.youtube.com/watch?v=$videoId"
+                    val extractor = org.schabi.newpipe.extractor.ServiceList.YouTube.getStreamExtractor(url)
+                    extractor.fetchPage()
 
-                val audioStreams = extractor.audioStreams
-                if (audioStreams.isEmpty()) return@runCatching null
+                    val audioStreams = extractor.audioStreams
+                    if (audioStreams.isEmpty()) return@runCatching null
 
-                // Prefer WebM/Opus streams because they have smaller container headers and start faster
-                val opusStreams = audioStreams.filter {
-                    it.getCodec()?.contains("opus", ignoreCase = true) == true ||
-                        it.getFormat()?.name?.contains("WEB", ignoreCase = true) == true
-                }.ifEmpty { audioStreams }
+                    val opusStreams = audioStreams.filter {
+                        it.getCodec()?.contains("opus", ignoreCase = true) == true ||
+                            it.getFormat()?.name?.contains("WEB", ignoreCase = true) == true
+                    }.ifEmpty { audioStreams }
 
-                val optimalStream = when (targetQuality) {
-                    com.myplayer.app.data.preferences.StreamQuality.LOW -> {
-                        opusStreams.minByOrNull { it.getBitrate() }
-                            ?: audioStreams.minByOrNull { it.getBitrate() }
+                    val optimalStream = when (targetQuality) {
+                        com.myplayer.app.data.preferences.StreamQuality.LOW -> {
+                            opusStreams.minByOrNull { it.getBitrate() }
+                                ?: audioStreams.minByOrNull { it.getBitrate() }
+                        }
+                        com.myplayer.app.data.preferences.StreamQuality.MEDIUM -> {
+                            opusStreams.minByOrNull { kotlin.math.abs(it.getBitrate() - 70_000) }
+                                ?: opusStreams.minByOrNull { kotlin.math.abs(it.getBitrate() - 96_000) }
+                                ?: opusStreams.minByOrNull { it.getBitrate() }
+                        }
+                        com.myplayer.app.data.preferences.StreamQuality.HIGH -> {
+                            opusStreams.maxByOrNull { it.getBitrate() }
+                                ?: audioStreams.maxByOrNull { it.getBitrate() }
+                        }
                     }
-                    com.myplayer.app.data.preferences.StreamQuality.MEDIUM -> {
-                        opusStreams.minByOrNull { kotlin.math.abs(it.getBitrate() - 70_000) }
-                            ?: opusStreams.minByOrNull { kotlin.math.abs(it.getBitrate() - 96_000) }
-                            ?: opusStreams.minByOrNull { it.getBitrate() }
-                    }
-                    com.myplayer.app.data.preferences.StreamQuality.HIGH -> {
-                        opusStreams.maxByOrNull { it.getBitrate() }
-                            ?: audioStreams.maxByOrNull { it.getBitrate() }
-                    }
-                }
-                // NOTE: Do NOT append synthetic/fake &pot= query params to googlevideo.com URLs,
-                // as invalid PoTokens cause immediate HTTP 403 Forbidden rejections on Android/Wi-Fi.
-                optimalStream?.getContent()?.takeIf { it.isNotBlank() }
-            }.onFailure { err ->
-                tier2Error = "${err.javaClass.simpleName}: ${err.message.orEmpty().take(160)}"
-                Log.w(TAG, "Tier 2 (NewPipe) failed for $videoId: ${err.message}")
-            }.getOrNull()
+                    optimalStream?.getContent()?.takeIf { it.isNotBlank() }
+                }.onFailure { err ->
+                    tier2Error = "${err.javaClass.simpleName}: ${err.message.orEmpty().take(160)}"
+                    Log.w(TAG, "Tier 2 (NewPipe) failed for $videoId: ${err.message}")
+                }.getOrNull()
+            }
 
             if (!newPipeUrl.isNullOrBlank()) {
                 cacheStreamUrl(videoId, newPipeUrl, targetQuality)
                 return@withTimeoutOrNull newPipeUrl
             }
 
-            // Tier 3..4: Remaining direct Innertube clients (IOS / TV_EMBED)
-            val fallbackUrl = resolveViaDirectInnertubePlayer(videoId, targetQuality, directPlayerProfiles.drop(1))
+            // Tier 3: Secondary direct Innertube fallback (ANDROID_VR)
+            val fallbackUrl = resolveViaDirectInnertubePlayer(
+                videoId,
+                targetQuality,
+                directPlayerProfiles.drop(1),
+                httpClient = directPlayerHttpClient,
+                excludedClients = excludedClients
+            )
             if (!fallbackUrl.isNullOrBlank()) {
                 cacheStreamUrl(videoId, fallbackUrl, targetQuality)
                 return@withTimeoutOrNull fallbackUrl
@@ -943,7 +1040,7 @@ class InnertubeApi(
                         "op" to "resolveStreamUrl",
                         "videoId" to videoId,
                         "quality" to targetQuality.name,
-                        "tier2Err" to (tier2Error ?: "none")
+                        "tier2Err" to (tier2Error ?: "timeout_or_none")
                     )
                 )
             }
@@ -958,10 +1055,27 @@ class InnertubeApi(
         val clientIdHeader: String,
         val userAgent: String,
         val extraClientFields: Map<String, Any> = emptyMap(),
-        val thirdPartyEmbedUrl: String? = null
+        val thirdPartyEmbedUrl: String? = null,
+        val requiresVisitorData: Boolean = false,
+        val urlClientParam: String = clientName
     )
 
     private val directPlayerProfiles = listOf(
+        InnertubePlayerClientProfile(
+            label = "VISIONOS",
+            clientName = "VISIONOS",
+            clientVersion = "0.1",
+            clientIdHeader = "101",
+            userAgent = VISIONOS_USER_AGENT,
+            extraClientFields = mapOf(
+                "deviceMake" to "Apple",
+                "deviceModel" to "RealityDevice14,1",
+                "osName" to "visionOS",
+                "osVersion" to "1.3.21O771"
+            ),
+            requiresVisitorData = true,
+            urlClientParam = "VISIONOS"
+        ),
         InnertubePlayerClientProfile(
             label = "ANDROID_VR",
             clientName = "ANDROID_VR",
@@ -975,27 +1089,6 @@ class InnertubeApi(
                 "osVersion" to "12L",
                 "androidSdkVersion" to 32
             )
-        ),
-        InnertubePlayerClientProfile(
-            label = "IOS",
-            clientName = "IOS",
-            clientVersion = "19.45.4",
-            clientIdHeader = "5",
-            userAgent = "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)",
-            extraClientFields = mapOf(
-                "deviceMake" to "Apple",
-                "deviceModel" to "iPhone16,2",
-                "osName" to "iPhone",
-                "osVersion" to "18.1.0.22B83"
-            )
-        ),
-        InnertubePlayerClientProfile(
-            label = "TV_EMBED",
-            clientName = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
-            clientVersion = "2.0",
-            clientIdHeader = "85",
-            userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-            thirdPartyEmbedUrl = "https://www.youtube.com/watch?v=%s"
         )
     )
 
@@ -1003,7 +1096,8 @@ class InnertubeApi(
         videoId: String,
         targetQuality: com.myplayer.app.data.preferences.StreamQuality,
         profiles: List<InnertubePlayerClientProfile> = directPlayerProfiles,
-        httpClient: OkHttpClient = okHttpClient
+        httpClient: OkHttpClient = okHttpClient,
+        excludedClients: Set<String> = emptySet()
     ): String? {
         val locale = java.util.Locale.getDefault()
         val lang = locale.language.ifBlank { "en" }
@@ -1011,104 +1105,128 @@ class InnertubeApi(
 
         val playerEndpoint = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false"
         for (profile in profiles) {
-            try {
-                val clientObj = JSONObject().apply {
-                    put("clientName", profile.clientName)
-                    put("clientVersion", profile.clientVersion)
-                    put("hl", lang)
-                    put("gl", country)
-                    profile.extraClientFields.forEach { (k, v) -> put(k, v) }
+            if (profile.clientName in excludedClients || profile.urlClientParam in excludedClients) {
+                continue
+            }
+            val maxVisitorAttempts = if (profile.requiresVisitorData) 2 else 1
+            for (vdAttempt in 0 until maxVisitorAttempts) {
+                val visitorData = if (profile.requiresVisitorData) {
+                    fetchVisitorData(forceRefresh = vdAttempt > 0)
+                } else {
+                    null
                 }
-                val contextObj = JSONObject().apply {
-                    put("client", clientObj)
-                    profile.thirdPartyEmbedUrl?.let { template ->
-                        put("thirdParty", JSONObject().apply {
-                            put("embedUrl", template.format(videoId))
-                        })
-                    }
+                if (profile.requiresVisitorData && visitorData.isNullOrBlank()) {
+                    Log.w(TAG, "Direct player (${profile.label}) missing visitorData for $videoId")
+                    break
                 }
-                val payload = JSONObject().apply {
-                    put("context", contextObj)
-                    put("videoId", videoId)
-                    put("contentCheckOk", true)
-                    put("racyCheckOk", true)
-                }
-
-                val req = Request.Builder()
-                    .url(playerEndpoint)
-                    .post(payload.toString().toRequestBody(MEDIA_TYPE_JSON))
-                    .header("User-Agent", profile.userAgent)
-                    .header("X-YouTube-Client-Name", profile.clientIdHeader)
-                    .header("X-YouTube-Client-Version", profile.clientVersion)
-                    .header("Origin", "https://www.youtube.com")
-                    .header("Content-Type", "application/json")
-                    .build()
-
-                httpClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) {
-                        Log.w(TAG, "Direct player fallback (${profile.label}) HTTP ${resp.code} for $videoId")
-                        return@use
+                var retryWithFreshVisitorData = false
+                try {
+                    val clientObj = JSONObject().apply {
+                        put("clientName", profile.clientName)
+                        put("clientVersion", profile.clientVersion)
+                        put("hl", lang)
+                        put("gl", country)
+                        visitorData?.let { put("visitorData", it) }
+                        profile.extraClientFields.forEach { (k, v) -> put(k, v) }
                     }
-                    val bodyStr = resp.body?.string().orEmpty()
-                    if (bodyStr.isBlank()) return@use
-                    val rootJson = JSONObject(bodyStr)
-                    val playabilityStatus = rootJson.optJSONObject("playabilityStatus")?.optString("status")
-                    if (playabilityStatus != null && !playabilityStatus.equals("OK", ignoreCase = true)) {
-                        Log.w(TAG, "Direct player fallback (${profile.label}) status=$playabilityStatus for $videoId")
-                        return@use
-                    }
-                    val streamingData = rootJson.optJSONObject("streamingData") ?: return@use
-                    val audioCandidates = mutableListOf<Triple<String, Int, String>>() // url, bitrate, mimeType
-
-                    fun collectFromArray(arr: JSONArray?) {
-                        if (arr == null) return
-                        for (i in 0 until arr.length()) {
-                            val fmt = arr.optJSONObject(i) ?: continue
-                            val directUrl = fmt.optString("url", "")
-                            if (directUrl.isBlank()) continue
-                            val mime = fmt.optString("mimeType", "")
-                            if (!mime.startsWith("audio/", ignoreCase = true)) continue
-                            val bitrate = fmt.optInt("averageBitrate", fmt.optInt("bitrate", 0))
-                            audioCandidates.add(Triple(directUrl, bitrate, mime))
+                    val contextObj = JSONObject().apply {
+                        put("client", clientObj)
+                        profile.thirdPartyEmbedUrl?.let { template ->
+                            put("thirdParty", JSONObject().apply {
+                                put("embedUrl", template.format(videoId))
+                            })
                         }
                     }
+                    val payload = JSONObject().apply {
+                        put("context", contextObj)
+                        put("videoId", videoId)
+                        put("contentCheckOk", true)
+                        put("racyCheckOk", true)
+                    }
 
-                    collectFromArray(streamingData.optJSONArray("adaptiveFormats"))
-                    if (audioCandidates.isEmpty()) {
-                        // Fallback to muxed formats if adaptiveFormats had no direct URLs
-                        val muxed = streamingData.optJSONArray("formats")
-                        if (muxed != null) {
-                            for (i in 0 until muxed.length()) {
-                                val fmt = muxed.optJSONObject(i) ?: continue
+                    val reqBuilder = Request.Builder()
+                        .url(playerEndpoint)
+                        .post(payload.toString().toRequestBody(MEDIA_TYPE_JSON))
+                        .header("User-Agent", profile.userAgent)
+                        .header("X-YouTube-Client-Name", profile.clientIdHeader)
+                        .header("X-YouTube-Client-Version", profile.clientVersion)
+                        .header("Origin", "https://www.youtube.com")
+                        .header("Content-Type", "application/json")
+                    visitorData?.let { reqBuilder.header("X-Goog-Visitor-Id", it) }
+
+                    httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                        if (!resp.isSuccessful) {
+                            Log.w(TAG, "Direct player fallback (${profile.label}) HTTP ${resp.code} for $videoId")
+                            return@use
+                        }
+                        val bodyStr = resp.body?.string().orEmpty()
+                        if (bodyStr.isBlank()) return@use
+                        val rootJson = JSONObject(bodyStr)
+                        val playabilityStatus = rootJson.optJSONObject("playabilityStatus")?.optString("status")
+                        if (playabilityStatus != null && !playabilityStatus.equals("OK", ignoreCase = true)) {
+                            Log.w(TAG, "Direct player fallback (${profile.label}) status=$playabilityStatus for $videoId")
+                            if (profile.requiresVisitorData &&
+                                vdAttempt == 0 &&
+                                (playabilityStatus.equals("UNPLAYABLE", ignoreCase = true) ||
+                                    playabilityStatus.equals("LOGIN_REQUIRED", ignoreCase = true))
+                            ) {
+                                retryWithFreshVisitorData = true
+                            }
+                            return@use
+                        }
+                        val streamingData = rootJson.optJSONObject("streamingData") ?: return@use
+                        val audioCandidates = mutableListOf<Triple<String, Int, String>>() // url, bitrate, mimeType
+
+                        fun collectFromArray(arr: JSONArray?) {
+                            if (arr == null) return
+                            for (i in 0 until arr.length()) {
+                                val fmt = arr.optJSONObject(i) ?: continue
                                 val directUrl = fmt.optString("url", "")
-                                if (directUrl.isNotBlank()) {
-                                    audioCandidates.add(Triple(directUrl, fmt.optInt("bitrate", 0), fmt.optString("mimeType", "")))
+                                if (directUrl.isBlank()) continue
+                                val mime = fmt.optString("mimeType", "")
+                                if (!mime.startsWith("audio/", ignoreCase = true)) continue
+                                val bitrate = fmt.optInt("averageBitrate", fmt.optInt("bitrate", 0))
+                                audioCandidates.add(Triple(directUrl, bitrate, mime))
+                            }
+                        }
+
+                        collectFromArray(streamingData.optJSONArray("adaptiveFormats"))
+                        if (audioCandidates.isEmpty()) {
+                            val muxed = streamingData.optJSONArray("formats")
+                            if (muxed != null) {
+                                for (i in 0 until muxed.length()) {
+                                    val fmt = muxed.optJSONObject(i) ?: continue
+                                    val directUrl = fmt.optString("url", "")
+                                    if (directUrl.isNotBlank()) {
+                                        audioCandidates.add(Triple(directUrl, fmt.optInt("bitrate", 0), fmt.optString("mimeType", "")))
+                                    }
                                 }
                             }
                         }
+
+                        if (audioCandidates.isNotEmpty()) {
+                            val preferred = audioCandidates.filter {
+                                it.third.contains("opus", ignoreCase = true) ||
+                                    it.third.contains("mp4a", ignoreCase = true)
+                            }.ifEmpty { audioCandidates }
+
+                            val chosen = when (targetQuality) {
+                                com.myplayer.app.data.preferences.StreamQuality.LOW ->
+                                    preferred.minByOrNull { it.second }
+                                com.myplayer.app.data.preferences.StreamQuality.MEDIUM ->
+                                    preferred.minByOrNull { kotlin.math.abs(it.second - 96_000) }
+                                com.myplayer.app.data.preferences.StreamQuality.HIGH ->
+                                    preferred.maxByOrNull { it.second }
+                            } ?: preferred.first()
+
+                            Log.i(TAG, "Direct player fallback (${profile.label}) succeeded for $videoId (bitrate=${chosen.second})")
+                            return chosen.first
+                        }
                     }
-
-                    if (audioCandidates.isNotEmpty()) {
-                        val preferred = audioCandidates.filter {
-                            it.third.contains("opus", ignoreCase = true) ||
-                                it.third.contains("mp4a", ignoreCase = true)
-                        }.ifEmpty { audioCandidates }
-
-                        val chosen = when (targetQuality) {
-                            com.myplayer.app.data.preferences.StreamQuality.LOW ->
-                                preferred.minByOrNull { it.second }
-                            com.myplayer.app.data.preferences.StreamQuality.MEDIUM ->
-                                preferred.minByOrNull { kotlin.math.abs(it.second - 96_000) }
-                            com.myplayer.app.data.preferences.StreamQuality.HIGH ->
-                                preferred.maxByOrNull { it.second }
-                        } ?: preferred.first()
-
-                        Log.i(TAG, "Direct player fallback (${profile.label}) succeeded for $videoId (bitrate=${chosen.second})")
-                        return chosen.first
-                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Direct player fallback (${profile.label}) failed for $videoId: ${e.message}")
                 }
-            } catch (e: Exception) {
-                Log.w(TAG, "Direct player fallback (${profile.label}) failed for $videoId: ${e.message}")
+                if (!retryWithFreshVisitorData) break
             }
         }
         return null

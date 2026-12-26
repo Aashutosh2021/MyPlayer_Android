@@ -57,7 +57,8 @@ import kotlin.math.min
 @OptIn(UnstableApi::class)
 class NineSecondChunkDataSource(
     private val upstream: DataSource,
-    private val chunkSizeBytes: Long = 3 * 1024 * 1024L // 3 MB chunks cut Range re-opens while keeping YouTube URL renewal smooth
+    private val chunkSizeBytes: Long = 1024 * 1024L, // 1 MB steady-state chunks keep renewal smooth without stalling startup
+    private val initialChunkSizeBytes: Long = 256 * 1024L // 256 KB first chunk delivers first audio frame immediately
 ) : DataSource {
     private var currentDataSpec: DataSpec? = null
     private var currentPosition: Long = 0L
@@ -70,7 +71,7 @@ class NineSecondChunkDataSource(
 
     companion object {
         private const val TAG = "NineSecChunkDS"
-        private const val MAX_CHUNK_RETRIES = 4
+        private const val MAX_CHUNK_RETRIES = 2
         private val CONTENT_RANGE_REGEX = Regex("""bytes\s+\d+-\d+/(\d+)""", RegexOption.IGNORE_CASE)
     }
 
@@ -131,10 +132,11 @@ class NineSecondChunkDataSource(
             C.LENGTH_UNSET.toLong()
         }
 
+        val desiredChunkSize = if (isInitialOpen || currentPosition == 0L) initialChunkSizeBytes else chunkSizeBytes
         val targetChunkLength = if (remainingInStream != C.LENGTH_UNSET.toLong()) {
-            min(chunkSizeBytes, remainingInStream)
+            min(desiredChunkSize, remainingInStream)
         } else {
-            chunkSizeBytes
+            desiredChunkSize
         }
 
         if (targetChunkLength <= 0L) return false
@@ -452,7 +454,7 @@ class MyPlayerDeckFactory @Inject constructor(
         }
 
         val mediaSourceFactory = DefaultMediaSourceFactory(cacheDataSourceFactory, extractorsFactory)
-            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(/* minLoadableRetryCount = */ 6))
+            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(/* minLoadableRetryCount = */ 3))
 
         val accurateAudioMediaCodecSelector = MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
             val decoderInfos = runCatching {
@@ -590,7 +592,7 @@ class MyPlayerDeckFactory @Inject constructor(
 
         val exoPlayer = ExoPlayer.Builder(context, renderersFactory)
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ handleFocus)
-            .setHandleAudioBecomingNoisy(handleStandardFocus)
+            .setHandleAudioBecomingNoisy(isPrimary && handleStandardFocus)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(mediaSourceFactory)
@@ -690,6 +692,7 @@ class MyPlayerDeckFactory @Inject constructor(
 }
 
 object YouTubeUserAgentAligner {
+    private const val UA_VISIONOS = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
     private const val UA_IOS = "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)"
     private const val UA_ANDROID_VR = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
     private const val UA_WEB_OR_EMBED = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
@@ -700,9 +703,10 @@ object YouTubeUserAgentAligner {
             host.contains("youtube.com", ignoreCase = true)
         if (!isYtHost) return null
         return when (clientParam) {
+            "VISIONOS" -> UA_VISIONOS
             "IOS" -> UA_IOS
             "ANDROID_VR" -> UA_ANDROID_VR
-            "TVHTML5_SIMPLY_EMBEDDED_PLAYER", "WEB" -> UA_WEB_OR_EMBED
+            "TVHTML5_SIMPLY_EMBEDDED_PLAYER", "WEB", "WEB_EMBEDDED_PLAYER", "MWEB" -> UA_WEB_OR_EMBED
             else -> null
         }
     }

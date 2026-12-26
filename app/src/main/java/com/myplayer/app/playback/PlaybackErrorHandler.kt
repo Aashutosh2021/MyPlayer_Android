@@ -203,12 +203,7 @@ class PlaybackErrorHandler internal constructor(
                         val router = playbackRouter?.get()
                         if (router != null) {
                             Log.i("PlaybackErrorHandler", "Auto-retry: Attempting PlaybackRouter resolution after 2s delay (videoId=$videoId)")
-                            val success = if (!videoId.isNullOrBlank()) {
-                                val freshUrl = router.resolveFreshStreamUrl(videoId)
-                                if (!freshUrl.isNullOrBlank()) router.retryCurrentTrack() else false
-                            } else {
-                                router.retryCurrentTrack()
-                            }
+                            val success = router.retryCurrentTrack()
 
                             if (success) {
                                 Log.i("PlaybackErrorHandler", "Auto-retry via PlaybackRouter succeeded")

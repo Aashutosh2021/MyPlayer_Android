@@ -361,11 +361,11 @@ class MusicService : MediaLibraryService() {
             // respecting Separate Sound / Simultaneous Playback (`shouldHandleStandardAudioFocus`).
             val handleFocus = audioOutputRouterManager.shouldHandleStandardAudioFocus
             runCatching {
-                outgoing.setAudioAttributes(audioAttributes, /* handleAudioFocus = */ false)
-            }
-            runCatching {
                 incoming.setAudioAttributes(audioAttributes, /* handleAudioFocus = */ handleFocus)
                 incoming.setHandleAudioBecomingNoisy(handleFocus)
+            }
+            runCatching {
+                outgoing.setAudioAttributes(audioAttributes, /* handleAudioFocus = */ false)
             }
 
             // Attach SponsorBlock, AudioOutputRouter & BitPerfect USB route to the newly promoted incoming player
@@ -535,7 +535,8 @@ class MusicService : MediaLibraryService() {
 
             override fun play() {
                 zeroVolumeObserver?.onManualPlaybackAction()
-                if (android.os.SystemClock.elapsedRealtime() - audioFeatureManagers.lastInterceptedSetMediaItemsMs < 1_500L &&
+                if (this@MusicService.player.playWhenReady &&
+                    android.os.SystemClock.elapsedRealtime() - audioFeatureManagers.lastInterceptedSetMediaItemsMs < 1_500L &&
                     audioFeatureManagers.isCrossfading
                 ) {
                     return
@@ -920,6 +921,7 @@ class MusicService : MediaLibraryService() {
                         player.prepare()
                         if (index != C.INDEX_UNSET) player.seekTo(index, pos) else player.seekTo(pos)
                         player.playWhenReady = wasPlaying
+                        if (wasPlaying) player.play()
                     }
                 }
             }

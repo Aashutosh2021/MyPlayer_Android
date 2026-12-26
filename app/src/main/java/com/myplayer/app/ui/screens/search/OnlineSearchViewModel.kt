@@ -196,24 +196,15 @@ class OnlineSearchViewModel @Inject constructor(
                     )
                 }
 
-                val url = innertubeApi.getStreamUrl(song.videoId)
-                if (url != null) {
-                    val playableSong = song.copy(streamUrl = url)
-                    if (contextSongs.isNotEmpty()) {
-                        // Compose the queue in the selected song's context so next track
-                        // continues the vibe, not the next same-title YouTube search result.
-                        val (orderedList, index) = SearchQueueComposer.compose(song, contextSongs)
-                        val playlist = orderedList.map { s ->
-                            if (s.videoId == song.videoId) playableSong else s
-                        }
-                        musicController.playOnlineSongs(playlist, index)
-                        extendQueueWithRadio(song, orderedList.drop(1))
-                    } else {
-                        musicController.playOnlineSong(playableSong)
-                        extendQueueWithRadio(song, emptyList())
-                    }
+                if (contextSongs.isNotEmpty()) {
+                    // Compose the queue in the selected song's context so next track
+                    // continues the vibe, not the next same-title YouTube search result.
+                    val (orderedList, index) = SearchQueueComposer.compose(song, contextSongs)
+                    musicController.playOnlineSongs(orderedList, index)
+                    extendQueueWithRadio(song, orderedList.drop(1))
                 } else {
-                    _errorMessage.value = "Could not resolve stream URL for '${song.title}'"
+                    musicController.playOnlineSong(song)
+                    extendQueueWithRadio(song, emptyList())
                 }
             } catch (e: com.myplayer.app.data.online.YouTubeStreamBlockedException) {
                 _errorMessage.value = com.myplayer.app.playback.userErrorMessage("This track isn't available right now.", e)
@@ -277,20 +268,11 @@ class OnlineSearchViewModel @Inject constructor(
                     )
                 }
 
-                val url = innertubeApi.getStreamUrl(song.videoId)
-                if (url != null) {
-                    val playableSong = song.copy(streamUrl = url)
-                    val baseList = artistSongs.ifEmpty { listOf(song) }
-                    val startIndex = baseList.indexOfFirst { it.videoId == song.videoId }.let { idx ->
-                        if (idx >= 0) idx else 0
-                    }
-                    val playlist = baseList.mapIndexed { idx, s ->
-                        if (idx == startIndex || s.videoId == song.videoId) playableSong else s
-                    }
-                    musicController.playOnlineSongs(playlist, startIndex)
-                } else {
-                    _errorMessage.value = "Could not resolve stream URL for '${song.title}'"
+                val baseList = artistSongs.ifEmpty { listOf(song) }
+                val startIndex = baseList.indexOfFirst { it.videoId == song.videoId }.let { idx ->
+                    if (idx >= 0) idx else 0
                 }
+                musicController.playOnlineSongs(baseList, startIndex)
             } catch (e: com.myplayer.app.data.online.YouTubeStreamBlockedException) {
                 _errorMessage.value = com.myplayer.app.playback.userErrorMessage("This track isn't available right now.", e)
             } catch (e: Exception) {

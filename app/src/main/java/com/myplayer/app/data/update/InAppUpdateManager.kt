@@ -18,6 +18,7 @@ import com.myplayer.app.R
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.FileOutputStream
+import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -81,6 +82,23 @@ class InAppUpdateManager @Inject constructor(
             bytes >= 1_000_000L -> String.format("%.1f MB", bytes / (1024f * 1024f))
             else -> String.format("%.0f KB", bytes / 1024f)
         }
+
+        fun isValidApkZipStructure(
+            file: File,
+            expectedBytes: Long = -1L,
+            minBytes: Long = 100_000L
+        ): Boolean {
+            if (!file.exists() || !file.isFile) return false
+            val length = file.length()
+            if (length < minBytes) return false
+            if (expectedBytes > 0L && length != expectedBytes) return false
+            return runCatching {
+                ZipFile(file).use { zip ->
+                    zip.getEntry("AndroidManifest.xml") != null &&
+                        zip.getEntry("classes.dex") != null
+                }
+            }.getOrDefault(false)
+        }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -110,8 +128,7 @@ class InAppUpdateManager @Inject constructor(
     }
 
     fun getUpdatesDir(): File {
-        val base = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.cacheDir
-        return File(base, "myplayer_updates").apply {
+        return File(context.cacheDir, "myplayer_updates").apply {
             if (!exists()) mkdirs()
         }
     }
@@ -129,16 +146,29 @@ class InAppUpdateManager @Inject constructor(
         return File(getUpdatesDir(), finalName)
     }
 
+    fun isValidDownloadedApk(file: File, expectedBytes: Long = -1L): Boolean {
+        if (!isValidApkZipStructure(file, expectedBytes = expectedBytes)) return false
+        val archiveInfo = runCatching {
+            context.packageManager?.getPackageArchiveInfo(file.absolutePath, 0)
+        }.getOrNull() ?: return false
+        val expectedPkg = context.packageName
+        return expectedPkg.isNullOrBlank() || archiveInfo.packageName == expectedPkg
+    }
+
     /**
-     * Returns true if the APK for [update] is already downloaded and matches the expected size.
+     * Returns true if the APK for [update] is already downloaded and matches the expected size and archive structure.
      */
     fun isDownloaded(update: UpdateInfo): Boolean {
         val target = apkFileFor(update)
+        if (!target.exists()) return false
         if (update.apkUrl?.endsWith(".zip", ignoreCase = true) == true) {
-            return target.exists() && target.length() > 0L
+            return target.length() > 0L
         }
-        if (!target.exists() || target.length() <= 100_000L) return false
-        return update.apkSizeBytes <= 0L || target.length() == update.apkSizeBytes
+        val valid = isValidDownloadedApk(target, expectedBytes = update.apkSizeBytes)
+        if (!valid) {
+            runCatching { target.delete() }
+        }
+        return valid
     }
 
     fun syncExistingDownloadState(update: UpdateInfo) {
@@ -186,6 +216,11 @@ class InAppUpdateManager @Inject constructor(
     fun installApk(apkFile: File, versionName: String = ""): Boolean {
         if (!apkFile.exists()) {
             _downloadState.value = InAppDownloadState.Error("Downloaded APK file not found. Tap to download again.")
+            return false
+        }
+        if (!isValidDownloadedApk(apkFile)) {
+            runCatching { apkFile.delete() }
+            _downloadState.value = InAppDownloadState.Error("Downloaded update file was corrupted. Tap Update to download cleanly.")
             return false
         }
         if (!canInstallPackages()) {
@@ -269,6 +304,13 @@ class InAppUpdateManager @Inject constructor(
                     .header("User-Agent", "MyPlayer-InAppUpdater")
                     .build()
 
+                val expectedApkBytes = if (!isZip) {
+                    update.apkSizeBytes.takeIf { it > 0L } ?: -1L
+                } else {
+                    -1L
+                }
+                var downloadedTotalBytes = expectedApkBytes
+
                 okHttpClient.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
                         throw IllegalStateException("Server returned HTTP ${response.code}")
@@ -277,11 +319,12 @@ class InAppUpdateManager @Inject constructor(
                     val totalBytes = update.apkSizeBytes.takeIf { it > 0L }
                         ?: body.contentLength().takeIf { it > 0L }
                         ?: -1L
+                    downloadedTotalBytes = totalBytes
 
+                    var written = 0L
                     body.byteStream().use { input ->
                         FileOutputStream(tempFile).use { output ->
                             val buffer = ByteArray(64 * 1024)
-                            var written = 0L
                             var lastNotifPercent = -1
 
                             while (isActive) {
@@ -311,6 +354,9 @@ class InAppUpdateManager @Inject constructor(
                             output.flush()
                         }
                     }
+                    if (isActive && totalBytes > 0L && written != totalBytes) {
+                        throw java.io.IOException("Incomplete download ($written of $totalBytes bytes)")
+                    }
                 }
 
                 if (!isActive) return@launch
@@ -339,6 +385,12 @@ class InAppUpdateManager @Inject constructor(
                         tempFile.copyTo(targetApk, overwrite = true)
                         tempFile.delete()
                     }
+                }
+
+                val verifyBytes = if (!isZip && downloadedTotalBytes > 0L) downloadedTotalBytes else -1L
+                if (!isValidDownloadedApk(targetApk, expectedBytes = verifyBytes)) {
+                    runCatching { targetApk.delete() }
+                    throw IllegalStateException("Downloaded APK is corrupted or incomplete. Please try again.")
                 }
 
                 postCompleteNotification(update.versionName, targetApk)
@@ -380,6 +432,12 @@ class InAppUpdateManager @Inject constructor(
             getUpdatesDir().listFiles()?.forEach { file ->
                 if (file.isFile && file.lastModified() < cutoff) {
                     file.delete()
+                }
+            }
+            // Also prune legacy Android/data update directory from pre-vc80 installs
+            context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?.let { extDir ->
+                File(extDir, "myplayer_updates").listFiles()?.forEach { file ->
+                    if (file.isFile) file.delete()
                 }
             }
         }

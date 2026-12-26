@@ -58,12 +58,12 @@ class RenewingDataSource(
 
                 // When resuming a paused stream after screen-off/Doze, Android may have silently
                 // closed the idle TCP socket (invalidCode == null). Reopen once cleanly before failing.
-                if (invalidCode == null && staleSocketRetries < 2) {
+                if (invalidCode == null && staleSocketRetries < 1) {
                     staleSocketRetries++
                     Log.w(TAG, "Stale/dropped network socket on ${url.take(60)}... Retrying open cleanly")
                     runCatching { upstream.close() }
                     try {
-                        Thread.sleep(450L)
+                        Thread.sleep(250L)
                     } catch (_: InterruptedException) {
                         Thread.currentThread().interrupt()
                         throw e

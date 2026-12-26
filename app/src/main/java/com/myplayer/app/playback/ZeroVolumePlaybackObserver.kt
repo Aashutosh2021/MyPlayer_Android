@@ -101,7 +101,7 @@ class ZeroVolumePlaybackObserver(
                 return
             }
             mainHandler.removeCallbacks(evaluateRunnable)
-            mainHandler.postDelayed(evaluateRunnable, 120L)
+            mainHandler.postDelayed(evaluateRunnable, 350L)
         }
     }
 
@@ -110,7 +110,8 @@ class ZeroVolumePlaybackObserver(
             if (intent?.action != ACTION_VOLUME_CHANGED) return
             val stream = intent.getIntExtra(EXTRA_STREAM_TYPE, AudioManager.STREAM_MUSIC)
             if (stream != AudioManager.STREAM_MUSIC) return
-            evaluateCurrentVolume()
+            mainHandler.removeCallbacks(evaluateRunnable)
+            mainHandler.postDelayed(evaluateRunnable, 350L)
         }
     }
 

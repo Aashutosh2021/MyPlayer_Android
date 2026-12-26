@@ -96,6 +96,7 @@ class MusicController @Inject constructor(
 
     // Online playback recovery & bounded retry state
     private val onlineRetryCount = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val playbackActionToken = java.util.concurrent.atomic.AtomicLong(0L)
     private var activeRecoveryJob: Job? = null
     private var bufferingWatchdogJob: Job? = null
 
@@ -1091,6 +1092,7 @@ class MusicController @Inject constructor(
 
     fun playSongs(songs: List<SongEntity>, startIndex: Int = 0) {
         if (songs.isEmpty()) return
+        playbackActionToken.incrementAndGet()
         stopAuxiliaryAudioForManualSwitch()
         cancelActiveRecovery("playSongs")
         isNavigatingHistory = false
@@ -1225,6 +1227,7 @@ class MusicController @Inject constructor(
 
     fun playOnlineSongs(songs: List<OnlineSong>, startIndex: Int = 0) {
         if (songs.isEmpty()) return
+        playbackActionToken.incrementAndGet()
         stopAuxiliaryAudioForManualSwitch()
         cancelActiveRecovery("playOnlineSongs")
         isNavigatingHistory = false
@@ -1366,6 +1369,7 @@ class MusicController @Inject constructor(
 
     fun playDownloadedSongs(songs: List<DownloadedSongEntity>, startIndex: Int = 0) {
         if (songs.isEmpty()) return
+        playbackActionToken.incrementAndGet()
         val entities = songs.map { d ->
             SongEntity(
                 id = d.id,
@@ -1420,6 +1424,7 @@ class MusicController @Inject constructor(
     }
 
     fun play() {
+        playbackActionToken.incrementAndGet()
         if (syncPlaybackInterceptor?.onResumeRequested() == true) {
             return
         }
@@ -1688,6 +1693,7 @@ class MusicController @Inject constructor(
     // ── PlaybackRouterDelegate Implementation ──────────────────────────────────
 
     override fun playMediaItems(mediaItems: List<MediaItem>, startIndex: Int) {
+        playbackActionToken.incrementAndGet()
         runOnApplicationThread { controller ->
             if (startIndex >= 0 && startIndex < mediaItems.size) {
                 val userRepeat = playbackStateManager.repeatMode.value
@@ -1763,6 +1769,7 @@ class MusicController @Inject constructor(
         onPrepared: () -> Unit = {},
         onError: ((PlaybackException) -> Unit)? = null
     ) {
+        playbackActionToken.incrementAndGet()
         runOnApplicationThread { controller ->
             if (startIndex >= 0 && startIndex < mediaItems.size) {
                 controller.setMediaItems(mediaItems, startIndex, startPositionMs)
@@ -1849,6 +1856,7 @@ class MusicController @Inject constructor(
     }
 
     fun startPreparedSyncPlayback(positionMs: Long = 0L) {
+        playbackActionToken.incrementAndGet()
         runOnApplicationThread { controller ->
             if (positionMs > 0L && Math.abs(controller.currentPosition - positionMs) > 1000L) {
                 controller.seekTo(positionMs)
@@ -1895,13 +1903,16 @@ class MusicController @Inject constructor(
         if (audioFeatureManagers.shouldKeepOutgoingPlayingOnResolve) {
             return
         }
+        val resolveToken = playbackActionToken.incrementAndGet()
         // Keep machine state as RESOLVING BEFORE pausing ExoPlayer so MusicService retains
         // its WakeLock, WifiLock, and foreground priority while resolving online streams with screen off!
         playbackStateManager.updateMachineState(PlaybackMachineState.RESOLVING)
-        Handler(Looper.getMainLooper()).post {
-            try {
-                mediaController?.pause()
-            } catch (_: Exception) {}
+        runOnApplicationThread { controller ->
+            if (playbackActionToken.get() == resolveToken &&
+                playbackStateManager.playbackMachineState.value == PlaybackMachineState.RESOLVING
+            ) {
+                runCatching { controller.pause() }
+            }
         }
         playbackStateManager.updatePlayingState(false)
         playbackStateManager.updatePosition(0L)

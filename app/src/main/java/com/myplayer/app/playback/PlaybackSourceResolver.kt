@@ -222,18 +222,25 @@ class PlaybackSourceResolver @Inject constructor(
 
     suspend fun resolveFreshStreamUrl(
         videoId: String,
-        setCustomError: ((String) -> Unit)? = null
+        setCustomError: ((String) -> Unit)? = null,
+        excludedClients: Set<String> = emptySet()
     ): String? {
         streamUrlTimestamps.remove(videoId)
-        return resolveOnlineStream(videoId, setCustomError = setCustomError, forceRefresh = true)
+        return resolveOnlineStream(
+            videoId,
+            setCustomError = setCustomError,
+            forceRefresh = true,
+            excludedClients = excludedClients
+        )
     }
 
     fun renewExpiredUrlBlocking(failedUrl: String): String? {
         val videoId = urlToVideoId[failedUrl] ?: innertubeApi.findVideoIdForUrl(failedUrl) ?: return null
+        val failedClient = runCatching { android.net.Uri.parse(failedUrl).getQueryParameter("c") }.getOrNull()
         innertubeApi.invalidateCachedStreamUrl(videoId)
         streamUrlTimestamps.remove(videoId)
         val fresh = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
-            resolveFreshStreamUrl(videoId)
+            resolveFreshStreamUrl(videoId, excludedClients = setOfNotNull(failedClient))
         }
         if (!fresh.isNullOrBlank()) {
             urlToVideoId[fresh] = videoId
@@ -260,7 +267,8 @@ class PlaybackSourceResolver @Inject constructor(
         videoId: String,
         setCustomError: ((String) -> Unit)? = null,
         forceRefresh: Boolean = false,
-        updateQualityState: Boolean = true
+        updateQualityState: Boolean = true,
+        excludedClients: Set<String> = emptySet()
     ): String? {
         _isResolving.value = true
         try {
@@ -291,7 +299,7 @@ class PlaybackSourceResolver @Inject constructor(
             Log.d("PlaybackSourceResolver", "Resolving stream URL for videoId: $videoId (quality=${targetQuality.name}, forceRefresh=$forceRefresh)")
             // Bounded retry with short backoff so transient Doze / screen-off socket hiccups
             // recover automatically instead of immediately failing with a stream error.
-            val retryDelaysMs = longArrayOf(0L, 1_200L, 2_500L)
+            val retryDelaysMs = longArrayOf(0L, 450L)
             var streamUrl: String? = null
             for (attempt in retryDelaysMs.indices) {
                 val backoff = retryDelaysMs[attempt]
@@ -305,7 +313,8 @@ class PlaybackSourceResolver @Inject constructor(
                         innertubeApi.getStreamUrl(
                             videoId,
                             targetQuality = targetQuality,
-                            forceRefresh = attemptForceRefresh
+                            forceRefresh = attemptForceRefresh,
+                            excludedClients = excludedClients
                         )
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
