@@ -124,7 +124,8 @@ object SongContextClassifier {
     // ---- mood / genre lexicons (token-matched, so "dj" no longer matches "adjust") ----
     private val HAPPY_KW = norm(
         "happy", "khushi", "khush", "celebration", "feel good", "upbeat", "positive", "masti", "zindagi",
-        "dhamaal", "balle", "gallan", "jashn", "mauj", "dhoom", "badtameez", "swag"
+        "dhamaal", "balle", "gallan", "jashn", "mauj", "dhoom", "badtameez", "swag",
+        "energetic", "energize", "hype", "banger"
     )
     private val PARTY_KW = norm(
         "party", "dance", "naach", "nacho", "club", "dj", "remix", "edm", "bass", "disco", "groove", "rave",
@@ -133,11 +134,16 @@ object SongContextClassifier {
     )
     private val SAD_KW = norm(
         "sad", "heartbreak", "heart break", "broken", "cry", "alone", "pain", "lonely", "bewafa", "dard",
-        "judaai", "judai", "tanha", "tanhai", "alvida", "aansu", "gham", "toota", "bichad", "bichhad"
+        "judaai", "judai", "tanha", "tanhai", "alvida", "aansu", "gham", "toota", "bichad", "bichhad",
+        "khairiyat", "channa mereya", "tum hi ho", "bekhayali", "agar tum saath", "mann bharrya",
+        "pachtaoge", "filhall", "zaroori tha", "hamdard", "bhula diya", "yaad", "yaadein", "rona"
     )
     private val ROMANTIC_KW = norm("romantic", "love", "pyar", "pyaar", "ishq", "dil", "sajan", "junoon", "valentine")
     private val CHILL_KW = norm("chill", "lofi", "lo-fi", "relax", "calm", "sleep", "ambient", "soft", "peace")
-    private val WORKOUT_KW = norm("workout", "gym", "fitness", "energy", "power", "motivation", "beast", "training", "pump")
+    private val WORKOUT_KW = norm(
+        "workout", "gym", "fitness", "energy", "power", "motivation", "beast", "training", "pump",
+        "energetic", "energize", "hype", "banger"
+    )
     private val FOCUS_KW = norm("focus", "study", "concentration", "instrumental", "binaural", "deep work")
 
     private val UPBEAT = setOf("happy", "party", "workout")
@@ -213,6 +219,31 @@ object SongContextClassifier {
             language = languageOf(title, artist, album),
             mood = moodOf(all),
             genre = genreOf(all, artist)
+        )
+    }
+
+    /** Maps a user-chosen category/mood/genre label to its pure target context (no user taste). */
+    fun analyzeCategory(category: String): SongContext {
+        val clean = category.trim().lowercase()
+        if (clean.isEmpty() || clean == "all") return SongContext()
+        val base = analyze(clean, "", "")
+        val mappedMood = when {
+            clean == "energize" || clean == "energetic" || clean == "feel good" || clean == "discoveries" ->
+                setOf("happy", "party", "workout")
+            clean == "party" -> setOf("party", "happy")
+            clean == "workout" || clean == "gym" -> setOf("workout", "party")
+            clean == "chill" || clean == "relax" || clean == "acoustic chill" ||
+                clean == "sleep" || clean == "late night" ->
+                setOf("chill", "focus")
+            clean == "focus" || clean == "deep focus" -> setOf("focus", "chill")
+            clean == "sad" || clean == "heartbreak" -> setOf("sad")
+            clean == "romance" || clean == "love" -> setOf("romantic")
+            else -> emptySet()
+        }
+        return SongContext(
+            language = base.language,
+            mood = base.mood + mappedMood,
+            genre = base.genre
         )
     }
 

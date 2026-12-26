@@ -1306,14 +1306,8 @@ class InnertubeApi(
         preferredGenres: Set<String> = emptySet(),
         preferredArtists: Set<String> = emptySet()
     ): String {
-        val base = genreTitle.trim().lowercase()
-        if (preferredLanguages.isEmpty() && preferredGenres.isEmpty() && preferredArtists.isEmpty()) {
-            return "${base}__in_mix"
-        }
-        val langKey = preferredLanguages.map { it.trim().lowercase() }.sorted().joinToString(",")
-        val genreKey = preferredGenres.map { it.trim().lowercase() }.sorted().joinToString(",")
-        val artistKey = preferredArtists.map { it.trim().lowercase() }.sorted().take(4).joinToString(",")
-        return "${base}__l=${langKey}__g=${genreKey}__a=${artistKey}"
+        // Categories are strictly separated from user taste; cache solely by category title.
+        return genreTitle.trim().lowercase()
     }
 
     fun getCachedGenreShelves(
@@ -1505,34 +1499,26 @@ class InnertubeApi(
                 } ?: emptyList()
             }
 
-            val tasteAndIndianDeferred = async {
+            val indianCategoryDeferred = async {
                 kotlinx.coroutines.withTimeoutOrNull(9_000L) {
-                    buildPersonalizedAndIndianShelvesForGenre(
-                        genreTitle = genreTitle,
-                        preferredLanguages = preferredLanguages,
-                        preferredGenres = preferredGenres,
-                        preferredArtists = preferredArtists
-                    )
+                    buildPureIndianCategoryShelf(genreTitle = genreTitle)
                 } ?: emptyList()
             }
 
-            nativeDeferred.await() to tasteAndIndianDeferred.await()
+            nativeDeferred.await() to indianCategoryDeferred.await()
         }
 
-        // Interleave 50% User Taste & Bollywood/Indian shelves with 50% Global/YouTube Music shelves
+        // Show official YouTube Music category shelves first, followed by pure Indian category shelf (no user taste mixed in).
         val merged = mutableListOf<ExploreGenreShelf>()
         val seenTitles = HashSet<String>()
-        val maxLen = maxOf(personalizedShelves.size, globalShelves.size)
-        for (i in 0 until maxLen) {
-            personalizedShelves.getOrNull(i)?.let { shelf ->
-                if (shelf.items.isNotEmpty() && seenTitles.add(shelf.title.lowercase())) {
-                    merged.add(shelf)
-                }
+        globalShelves.forEach { shelf ->
+            if (shelf.items.isNotEmpty() && seenTitles.add(shelf.title.lowercase())) {
+                merged.add(shelf)
             }
-            globalShelves.getOrNull(i)?.let { shelf ->
-                if (shelf.items.isNotEmpty() && seenTitles.add(shelf.title.lowercase())) {
-                    merged.add(shelf)
-                }
+        }
+        personalizedShelves.forEach { shelf ->
+            if (shelf.items.isNotEmpty() && seenTitles.add(shelf.title.lowercase())) {
+                merged.add(shelf)
             }
         }
 
@@ -1583,44 +1569,16 @@ class InnertubeApi(
     }
 
     /**
-     * Builds Bollywood/Indian + 50% User Music Taste shelves for any Mood/Genre (e.g., Chill, Workout, Commute)
-     * so opening a genre never shows only Hollywood/English playlists.
+     * Builds a pure category-specific Bollywood/Indian shelf without mixing in user taste,
+     * favorite artists, or previously selected genres.
      */
-    private suspend fun buildPersonalizedAndIndianShelvesForGenre(
-        genreTitle: String,
-        preferredLanguages: Set<String>,
-        preferredGenres: Set<String>,
-        preferredArtists: Set<String>
+    private suspend fun buildPureIndianCategoryShelf(
+        genreTitle: String
     ): List<ExploreGenreShelf> = kotlinx.coroutines.coroutineScope {
         val cleanGenre = genreTitle.trim()
         val lower = cleanGenre.lowercase()
 
-        // 1. User Music Taste shelf specs (uses user's selected languages, artists & genres)
-        val userLangs = preferredLanguages.map { it.trim() }.filter { it.isNotBlank() }
-        val userArtists = preferredArtists.map { it.trim() }.filter { it.isNotBlank() }
-        val userGenres = preferredGenres.map { it.trim() }.filter { it.isNotBlank() }
-
-        val tasteSpecs = mutableListOf<Pair<String, String>>()
-        userArtists.take(2).forEach { artist ->
-            tasteSpecs.add("$artist • $cleanGenre" to "$artist $cleanGenre songs")
-        }
-        userLangs.take(2).forEach { lang ->
-            tasteSpecs.add("$lang $cleanGenre Mix" to "$lang $cleanGenre hits songs")
-        }
-        userGenres.firstOrNull { !it.equals(cleanGenre, ignoreCase = true) }?.let { favGenre ->
-            val langPrefix = userLangs.firstOrNull() ?: "Hindi"
-            tasteSpecs.add("$favGenre x $cleanGenre" to "$langPrefix $favGenre $cleanGenre songs")
-        }
-        // Ensure at least 3 rich cards in the Taste shelf even if user hasn't picked many preferences yet
-        if (tasteSpecs.size < 3) {
-            val primaryLang = userLangs.firstOrNull() ?: "Bollywood Hindi"
-            tasteSpecs.add("$primaryLang $cleanGenre Picks" to "$primaryLang $cleanGenre playlist songs")
-        }
-        if (tasteSpecs.size < 4) {
-            tasteSpecs.add("Desi $cleanGenre Essentials" to "Indian $cleanGenre songs mix")
-        }
-
-        // 2. Bollywood & Indian shelf specs tailored to the exact mood/genre
+        // Bollywood & Indian shelf specs tailored strictly to the requested mood/genre
         val bollywoodSpecs: List<Pair<String, String>> = when {
             "workout" in lower || "gym" in lower -> listOf(
                 "Bollywood Gym Beast" to "Bollywood workout gym high energy hindi songs",
@@ -1672,20 +1630,9 @@ class InnertubeApi(
             )
         }
 
-        val tasteLabel = if (userLangs.isNotEmpty() || userArtists.isNotEmpty() || userGenres.isNotEmpty()) {
-            "Matched to Your Taste • $cleanGenre"
-        } else {
-            "For You • Indian $cleanGenre"
-        }
-
-        val shelf1Deferred = async {
-            buildCuratedPlaylistShelf(cleanGenre, tasteLabel, tasteSpecs.distinctBy { it.first }.take(4))
-        }
-        val shelf2Deferred = async {
+        listOfNotNull(
             buildCuratedPlaylistShelf(cleanGenre, "Bollywood & Indian $cleanGenre", bollywoodSpecs)
-        }
-
-        listOfNotNull(shelf1Deferred.await(), shelf2Deferred.await())
+        )
     }
 
     /**

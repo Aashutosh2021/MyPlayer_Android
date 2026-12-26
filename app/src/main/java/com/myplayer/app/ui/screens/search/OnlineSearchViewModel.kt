@@ -33,7 +33,8 @@ class OnlineSearchViewModel @Inject constructor(
     val musicController: MusicController,
     private val musicRepository: MusicRepository,
     private val playedSongHistoryDao: PlayedSongHistoryDao,
-    val artistSearchRepository: ArtistSearchRepository
+    val artistSearchRepository: ArtistSearchRepository,
+    private val recommendationCoordinator: com.myplayer.app.data.recommendation.RecommendationCoordinator
 ) : ViewModel() {
 
     private val _query = MutableStateFlow("")
@@ -177,6 +178,7 @@ class OnlineSearchViewModel @Inject constructor(
     }
 
     fun playSongFromSearch(song: OnlineSong, contextSongs: List<OnlineSong> = emptyList()) {
+        recommendationCoordinator.setActiveCategory(null)
         persistCurrentQueryIfNeeded()
         viewModelScope.launch {
             _isLoadingStream.value = song.videoId
@@ -249,8 +251,21 @@ class OnlineSearchViewModel @Inject constructor(
      * exact song list order (no SearchQueueComposer reordering and no YouTube Radio replacement),
      * so the next song is always the next song in the Artist Hub list.
      */
+    /** Plays a pure category/mood/genre list without SearchQueueComposer or YouTube Radio mixing. */
+    fun playCategorySongs(songs: List<OnlineSong>, startIndex: Int, category: String) {
+        if (songs.isEmpty()) return
+        radioExtensionJob?.cancel()
+        recommendationCoordinator.setActiveCategory(category)
+        val clampedIndex = startIndex.coerceIn(0, songs.size - 1)
+        val mapped = songs.map { s ->
+            if (s.streamUrl.isNullOrBlank()) s.copy(streamUrl = "online://${s.videoId}") else s
+        }
+        musicController.playOnlineSongs(mapped, clampedIndex)
+    }
+
     fun playSongFromArtistHub(song: OnlineSong, artistSongs: List<OnlineSong>) {
         radioExtensionJob?.cancel()
+        recommendationCoordinator.setActiveCategory(null)
         viewModelScope.launch {
             _isLoadingStream.value = song.videoId
             try {

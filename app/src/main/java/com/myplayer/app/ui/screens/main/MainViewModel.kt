@@ -23,7 +23,9 @@ class MainViewModel @Inject constructor(
     private val downloadRepository: DownloadRepository,
     private val innertubeApi: InnertubeApi,
     private val audioPlaybackStore: com.myplayer.app.data.preferences.AudioPlaybackStore,
-    private val settingsDataStore: com.myplayer.app.data.local.datastore.SettingsDataStore
+    private val settingsDataStore: com.myplayer.app.data.local.datastore.SettingsDataStore,
+    private val aiModel: com.myplayer.app.data.recommendation.ai.OnDeviceMusicAiModel,
+    private val recommendationCoordinator: com.myplayer.app.data.recommendation.RecommendationCoordinator
 ) : ViewModel() {
 
     init {
@@ -66,9 +68,16 @@ class MainViewModel @Inject constructor(
     val playbackError = musicController.playbackError
     fun clearPlaybackError() = musicController.clearPlaybackError()
 
-    fun playSong(song: com.myplayer.app.data.repository.PlayableSong) = musicController.playSong(song)
-    fun playPlaylist(songs: List<com.myplayer.app.data.repository.PlayableSong>, startIndex: Int) = musicController.playPlaylist(songs, startIndex)
+    fun playSong(song: com.myplayer.app.data.repository.PlayableSong) {
+        recommendationCoordinator.setActiveCategory(null)
+        musicController.playSong(song)
+    }
+    fun playPlaylist(songs: List<com.myplayer.app.data.repository.PlayableSong>, startIndex: Int) {
+        recommendationCoordinator.setActiveCategory(null)
+        musicController.playPlaylist(songs, startIndex)
+    }
     fun playOnlineTrackById(videoId: String, title: String? = null, artist: String? = null) {
+        recommendationCoordinator.setActiveCategory(null)
         val cleanId = videoId.trim()
         if (cleanId.isBlank()) return
         if (!title.isNullOrBlank()) {
@@ -98,6 +107,7 @@ class MainViewModel @Inject constructor(
     }
 
     fun playExternalYouTubePlaylist(playlistId: String) {
+        recommendationCoordinator.setActiveCategory(null)
         val clean = playlistId.trim()
         if (clean.isBlank()) return
         viewModelScope.launch {
@@ -117,6 +127,7 @@ class MainViewModel @Inject constructor(
     }
 
     fun searchAndPlayExternalQuery(query: String) {
+        recommendationCoordinator.setActiveCategory(null)
         val clean = query.trim()
         if (clean.isBlank()) return
         viewModelScope.launch {
@@ -129,6 +140,7 @@ class MainViewModel @Inject constructor(
     }
 
     fun playLocalAudioUri(context: android.content.Context, uriString: String) {
+        recommendationCoordinator.setActiveCategory(null)
         val clean = uriString.trim()
         if (clean.isBlank()) return
         viewModelScope.launch {
@@ -195,6 +207,38 @@ class MainViewModel @Inject constructor(
     fun playNextInQueue(index: Int) = musicController.playNextInQueue(index)
     fun playPause() = musicController.playPause()
     fun skipToNext() = musicController.skipToNext()
+
+    /** Switches playback to a pure category queue when triggered from the Vibe-Check popup. */
+    fun switchVibeFromPopup(category: com.myplayer.app.ui.myplayer.MyPlayerVibeCategory) {
+        val targetCategory = category.targetSwitchCategory()
+        if (targetCategory == null) {
+            skipToNext()
+            return
+        }
+        recommendationCoordinator.setActiveCategory(targetCategory)
+        viewModelScope.launch {
+            val recos = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { aiModel.generateCategoryRecommendations(targetCategory, limit = 35) }
+                    .getOrDefault(emptyList())
+            }
+            if (recos.isNotEmpty()) {
+                val onlineSongs = recos.map { song ->
+                    OnlineSong(
+                        videoId = song.videoId,
+                        title = song.title,
+                        artist = song.artist,
+                        thumbnailUrl = song.thumbnailUrl,
+                        durationMs = song.durationMs,
+                        durationText = "${song.durationMs / 60000}:${"%02d".format((song.durationMs % 60000) / 1000)}",
+                        streamUrl = "online://${song.videoId}"
+                    )
+                }
+                musicController.playOnlineSongs(onlineSongs, 0)
+            } else {
+                skipToNext()
+            }
+        }
+    }
     fun skipToPrevious() = musicController.skipToPrevious()
     fun seekTo(positionMs: Long) = musicController.seekTo(positionMs)
     fun startSleepTimer(minutes: Int) = musicController.startSleepTimer(

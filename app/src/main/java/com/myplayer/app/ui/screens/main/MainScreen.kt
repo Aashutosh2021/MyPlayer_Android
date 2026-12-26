@@ -327,7 +327,7 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
         com.myplayer.app.ui.myplayer.MyPlayerVibeCheckPopupDialog(
             event = event,
             onDismiss = { com.myplayer.app.ui.myplayer.MyPlayerVibeCheckManager.dismissPopup() },
-            onSwitchVibeClick = { viewModel.skipToNext() }
+            onSwitchVibeClick = { viewModel.switchVibeFromPopup(event.category) }
         )
     }
 

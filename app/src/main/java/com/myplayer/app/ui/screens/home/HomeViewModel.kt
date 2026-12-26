@@ -93,8 +93,7 @@ class HomeViewModel @Inject constructor(
         _showTasteOnboarding.value = false
         viewModelScope.launch(Dispatchers.IO) {
             aiModel.saveUserTasteProfile(languages, genres, artists)
-            _categoryRecommendations.value = emptyMap()
-            // Refresh BOTH Home feed and World Trending Hotlist according to new taste!
+            // Refresh Home feed and World Trending Hotlist according to new taste (keep pure category lists isolated)
             launch { refreshAiRecommendations() }
             launch { refreshTrendingMusic() }
         }
@@ -266,7 +265,6 @@ class HomeViewModel @Inject constructor(
                 shouldRefresh = true
             }
             if (shouldRefresh) {
-                _categoryRecommendations.value = emptyMap()
                 refreshAiRecommendations()
             }
         }
@@ -292,6 +290,10 @@ class HomeViewModel @Inject constructor(
                     aiTrainingJob?.cancel()
                     aiTrainingJob = viewModelScope.launch(Dispatchers.IO) {
                         delay(4_000L)
+                        // Keep explicit category playback completely separate from user taste learning.
+                        if (recommendationCoordinator.getActiveCategory() != null) {
+                            return@launch
+                        }
 
                         aiModel.onSongTransition(
                             videoId = playedId,
@@ -325,7 +327,6 @@ class HomeViewModel @Inject constructor(
                                     if (newYtRecos.isNotEmpty()) updatedRecos = true
                                 }
                                 if (updatedRecos) {
-                                    _categoryRecommendations.value = emptyMap()
                                     refreshAiRecommendations()
                                 }
                             }
@@ -407,9 +408,8 @@ class HomeViewModel @Inject constructor(
                         }
                     }
                 }
-                // 3. Clear cached mood/category lists and re-fetch active category if needed
+                // 3. Re-fetch AI feed and active pure category if open (no taste mixed into category)
                 val activeCategory = selectedCategory.value
-                _categoryRecommendations.value = emptyMap()
                 val aiJob = launch { refreshAiRecommendations(forceRefresh = true, manageLoadingState = false) }
                 val categoryJob = if (activeCategory != "All") {
                     launch {
@@ -517,7 +517,7 @@ class HomeViewModel @Inject constructor(
                 }
             }
             if (songsToPlay.isNotEmpty()) {
-                playRecommendedSongs(songsToPlay, 0)
+                playCategoryRecommendations(songsToPlay, 0, category)
                 withContext(Dispatchers.Main) {
                     onStartPlaying()
                 }
@@ -532,6 +532,7 @@ class HomeViewModel @Inject constructor(
     }
 
     fun playSong(songs: List<SongEntity>, startIndex: Int) {
+        recommendationCoordinator.setActiveCategory(null)
         musicController.playSongs(songs, startIndex)
         val song = songs.getOrNull(startIndex) ?: return
         viewModelScope.launch(Dispatchers.IO) {
@@ -547,8 +548,49 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch { repository.toggleFavorite(com.myplayer.app.data.repository.PlayableSong.Local(song), isCurrentlyFavorite) }
     }
 
+    /** Plays a pure category queue without SearchQueueComposer/YouTube Radio overwrite or user taste lock. */
+    fun playCategoryRecommendations(
+        songs: List<RecommendationSong>,
+        startIndex: Int = 0,
+        category: String
+    ) {
+        if (songs.isEmpty()) return
+        val clampedIndex = startIndex.coerceIn(0, songs.size - 1)
+        val onlineSongs = songs.map { song ->
+            OnlineSong(
+                videoId = song.videoId,
+                title = song.title,
+                artist = song.artist,
+                thumbnailUrl = song.thumbnailUrl,
+                durationMs = song.durationMs,
+                durationText = "${song.durationMs / 60000}:${"%02d".format((song.durationMs % 60000) / 1000)}",
+                streamUrl = "online://${song.videoId}"
+            )
+        }
+        playCategoryOnlineSongs(onlineSongs, clampedIndex, category)
+    }
+
+    fun playCategoryOnlineSongs(
+        songs: List<OnlineSong>,
+        startIndex: Int = 0,
+        category: String
+    ) {
+        if (songs.isEmpty()) return
+        homeRadioExtendJob?.cancel()
+        recommendationCoordinator.setActiveCategory(category)
+        val clampedIndex = startIndex.coerceIn(0, songs.size - 1)
+        val mapped = songs.map { song ->
+            if (song.streamUrl.isNullOrBlank()) song.copy(streamUrl = "online://${song.videoId}") else song
+        }
+        musicController.playOnlineSongs(mapped, clampedIndex)
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.addRecentHistory(mapped[clampedIndex].videoId)
+        }
+    }
+
     fun playRecommendedSongs(songs: List<RecommendationSong>, startIndex: Int = 0) {
         if (songs.isEmpty()) return
+        recommendationCoordinator.setActiveCategory(null)
         val clampedIndex = startIndex.coerceIn(0, songs.size - 1)
         val onlineSongs = songs.map { song ->
             OnlineSong(
@@ -565,6 +607,7 @@ class HomeViewModel @Inject constructor(
     }
 
     fun playDeveloperPlaylist(songs: List<OnlineSong>, startIndex: Int = 0) {
+        recommendationCoordinator.setActiveCategory(null)
         val playable = songs.filter { it.videoId.isNotBlank() }.map { song ->
             if (song.streamUrl.isNullOrBlank()) {
                 song.copy(streamUrl = "online://${song.videoId}")
@@ -582,6 +625,7 @@ class HomeViewModel @Inject constructor(
 
     fun playOnlineSongs(songs: List<OnlineSong>, startIndex: Int = 0) {
         if (songs.isEmpty()) return
+        recommendationCoordinator.setActiveCategory(null)
         val clampedIndex = startIndex.coerceIn(0, songs.size - 1)
         val mapped = songs.map { song ->
             if (song.streamUrl.isNullOrBlank()) {

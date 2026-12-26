@@ -106,9 +106,9 @@ fun OnlineSearchScreen(
                     bottomPadding = 32.dp,
                     onBack = { selectedGenreOrMood = null },
                     onPlaySongs = { songs, startIndex ->
-                        val target = songs.getOrNull(startIndex) ?: songs.firstOrNull()
-                        if (target != null) {
-                            viewModel.playSongFromSearch(target, songs)
+                        val activeGenre = selectedGenreOrMood
+                        if (!activeGenre.isNullOrBlank() && songs.isNotEmpty()) {
+                            viewModel.playCategorySongs(songs, startIndex, activeGenre)
                             selectedGenreOrMood = null
                             onNavigateToNowPlaying()
                         }

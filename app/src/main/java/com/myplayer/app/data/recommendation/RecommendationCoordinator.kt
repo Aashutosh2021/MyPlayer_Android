@@ -84,6 +84,18 @@ open class RecommendationCoordinator internal constructor(
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val autoplayMutex = kotlinx.coroutines.sync.Mutex()
+    @Volatile private var activeCategory: String? = null
+
+    fun getActiveCategory(): String? = activeCategory
+
+    fun setActiveCategory(category: String?) {
+        val next = category?.trim()?.takeIf { it.isNotBlank() && !it.equals("All", ignoreCase = true) }
+        if (next != activeCategory) {
+            activeCategory = next
+            queueManager.clearQueue()
+            recommendationManager.reset()
+        }
+    }
 
     init {
         // Collect playback events to seed recommendations and drive safe autoplay
@@ -100,11 +112,15 @@ open class RecommendationCoordinator internal constructor(
                 Log.d(TAG, "PlaybackStarted event: ${event.songId} (${event.title})")
                 // Mark accepted in queue history if it was a recommendation
                 queueManager.acceptSong(event.songId)
+                val currentCategory = activeCategory
                 val seed = RecommendationSeed(
                     songId = event.songId,
                     title = event.title,
                     artist = event.artist,
-                    source = if (event.isOnline) "youtube" else "local"
+                    genre = currentCategory.orEmpty(),
+                    mood = currentCategory.orEmpty(),
+                    source = if (event.isOnline) "youtube" else "local",
+                    categoryLocked = !currentCategory.isNullOrBlank()
                 )
                 startRecommendationSession(seed)
             }

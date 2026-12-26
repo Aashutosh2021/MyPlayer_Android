@@ -10,7 +10,8 @@ data class RecommendationSeed(
     val mood: String = "",
     val year: Int = 0,
     val durationMs: Long = 0,
-    val source: String = "unknown"
+    val source: String = "unknown",
+    val categoryLocked: Boolean = false
 ) {
     companion object {
         val ColdStartSeed = RecommendationSeed(

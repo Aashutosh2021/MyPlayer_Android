@@ -1046,7 +1046,7 @@ fun HomeScreen(
                     if (recommendations.isNotEmpty()) {
                         Button(
                             onClick = {
-                                viewModel.playRecommendedSongs(recommendations, 0)
+                                viewModel.playCategoryRecommendations(recommendations, 0, selectedCategory)
                                 onNavigateToNowPlaying()
                             },
                             colors = ButtonDefaults.buttonColors(
@@ -1227,7 +1227,7 @@ fun HomeScreen(
                                 isPlaying = currentSong?.videoId == reco.videoId || currentSong?.id == reco.videoId,
                                 modifier = Modifier.carouselSlidePop(catRecoState, index),
                                 onClick = {
-                                    viewModel.playRecommendedSongs(recommendations, index)
+                                    viewModel.playCategoryRecommendations(recommendations, index, selectedCategory)
                                     onNavigateToNowPlaying()
                                 }
                             )
@@ -1264,7 +1264,7 @@ fun HomeScreen(
                         song = reco,
                         isPlaying = currentSong?.videoId == reco.videoId || currentSong?.id == reco.videoId,
                         onClick = {
-                            viewModel.playRecommendedSongs(recommendations, index)
+                            viewModel.playCategoryRecommendations(recommendations, index, selectedCategory)
                             onNavigateToNowPlaying()
                         }
                     )

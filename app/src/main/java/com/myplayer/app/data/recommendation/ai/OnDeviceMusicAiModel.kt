@@ -75,6 +75,129 @@ class OnDeviceMusicAiModel @Inject constructor(
             return (items.drop(offset) + items.take(offset)).take(count)
         }
 
+        /** Pure category search queries — zero user artists, genres, or taste history mixed in. */
+        fun buildPureCategoryQueries(category: String): List<String> {
+            val clean = category.trim()
+            return when (clean.lowercase(Locale.ROOT)) {
+                "energize", "energetic", "feel good" -> listOf(
+                    "energetic upbeat high energy hit songs",
+                    "best energetic dance workout songs playlist",
+                    "bollywood energetic upbeat party hit songs"
+                )
+                "chill", "relax", "acoustic chill" -> listOf(
+                    "chill relaxing lofi acoustic songs",
+                    "best chill calm vibes playlist",
+                    "hindi chill acoustic lofi songs"
+                )
+                "sad", "heartbreak" -> listOf(
+                    "sad heartbreak emotional songs",
+                    "best sad emotional songs playlist",
+                    "hindi sad emotional heartbreak songs"
+                )
+                "party" -> listOf(
+                    "party dance club hit songs",
+                    "best dance party banger playlist",
+                    "bollywood punjabi party dance hits"
+                )
+                "workout", "gym" -> listOf(
+                    "workout gym high energy motivation songs",
+                    "best gym beast mode workout playlist",
+                    "indian gym workout pump songs"
+                )
+                "focus", "deep focus" -> listOf(
+                    "focus study instrumental ambient music",
+                    "best deep focus concentration playlist",
+                    "soft instrumental study focus beats"
+                )
+                "sleep", "late night" -> listOf(
+                    "calm sleep ambient peaceful songs",
+                    "best late night relaxing music playlist",
+                    "soft soothing sleep music"
+                )
+                "romance", "love" -> listOf(
+                    "romantic love hit songs",
+                    "best romantic love songs playlist",
+                    "hindi romantic love songs"
+                )
+                else -> listOf(
+                    "top $clean songs hits",
+                    "best $clean music playlist",
+                    "popular $clean songs mix"
+                )
+            }
+        }
+
+        /**
+         * Filters and ranks tracks strictly by category relevance — never by user taste vector.
+         * Opposite-mood/conflicting tracks are dropped, and recently played tracks are pushed
+         * after fresh category tracks so switching Sad -> Energetic never replays Sad songs first.
+         */
+        fun filterAndRankPureCategoryTracks(
+            category: String,
+            candidates: List<OnlineSong>,
+            recentVideoIds: Set<String> = emptySet(),
+            limit: Int = 35
+        ): List<OnlineSong> {
+            val targetCtx = com.myplayer.app.data.recommendation.strategy.SongContextClassifier.analyzeCategory(category)
+            val targetIsDevotional = com.myplayer.app.data.recommendation.strategy.SongContextClassifier.isDevotional(targetCtx)
+
+            val scored = candidates
+                .distinctBy { it.videoId }
+                .mapIndexedNotNull { idx, song ->
+                    val candCtx = com.myplayer.app.data.recommendation.strategy.SongContextClassifier.analyzeSong(
+                        song.title,
+                        song.artist
+                    )
+                    if (com.myplayer.app.data.recommendation.strategy.SongContextClassifier.isDevotional(candCtx) &&
+                        !targetIsDevotional
+                    ) {
+                        return@mapIndexedNotNull null
+                    }
+                    if (com.myplayer.app.data.recommendation.strategy.SongContextClassifier.moodOpposes(
+                            targetCtx.mood,
+                            candCtx.mood
+                        )
+                    ) {
+                        return@mapIndexedNotNull null
+                    }
+                    if (com.myplayer.app.data.recommendation.strategy.SongContextClassifier.genreConflict(
+                            targetCtx,
+                            candCtx
+                        )
+                    ) {
+                        return@mapIndexedNotNull null
+                    }
+                    var score = -(idx * 0.4f)
+                    if (targetCtx.mood.isNotEmpty() && candCtx.mood.intersect(targetCtx.mood).isNotEmpty()) {
+                        score += 20f
+                    }
+                    if (targetCtx.genre.isNotEmpty() && candCtx.genre.intersect(targetCtx.genre).isNotEmpty()) {
+                        score += 15f
+                    }
+                    song to score
+                }
+                .sortedByDescending { it.second }
+                .map { it.first }
+
+            val fresh = scored.filterNot { it.videoId in recentVideoIds }
+            val recent = scored.filter { it.videoId in recentVideoIds }
+            val ordered = fresh + recent
+
+            val artistCount = mutableMapOf<String, Int>()
+            return ordered
+                .filter { song ->
+                    val primary = song.artist.split(",", "&", "feat.", "ft.").first().trim().lowercase(Locale.ROOT)
+                    val c = artistCount[primary] ?: 0
+                    if (c < 2) {
+                        artistCount[primary] = c + 1
+                        true
+                    } else {
+                        false
+                    }
+                }
+                .take(limit)
+        }
+
         private val STOP_WORDS = setOf(
             "official", "video", "audio", "full", "song", "songs", "lyrics", "lyrical",
             "hd", "4k", "mv", "feat", "ft", "the", "and", "with", "from", "music", "version"
@@ -725,31 +848,17 @@ class OnDeviceMusicAiModel @Inject constructor(
     }
 
     /**
-     * Mood / Category / Hotlist recommendations tailored to User's Chosen Languages & Artists!
+     * Pure Mood / Category / Genre recommendations — completely isolated from the user's
+     * saved taste profile, favorite artists, and 128-D listening history affinity score.
      */
     suspend fun generateCategoryRecommendations(category: String, limit: Int = 35): List<RecommendationSong> = withContext(Dispatchers.IO) {
-        val chosenLanguages = getSelectedLanguages().toList()
-        val chosenArtists = getSelectedArtists().shuffled().take(2)
-        val queries = buildList {
-            if (chosenLanguages.isNotEmpty()) {
-                chosenLanguages.take(3).forEach { lang ->
-                    add("$lang $category songs hits")
-                }
-            } else {
-                add("Top $category songs hits")
-                add("Best $category music playlist")
-            }
-            chosenArtists.forEach { artist ->
-                add("$artist $category songs")
-            }
-        }
-
+        val queries = buildPureCategoryQueries(category)
         val collected = mutableListOf<OnlineSong>()
         coroutineScope {
             queries.map { q ->
                 async {
                     try {
-                        innertubeApi.search(q, filtered = true).songs.take(12)
+                        innertubeApi.search(q, filtered = true).songs.take(15)
                     } catch (_: Exception) {
                         emptyList()
                     }
@@ -757,29 +866,27 @@ class OnDeviceMusicAiModel @Inject constructor(
             }.awaitAll().forEach { collected.addAll(it) }
         }
 
-        val artistCount = mutableMapOf<String, Int>()
-        collected
-            .distinctBy { it.videoId }
-            .sortedByDescending { predictAffinityScore(it) }
-            .filter { song ->
-                val primary = song.artist.split(",", "&", "feat.", "ft.").first().trim().lowercase()
-                val c = artistCount[primary] ?: 0
-                if (c < 2) {
-                    artistCount[primary] = c + 1
-                    true
-                } else false
-            }
-            .take(limit)
-            .map { online ->
-                RecommendationSong(
-                    videoId = online.videoId,
-                    title = online.title,
-                    artist = online.artist,
-                    thumbnailUrl = online.thumbnailUrl,
-                    durationMs = online.durationMs,
-                    source = "ai_category_$category"
-                )
-            }
+        val recentVideoIds = loadHistoryEntries()
+            .sortedByDescending { it.timestamp }
+            .take(25)
+            .map { it.videoId }
+            .toSet()
+
+        filterAndRankPureCategoryTracks(
+            category = category,
+            candidates = collected,
+            recentVideoIds = recentVideoIds,
+            limit = limit
+        ).map { online ->
+            RecommendationSong(
+                videoId = online.videoId,
+                title = online.title,
+                artist = online.artist,
+                thumbnailUrl = online.thumbnailUrl,
+                durationMs = online.durationMs,
+                source = "ai_category_$category"
+            )
+        }
     }
 
     /**

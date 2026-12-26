@@ -199,16 +199,13 @@ fun TrendingScreen(
             genreTitle = currentMood.title,
             browseId = currentMood.browseId.takeIf { it.isNotBlank() },
             params = currentMood.params,
-            preferredLanguages = selectedLanguages,
-            preferredGenres = selectedGenres,
-            preferredArtists = selectedArtists,
             innertubeApi = viewModel.innertubeApi,
             currentPlayingVideoId = currentOnlineSong?.videoId ?: currentSong?.videoId ?: currentSong?.id,
             isPlaying = isPlaying,
             bottomPadding = bottomPadding,
             onBack = { activeMoodGenre = null },
             onPlaySongs = { songs, startIndex ->
-                viewModel.playOnlineSongs(songs, startIndex)
+                viewModel.playCategoryOnlineSongs(songs, startIndex, currentMood.title)
                 onNavigateToNowPlaying()
             }
         )

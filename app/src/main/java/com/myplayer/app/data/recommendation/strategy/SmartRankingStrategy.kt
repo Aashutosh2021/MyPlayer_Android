@@ -66,14 +66,28 @@ class SmartRankingStrategy @Inject constructor(
         // This is what keeps a Bollywood happy mix from handing autoplay over to
         // global charts: text-derived tags drive language (+18/-20), mood (+12/-6)
         // and genre (+8) alignment scoring. Neutral when either side has no tags.
-        val seedContext = SongContextClassifier.analyze(seed.title, seed.artist, seed.album)
-        val selectedArtists = aiModel?.getSelectedArtists().orEmpty()
+        val rawSeedContext = SongContextClassifier.analyze(seed.title, seed.artist, seed.album)
+        val categoryContext = if (seed.categoryLocked) {
+            SongContextClassifier.analyzeCategory(seed.genre.ifBlank { seed.mood })
+        } else {
+            null
+        }
+        val seedContext = if (categoryContext != null) {
+            SongContextClassifier.SongContext(
+                language = categoryContext.language.ifEmpty { rawSeedContext.language },
+                mood = categoryContext.mood.ifEmpty { rawSeedContext.mood },
+                genre = categoryContext.genre.ifEmpty { rawSeedContext.genre }
+            )
+        } else {
+            rawSeedContext
+        }
+        val selectedArtists = if (seed.categoryLocked) emptyList() else aiModel?.getSelectedArtists().orEmpty()
             .map { it.trim().lowercase() }
             .filter { it.length >= 2 }
-        val selectedGenres = aiModel?.getSelectedGenres().orEmpty()
+        val selectedGenres = if (seed.categoryLocked) emptyList() else aiModel?.getSelectedGenres().orEmpty()
             .map { it.trim().lowercase() }
             .filter { it.isNotEmpty() }
-        val seedPlusSelectedContext = if (seedContext.genre.isEmpty() && selectedGenres.isNotEmpty()) {
+        val seedPlusSelectedContext = if (!seed.categoryLocked && seedContext.genre.isEmpty() && selectedGenres.isNotEmpty()) {
             SongContextClassifier.analyze(
                 "${seed.title} ${selectedGenres.joinToString(" ")}",
                 seed.artist,
@@ -135,8 +149,8 @@ class SmartRankingStrategy @Inject constructor(
                     reasons.add("Mood Shift")
                 }
                 if (SongContextClassifier.moodOpposes(seedContext.mood, candidateContext.mood)) {
-                    // Clearly opposite energy (upbeat <-> sad/slow): push far down.
-                    score -= 25
+                    // Clearly opposite energy (upbeat <-> sad/slow): push far down (stronger when categoryLocked).
+                    score -= if (seed.categoryLocked) 45 else 25
                     reasons.add("Mood Opposite")
                 }
             }
@@ -176,7 +190,7 @@ class SmartRankingStrategy @Inject constructor(
                     reasons.add("Selected Genre")
                 }
             }
-            val model = aiModel
+            val model = if (seed.categoryLocked) null else aiModel
             if (model != null) {
                 val neuralSim = runCatching {
                     model.predictAffinityScore(
@@ -235,7 +249,9 @@ class SmartRankingStrategy @Inject constructor(
         // (Phonk/Lofi -> Mainstream Pop/Bollywood) are removed outright while enough on-vibe
         // candidates remain; otherwise keep them ranked last so the queue never runs dry.
         val onVibeStrict = scoredList.filterNot {
-            it.reason.contains("Language Shift") || it.reason.contains("Genre Shift")
+            it.reason.contains("Language Shift") ||
+                it.reason.contains("Genre Shift") ||
+                (seed.categoryLocked && it.reason.contains("Mood Opposite"))
         }
         val onVibeLanguage = scoredList.filterNot { it.reason.contains("Language Shift") }
         val pool = when {

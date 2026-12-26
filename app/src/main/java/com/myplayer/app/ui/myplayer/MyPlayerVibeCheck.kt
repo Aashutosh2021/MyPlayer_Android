@@ -108,7 +108,16 @@ enum class MyPlayerVibeCategory(
         secondaryColor = Color(0xFF5C6BC0),
         primaryButtonText = "Bas Vibe Le Raha Hu 😌",
         switchButtonText = "Kuch Energetic Bajao ⚡"
-    )
+    );
+
+    fun targetSwitchCategory(): String? = when (this) {
+        SAD_HEARTBREAK -> "Energize"
+        CHILL_LOFI -> "Energize"
+        PARTY_BANGER -> "Party"
+        WORKOUT_HUSTLE -> "Workout"
+        ROMANTIC_LOVE -> null
+        DEVOTIONAL_PEACE -> null
+    }
 }
 
 data class MyPlayerVibePopupEvent(
