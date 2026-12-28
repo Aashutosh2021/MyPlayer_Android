@@ -80,8 +80,59 @@ class SettingsViewModel @Inject constructor(
     val listeningAnalyticsStore: com.myplayer.app.data.analytics.ListeningAnalyticsStore,
     val smartDownloadManager: com.myplayer.app.data.download.SmartDownloadManager,
     val discordRpcManager: com.myplayer.app.data.integrations.DiscordRpcManager,
-    val scrobbleManager: com.myplayer.app.data.integrations.ScrobbleManager
+    val scrobbleManager: com.myplayer.app.data.integrations.ScrobbleManager,
+    val studioSettingsStore: com.myplayer.app.data.preferences.StudioSettingsStore,
+    private val recentSearchDao: com.myplayer.app.data.local.dao.RecentSearchDao,
+    private val okHttpClient: okhttp3.OkHttpClient
 ) : ViewModel() {
+
+    val studioSettings: StateFlow<com.myplayer.app.data.preferences.StudioSettingsSnapshot> =
+        studioSettingsStore.settingsFlow
+            .stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5000),
+                com.myplayer.app.data.preferences.StudioSettingsSnapshot()
+            )
+
+    val allPlaylists: StateFlow<List<com.myplayer.app.data.local.entity.PlaylistEntity>> =
+        musicRepository.getAllPlaylists()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun updateStudioSettings(block: suspend com.myplayer.app.data.preferences.StudioSettingsStore.() -> Unit) {
+        viewModelScope.launch {
+            studioSettingsStore.block()
+        }
+    }
+
+    fun clearSearchHistory() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { recentSearchDao.clearAll() }
+        }
+    }
+
+    fun importMultiSourcePlaylist(url: String) {
+        val trimmed = url.trim()
+        if (trimmed.isBlank()) return
+        val source = com.myplayer.app.data.`import`.MultiSourcePlaylistImporter.detectSource(trimmed)
+        if (source == null) {
+            importYouTubePlaylist(trimmed)
+            return
+        }
+        viewModelScope.launch {
+            _spotifySyncMessage.value = "Reading ${source.label} playlist..."
+            val result = com.myplayer.app.data.`import`.MultiSourcePlaylistImporter.read(source, trimmed, okHttpClient)
+            result.onSuccess { imported ->
+                val suffix = if (imported.truncated) " (first ${imported.tracks.size} tracks)" else ""
+                _spotifySyncMessage.value =
+                    "Imported \"${imported.name}\" from ${imported.source.label}: ${imported.tracks.size} tracks found$suffix."
+            }.onFailure { err ->
+                _spotifySyncMessage.value = com.myplayer.app.playback.userErrorMessage(
+                    "Couldn't import from ${source.label}. Check the link and try again.",
+                    err
+                )
+            }
+        }
+    }
 
     val audioConfig = audioSettingsRepository.configFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AudioPlaybackConfig())

@@ -182,6 +182,50 @@ import com.myplayer.app.ui.theme.CrimsonColorCustomizerSection
 import com.myplayer.app.ui.theme.NeonLimePrimary
 import com.myplayer.app.ui.theme.ThemeState
 import com.myplayer.app.ui.theme.UiThemePickerSection
+import com.myplayer.app.data.preferences.StudioDarkMode
+import com.myplayer.app.ui.screens.settings.studio.StudioAccountCard
+import com.myplayer.app.ui.screens.settings.studio.StudioAiTranslationScreen
+import com.myplayer.app.ui.screens.settings.studio.StudioAlarmSection
+import com.myplayer.app.ui.screens.settings.studio.StudioAndroidAutoSettingsScreen
+import com.myplayer.app.ui.screens.settings.studio.StudioAppearanceSubScreen
+import com.myplayer.app.ui.screens.settings.studio.StudioBugReportDialog
+import com.myplayer.app.ui.screens.settings.studio.StudioConnectionSettingsScreen
+import com.myplayer.app.ui.screens.settings.studio.StudioContentSettingsScreen
+import com.myplayer.app.ui.screens.settings.studio.StudioDiscordAdvancedSection
+import com.myplayer.app.ui.screens.settings.studio.StudioHubCard
+import com.myplayer.app.ui.screens.settings.studio.StudioHubRowItem
+import com.myplayer.app.ui.screens.settings.studio.StudioLyricsSettingsScreen
+import com.myplayer.app.ui.screens.settings.studio.StudioMultiSourceImportDialog
+import com.myplayer.app.ui.screens.settings.studio.StudioPlaybackExtrasSection
+import com.myplayer.app.ui.screens.settings.studio.StudioPrivacySettingsScreen
+import com.myplayer.app.ui.screens.settings.studio.StudioQuickToggleRow
+import com.myplayer.app.ui.screens.settings.studio.StudioRomanizationScreen
+import com.myplayer.app.ui.screens.settings.studio.StudioScrobbleConfigSection
+import com.myplayer.app.ui.screens.settings.studio.StudioSearchPill
+import com.myplayer.app.ui.screens.settings.studio.StudioSectionHeader
+import com.myplayer.app.ui.screens.settings.studio.StudioStorageSettingsScreen
+import com.myplayer.app.ui.screens.settings.studio.StudioUpdaterSummaryCard
+import com.myplayer.app.ui.screens.settings.studio.LookAndFeelScreen
+import com.myplayer.app.ui.screens.settings.studio.PlayerDesignGalleryScreen
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.NewReleases
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Style
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Wifi
 
 private data class SettingsCategoryMeta(
     val key: String,
@@ -339,6 +383,31 @@ fun SettingsScreen(
 
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var openCategoryKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var activeStudioScreen by rememberSaveable { mutableStateOf<String?>(null) }
+    var accountCardExpanded by rememberSaveable { mutableStateOf(false) }
+    var showMultiSourceImportDialog by remember { mutableStateOf(false) }
+    var showBugReportDialog by remember { mutableStateOf(false) }
+
+    val studioSettings by viewModel.studioSettings.collectAsStateWithLifecycle()
+    val allPlaylists by viewModel.allPlaylists.collectAsStateWithLifecycle()
+    val systemDark = isSystemInDarkTheme()
+    val applyStudioThemeMode: (StudioDarkMode, Boolean) -> Unit = { mode, pureBlack ->
+        viewModel.updateStudioSettings {
+            setDarkMode(mode)
+            setPureBlack(pureBlack)
+            setPureBlackMiniPlayer(pureBlack)
+        }
+        val targetDark = when (mode) {
+            StudioDarkMode.AUTO -> systemDark
+            StudioDarkMode.ON -> true
+            StudioDarkMode.OFF -> false
+        }
+        if (!ThemeState.isCrimsonTheme) {
+            ThemeState.setDark(targetDark)
+        }
+        myplayerState?.amoledBlack = pureBlack
+        com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.amoledBlack = pureBlack
+    }
 
     var showManualFolderDialog by remember { mutableStateOf(false) }
     var manualFolderPathInput by remember { mutableStateOf("/storage/emulated/0/Music") }
@@ -388,8 +457,13 @@ fun SettingsScreen(
         }
     }
 
-    BackHandler(enabled = openCategoryKey != null) {
-        openCategoryKey = null
+    BackHandler(enabled = activeStudioScreen != null || openCategoryKey != null) {
+        when (activeStudioScreen) {
+            "player_design_gallery" -> activeStudioScreen = "look_and_feel"
+            "studio_ai_translation", "studio_romanization" -> activeStudioScreen = "studio_lyrics"
+            null -> openCategoryKey = null
+            else -> activeStudioScreen = null
+        }
     }
 
     LaunchedEffect(spotifySyncMessage) {
@@ -448,6 +522,163 @@ fun SettingsScreen(
             myplayerState = myplayerState
         )
         return
+    }
+
+    if (showMultiSourceImportDialog) {
+        StudioMultiSourceImportDialog(
+            onImportUrl = { url ->
+                showMultiSourceImportDialog = false
+                viewModel.importMultiSourcePlaylist(url)
+            },
+            onDismiss = { showMultiSourceImportDialog = false }
+        )
+    }
+
+    if (showBugReportDialog) {
+        val deviceSummary = "${Build.MANUFACTURER} ${Build.MODEL} • Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
+        StudioBugReportDialog(
+            appVersion = BuildConfig.VERSION_NAME,
+            versionCode = BuildConfig.VERSION_CODE,
+            deviceSummary = deviceSummary,
+            onSendEmail = { category, notes ->
+                showBugReportDialog = false
+                sendEmail(
+                    context = context,
+                    recipient = DEVELOPER_EMAIL,
+                    subject = "[MyPlayer $category] v${BuildConfig.VERSION_NAME} (vc${BuildConfig.VERSION_CODE})",
+                    body = """
+                        Hi Developer,
+
+                        Category: $category
+                        ${notes.ifBlank { "[Describe the issue here]" }}
+
+                        --- Device Diagnostics ---
+                        App Version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})
+                        Device: $deviceSummary
+                    """.trimIndent()
+                )
+            },
+            onCopyInfo = { text ->
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                cm?.setPrimaryClip(ClipData.newPlainText("MyPlayer Diagnostics", text))
+                Toast.makeText(context, "Diagnostics copied", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { showBugReportDialog = false }
+        )
+    }
+
+    when (activeStudioScreen) {
+        "look_and_feel" -> {
+            LookAndFeelScreen(
+                snapshot = studioSettings,
+                onUpdate = { block -> viewModel.updateStudioSettings(block) },
+                store = viewModel.studioSettingsStore,
+                onApplyThemeMode = applyStudioThemeMode,
+                onOpenPlayerDesignGallery = { activeStudioScreen = "player_design_gallery" },
+                onBack = { activeStudioScreen = null }
+            )
+            return
+        }
+        "player_design_gallery" -> {
+            PlayerDesignGalleryScreen(
+                current = studioSettings.playerDesign,
+                onApply = { design ->
+                    viewModel.updateStudioSettings { setPlayerDesign(design) }
+                    activeStudioScreen = "look_and_feel"
+                },
+                onBack = { activeStudioScreen = "look_and_feel" },
+                sliderStyle = studioSettings.sliderStyle
+            )
+            return
+        }
+        "studio_appearance" -> {
+            StudioAppearanceSubScreen(
+                snapshot = studioSettings,
+                store = viewModel.studioSettingsStore,
+                onBack = { activeStudioScreen = null }
+            )
+            return
+        }
+        "studio_content" -> {
+            StudioContentSettingsScreen(
+                snapshot = studioSettings,
+                store = viewModel.studioSettingsStore,
+                onBack = { activeStudioScreen = null },
+                onOpenPlaylistImport = { showMultiSourceImportDialog = true }
+            )
+            return
+        }
+        "studio_lyrics" -> {
+            StudioLyricsSettingsScreen(
+                snapshot = studioSettings,
+                store = viewModel.studioSettingsStore,
+                onBack = { activeStudioScreen = null },
+                onOpenAiTranslation = { activeStudioScreen = "studio_ai_translation" },
+                onOpenRomanization = { activeStudioScreen = "studio_romanization" }
+            )
+            return
+        }
+        "studio_ai_translation" -> {
+            StudioAiTranslationScreen(
+                snapshot = studioSettings,
+                store = viewModel.studioSettingsStore,
+                onBack = { activeStudioScreen = "studio_lyrics" }
+            )
+            return
+        }
+        "studio_romanization" -> {
+            StudioRomanizationScreen(
+                snapshot = studioSettings,
+                store = viewModel.studioSettingsStore,
+                onBack = { activeStudioScreen = "studio_lyrics" }
+            )
+            return
+        }
+        "studio_android_auto" -> {
+            val playlistOptions = remember(allPlaylists) {
+                listOf("auto" to "Auto (Last used)", "liked" to "Liked Songs") +
+                    allPlaylists.map { it.id.toString() to it.name }
+            }
+            StudioAndroidAutoSettingsScreen(
+                snapshot = studioSettings,
+                store = viewModel.studioSettingsStore,
+                onBack = { activeStudioScreen = null },
+                availablePlaylists = playlistOptions
+            )
+            return
+        }
+        "studio_connection" -> {
+            StudioConnectionSettingsScreen(
+                snapshot = studioSettings,
+                store = viewModel.studioSettingsStore,
+                onBack = { activeStudioScreen = null }
+            )
+            return
+        }
+        "studio_privacy" -> {
+            StudioPrivacySettingsScreen(
+                snapshot = studioSettings,
+                store = viewModel.studioSettingsStore,
+                onBack = { activeStudioScreen = null },
+                onClearListenHistory = {
+                    viewModel.clearPlayedHistory()
+                    Toast.makeText(context, "Listening history cleared", Toast.LENGTH_SHORT).show()
+                },
+                onClearSearchHistory = {
+                    viewModel.clearSearchHistory()
+                    Toast.makeText(context, "Search history cleared", Toast.LENGTH_SHORT).show()
+                }
+            )
+            return
+        }
+        "studio_storage" -> {
+            StudioStorageSettingsScreen(
+                snapshot = studioSettings,
+                store = viewModel.studioSettingsStore,
+                onBack = { activeStudioScreen = null }
+            )
+            return
+        }
     }
 
     if (showAudioSettingsDialog) {
@@ -2536,6 +2767,85 @@ fun SettingsScreen(
                     }
                 }
 
+                // Studio Extra Controls inside matching MyPlayer categories
+                if (categoryPage.key == "playback") {
+                    item(key = "studio_playback_extras") {
+                        Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                            StudioPlaybackExtrasSection(
+                                snapshot = studioSettings,
+                                store = viewModel.studioSettingsStore
+                            )
+                        }
+                    }
+                    item(key = "studio_alarm_section") {
+                        Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                            StudioAlarmSection()
+                        }
+                    }
+                }
+                if (categoryPage.key == "account") {
+                    item(key = "studio_discord_advanced") {
+                        Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                            StudioDiscordAdvancedSection(
+                                snapshot = studioSettings,
+                                onUpdate = { updated ->
+                                    viewModel.updateStudioSettings {
+                                        setDiscordAdvancedMode(updated.discordAdvancedMode)
+                                        setDiscordActivityType(updated.discordActivityType)
+                                        setDiscordActivityName(updated.discordActivityName)
+                                        setDiscordStateTemplate(updated.discordStateTemplate)
+                                        setDiscordDetailsTemplate(updated.discordDetailsTemplate)
+                                        setDiscordButton1Enabled(updated.discordButton1Enabled)
+                                        setDiscordButton1Label(updated.discordButton1Label)
+                                        setDiscordButton1Url(updated.discordButton1Url)
+                                        setDiscordButton2Enabled(updated.discordButton2Enabled)
+                                        setDiscordButton2Label(updated.discordButton2Label)
+                                        setDiscordButton2Url(updated.discordButton2Url)
+                                        setDiscordUserStatus(updated.discordUserStatus)
+                                    }
+                                }
+                            )
+                        }
+                    }
+                    item(key = "studio_scrobble_config") {
+                        Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                            StudioScrobbleConfigSection(
+                                snapshot = studioSettings,
+                                onUpdate = { updated ->
+                                    viewModel.updateStudioSettings {
+                                        setLastfmUseNowPlaying(updated.lastfmUseNowPlaying)
+                                        setLastfmUseSendLikes(updated.lastfmUseSendLikes)
+                                        setScrobbleMinDurationSec(updated.scrobbleMinDurationSec)
+                                        setScrobbleDelayPercent(updated.scrobbleDelayPercent)
+                                        setScrobbleDelaySeconds(updated.scrobbleDelaySeconds)
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+                if (categoryPage.key == "about") {
+                    item(key = "studio_updater_card") {
+                        var betaFlag by remember { mutableStateOf(viewModel.updateChecker.includeBetaReleases) }
+                        Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                            StudioUpdaterSummaryCard(
+                                currentVersion = BuildConfig.VERSION_NAME,
+                                versionCode = BuildConfig.VERSION_CODE,
+                                autoCheck = studioSettings.autoCheckUpdates,
+                                notificationsEnabled = studioSettings.updateNotificationsEnabled,
+                                betaEnabled = betaFlag,
+                                onAutoCheckChange = { enabled -> viewModel.updateStudioSettings { setAutoCheckUpdates(enabled) } },
+                                onNotificationsChange = { enabled -> viewModel.updateStudioSettings { setUpdateNotificationsEnabled(enabled) } },
+                                onBetaChange = { enabled ->
+                                    betaFlag = enabled
+                                    viewModel.updateChecker.includeBetaReleases = enabled
+                                },
+                                onCheckNow = { viewModel.checkForUpdates() }
+                            )
+                        }
+                    }
+                }
+
                 // Preserve Desi Mood Vibe-Check card inside Sound/Audio & Motion pages!
                 if ((categoryPage.key == "audio" || categoryPage.key == "motion") && myplayerState != null) {
                     item(key = "vibe_card_section") {
@@ -2549,192 +2859,186 @@ fun SettingsScreen(
                 }
             }
         } else {
-            // ── Root Settings Page (OpenTune Clean Categorized & Searchable UI) ─
+            // ── Root Settings Page (Studio Design Layout with MyPlayer Theme Colors) ─
             val q = searchQuery.trim()
             LazyColumn(
                 state = mainListState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = bottomPadding + 36.dp)
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomPadding + 32.dp)
             ) {
-                // Top Header Bar
+                // Clean Studio Top Bar (← Settings + Notification Bell)
                 item(key = "root_header") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                            .padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .clickable(onClick = onBack),
-                            contentAlignment = Alignment.Center
-                        ) {
+                        IconButton(onClick = onBack) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "Back",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(20.dp)
+                                tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
-
-                        Column(
+                        Text(
+                            text = "Settings",
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = (-0.3).sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier
                                 .weight(1f)
-                                .padding(start = 16.dp, end = 8.dp)
-                        ) {
-                            Text(
-                                text = "Settings",
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = (-0.5).sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-
-                        // Notifications Bell Button
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .clickable(onClick = onNavigateToRemoteNotifications),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.Filled.Notifications,
-                                contentDescription = "Notifications",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            if (MyPlayerRemoteNotificationManager.unreadCount > 0 ||
-                                MyPlayerRemoteNotificationManager.notificationHistory.isNotEmpty()
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(top = 9.dp, end = 9.dp)
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(MyPlayerAccentGreen)
+                                .padding(start = 6.dp)
+                        )
+                        IconButton(onClick = onNavigateToRemoteNotifications) {
+                            Box {
+                                Icon(
+                                    Icons.Filled.Notifications,
+                                    contentDescription = "Notifications",
+                                    tint = MaterialTheme.colorScheme.onSurface
                                 )
-                            }
-                        }
-
-                        Spacer(Modifier.width(8.dp))
-
-                        // Compact Status Badge Card
-                        Card(
-                            shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh
-                            ),
-                            modifier = Modifier
-                                .size(width = 86.dp, height = 58.dp)
-                                .liquidGlassIfActive(borderRadius = 18.dp, elevation = 10.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "v${BuildConfig.VERSION_NAME}",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = "MYPLAYER",
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Black,
-                                    letterSpacing = 0.5.sp
-                                )
-                                val barColor = MaterialTheme.colorScheme.primary
-                                Canvas(modifier = Modifier.fillMaxWidth().height(12.dp)) {
-                                    val barWidth = 3.dp.toPx()
-                                    val count = 7
-                                    val gap = (size.width - (count * barWidth)) / (count - 1).toFloat()
-                                    val heights = listOf(0.4f, 0.75f, 0.5f, 1.0f, 0.65f, 0.85f, 0.45f)
-                                    heights.forEachIndexed { index, fraction ->
-                                        val x = index * (barWidth + gap)
-                                        val bh = size.height * fraction
-                                        val y = size.height - bh
-                                        drawRoundRect(
-                                            color = barColor,
-                                            topLeft = Offset(x, y),
-                                            size = Size(barWidth, bh),
-                                            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
-                                        )
-                                    }
+                                if (MyPlayerRemoteNotificationManager.unreadCount > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary)
+                                    )
                                 }
                             }
                         }
                     }
                 }
 
-                // OpenTune "Search settings" Bar
-                item(key = "search_bar") {
-                    val isLiquidGlassSearch = ThemeState.isLiquidGlassTheme
-                    TextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        singleLine = true,
-                        placeholder = { Text("Search settings") },
-                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                        trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(Icons.Filled.Close, contentDescription = "Clear")
-                                }
+                // 1. Studio Account Card
+                item(key = "studio_account_card") {
+                    val isSignedIn = userName.isNotBlank() || isYouTubeLoggedIn || isSpotifyLoggedIn
+                    val accountTitle = userName.ifBlank { "Add an account" }
+                    val accountSub = buildList {
+                        if (userEmail?.isNotBlank() == true) add(userEmail!!)
+                        if (isYouTubeLoggedIn) add("YouTube ($youtubeUsername)")
+                        if (isSpotifyLoggedIn) add("Spotify (@$spotifyUsername)")
+                    }.joinToString(" · ").ifBlank {
+                        "Sign in with YouTube Music or Spotify for playlists and sync"
+                    }
+                    StudioAccountCard(
+                        name = accountTitle,
+                        subtitle = accountSub,
+                        isSignedIn = isSignedIn,
+                        expanded = accountCardExpanded,
+                        onToggleExpand = { accountCardExpanded = !accountCardExpanded },
+                        onSignInClick = {
+                            if (userName.isBlank()) {
+                                editNameInput = userName
+                                showNameDialog = true
+                            } else {
+                                openCategoryKey = "account"
                             }
                         },
-                        shape = RoundedCornerShape(22.dp),
-                        colors = TextFieldDefaults.colors(
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                            focusedContainerColor = if (isLiquidGlassSearch) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
-                            unfocusedContainerColor = if (isLiquidGlassSearch) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
-                            .then(
-                                if (isLiquidGlassSearch) {
-                                    Modifier.liquidGlassSurface(
-                                        borderRadius = 22.dp,
-                                        tintColor = Color(0x520A140D),
-                                        refractionStrength = 1.15f,
-                                        dispersionStrength = 1.10f,
-                                        elevation = 12.dp
-                                    )
-                                } else {
-                                    Modifier
+                        onManageClick = { openCategoryKey = "account" },
+                        expandedContent = {
+                            OpenTuneNavRow(
+                                title = "Display Name",
+                                summary = userName.ifBlank { "Tap to set your name" },
+                                icon = Icons.Filled.Person,
+                                onClick = {
+                                    editNameInput = userName
+                                    showNameDialog = true
                                 }
                             )
+                            OpenTuneRowDivider()
+                            OpenTuneNavRow(
+                                title = "Email Address",
+                                summary = userEmail?.takeIf { it.isNotBlank() } ?: "Add email for feedback & support",
+                                icon = Icons.Filled.Email,
+                                onClick = {
+                                    editEmailInput = userEmail.orEmpty()
+                                    showEmailDialog = true
+                                }
+                            )
+                            OpenTuneRowDivider()
+                            OpenTuneNavRow(
+                                title = if (isYouTubeLoggedIn) "YouTube Music ($youtubeUsername)" else "Sign in to YouTube Music",
+                                summary = if (isYouTubeLoggedIn) "Connected • Tap to sync" else "Sync playlists & liked songs",
+                                icon = Icons.Filled.PlayCircleFilled,
+                                onClick = {
+                                    if (isYouTubeLoggedIn && !isYouTubeSyncing) viewModel.syncYouTube()
+                                    else {
+                                        youtubeDialogInitialTab = 0
+                                        showYouTubeDialog = true
+                                    }
+                                }
+                            )
+                            OpenTuneRowDivider()
+                            OpenTuneNavRow(
+                                title = if (isSpotifyLoggedIn) "Spotify (@$spotifyUsername)" else "Connect Spotify",
+                                summary = if (isSpotifyLoggedIn) "Connected • Tap to sync" else "Import & sync Spotify playlists",
+                                icon = Icons.Filled.MusicNote,
+                                onClick = {
+                                    if (isSpotifyLoggedIn && !isSpotifySyncing) viewModel.syncSpotify()
+                                    else showSpotifyDialog = true
+                                }
+                            )
+                        }
                     )
+                    Spacer(Modifier.height(12.dp))
+                }
+
+                // 2. Studio Pill Search Field
+                item(key = "search_bar") {
+                    StudioSearchPill(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        placeholder = "Search settings"
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
+
+                // 3. Studio 3-Tile Quick Toggles (Auto / Dynamic / Pure black) — MyPlayer colors!
+                if (q.isEmpty()) {
+                    item(key = "studio_quick_toggles") {
+                        val modeLabel = when (studioSettings.darkMode) {
+                            StudioDarkMode.AUTO -> "Auto"
+                            StudioDarkMode.ON -> "Dark"
+                            StudioDarkMode.OFF -> "Light"
+                        }
+                        StudioQuickToggleRow(
+                            darkModeLabel = modeLabel,
+                            isDarkActive = studioSettings.darkMode != StudioDarkMode.AUTO,
+                            onCycleDarkMode = {
+                                val next = when (studioSettings.darkMode) {
+                                    StudioDarkMode.AUTO -> StudioDarkMode.ON
+                                    StudioDarkMode.ON -> StudioDarkMode.OFF
+                                    StudioDarkMode.OFF -> StudioDarkMode.AUTO
+                                }
+                                applyStudioThemeMode(next, studioSettings.pureBlack)
+                            },
+                            dynamicActive = studioSettings.dynamicTheme,
+                            onToggleDynamic = {
+                                viewModel.updateStudioSettings { setDynamicTheme(!studioSettings.dynamicTheme) }
+                            },
+                            pureBlackActive = studioSettings.pureBlack,
+                            onTogglePureBlack = {
+                                val nextBlack = !studioSettings.pureBlack
+                                applyStudioThemeMode(studioSettings.darkMode, nextBlack)
+                            }
+                        )
+                        Spacer(Modifier.height(6.dp))
+                    }
                 }
 
                 // Highlighted Donate Banner if triggered by Remote Notification
                 if (isDonateHighlighted) {
                     item(key = "donate_highlight_banner") {
                         Surface(
-                            shape = RoundedCornerShape(22.dp),
-                            color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else NeonLimePrimary.copy(alpha = 0.16f),
-                            border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(1.5.dp, NeonLimePrimary),
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
-                                .liquidGlassIfActive(
-                                    borderRadius = 22.dp,
-                                    tintColor = NeonLimePrimary.copy(alpha = 0.18f),
-                                    elevation = 12.dp
-                                )
+                                .padding(vertical = 8.dp)
                                 .clickable {
                                     MyPlayerRemoteNotificationManager.highlightDonateSection = false
                                     showDonateDialog = true
@@ -2745,38 +3049,27 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Row(
-                                    modifier = Modifier.weight(1f),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Text("☕", fontSize = 24.sp)
-                                    Column {
-                                        Text(
-                                            text = "Support MyPlayer Here!",
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = "100% free app • Zero ads • Tap to donate via UPI",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Support MyPlayer",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                    Text(
+                                        text = "100% free app • Zero ads • Tap to donate via UPI",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                    )
                                 }
                                 Button(
                                     onClick = {
                                         MyPlayerRemoteNotificationManager.highlightDonateSection = false
                                         showDonateDialog = true
                                     },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (ThemeState.isLiquidGlassTheme) ThemeState.liquidGlassBackdrop.primaryAccent else NeonLimePrimary,
-                                        contentColor = if (ThemeState.isLiquidGlassTheme) Color.White else Color.Black
-                                    ),
                                     shape = RoundedCornerShape(12.dp),
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                                 ) {
-                                    Text("Donate 👍", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                                    Text("Donate", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                 }
                             }
                         }
@@ -2815,75 +3108,231 @@ fun SettingsScreen(
                         }
                     }
                 } else {
-                    // ── Clean OpenTune Categorized Home Mode ──────────────────
-                    val isCrimson = ThemeState.isCrimsonTheme
-                    SETTINGS_HOME_GROUPS.forEachIndexed { groupIdx, (sectionLabel, categoryKeys) ->
-                        val cats = categoryKeys.mapNotNull { k ->
-                            SETTINGS_CATEGORY_LIST.firstOrNull { it.key == k }
-                        }
-                        item(key = "section_label_$sectionLabel") {
-                            OpenTuneGroupLabel(text = sectionLabel)
-                        }
-                        item(key = "section_card_$sectionLabel") {
-                            OpenTuneGroupCard {
-                                cats.forEachIndexed { idx, cat ->
-                                    if (idx > 0) OpenTuneRowDivider()
-                                    val catBlock = if (isCrimson) {
-                                        com.myplayer.app.ui.theme.crimsonPosterBlock(groupIdx + idx)
-                                    } else null
-
-                                    val dynamicSummary = when (cat.key) {
-                                        "account" -> {
-                                            val connectedList = buildList {
-                                                if (userName.isNotBlank()) add(userName)
-                                                add(userEmail?.takeIf { it.isNotBlank() } ?: "Add email")
-                                                if (isYouTubeLoggedIn) add("YouTube ($youtubeUsername)")
-                                                if (isSpotifyLoggedIn) add("Spotify (@$spotifyUsername)")
-                                            }
-                                            if (connectedList.isNotEmpty()) {
-                                                connectedList.joinToString(" · ")
-                                            } else {
-                                                cat.summary
-                                            }
-                                        }
-                                        "player" -> "Active style: ${myplayerState?.playerStyle?.title ?: "Radial"} • MiniPlayer & Dock"
-                                        "data" -> "$localSongsCount local songs • ${downloadedSongs.size} downloads • Backups"
-                                        else -> cat.summary
-                                    }
-
-                                    OpenTuneNavRow(
-                                        title = cat.title,
-                                        summary = dynamicSummary,
-                                        icon = cat.icon,
-                                        iconBgColor = catBlock?.bg,
-                                        iconTintColor = catBlock?.fg,
-                                        dot = (cat.key == "account" && (userEmail.isNullOrBlank() || isYouTubeLoggedIn || isSpotifyLoggedIn)) ||
-                                            (cat.key == "about" && MyPlayerRemoteNotificationManager.unreadCount > 0),
-                                        onClick = { openCategoryKey = cat.key }
-                                    )
-                                }
-                            }
-                        }
+                    // ── Exact Studio 6-Section Grouped Hub (MyPlayer Colors!) ─
+                    item(key = "sec_personalize") {
+                        Spacer(Modifier.height(14.dp))
+                        StudioSectionHeader("PERSONALIZE")
+                        StudioHubCard(
+                            rows = listOf(
+                                StudioHubRowItem(
+                                    icon = Icons.Rounded.Style,
+                                    title = "Look & Feel",
+                                    subtitle = "Theme, player, mini-player, lyrics and Home with live preview",
+                                    badgeTone = 0,
+                                    onClick = { activeStudioScreen = "look_and_feel" }
+                                ),
+                                StudioHubRowItem(
+                                    icon = Icons.Rounded.Palette,
+                                    title = "Appearance",
+                                    subtitle = "Player look, gestures, display, Library cards",
+                                    badgeTone = 1,
+                                    onClick = { activeStudioScreen = "studio_appearance" }
+                                ),
+                                StudioHubRowItem(
+                                    icon = Icons.Rounded.AutoAwesome,
+                                    title = "MyPlayer Styles & Themes",
+                                    subtitle = "6 player styles, UI style (Original / Crimson), colors & 120 FPS",
+                                    badgeTone = 2,
+                                    onClick = { openCategoryKey = "look" }
+                                )
+                            )
+                        )
                     }
 
-                    // Quick Access Desi Mood Vibe-Check card at bottom of Root Settings
+                    item(key = "sec_playback") {
+                        Spacer(Modifier.height(18.dp))
+                        StudioSectionHeader("PLAYBACK")
+                        StudioHubCard(
+                            rows = listOf(
+                                StudioHubRowItem(
+                                    icon = Icons.Rounded.PlayCircle,
+                                    title = "Player and audio",
+                                    subtitle = "Quality, crossfade, sleep timer, alarm, queue & EQ",
+                                    badgeTone = 0,
+                                    onClick = { openCategoryKey = "playback" }
+                                ),
+                                StudioHubRowItem(
+                                    icon = Icons.Filled.GraphicEq,
+                                    title = "Sound, AutoEq & FX Lab",
+                                    subtitle = "Streaming quality, 15-band EQ, 4-Stem Studio & Audio Lab",
+                                    badgeTone = 1,
+                                    onClick = { openCategoryKey = "audio" }
+                                )
+                            )
+                        )
+                    }
+
+                    item(key = "sec_content") {
+                        Spacer(Modifier.height(18.dp))
+                        StudioSectionHeader("CONTENT")
+                        StudioHubCard(
+                            rows = listOf(
+                                StudioHubRowItem(
+                                    icon = Icons.Rounded.Public,
+                                    title = "Content",
+                                    subtitle = "Region, explicit, video songs, Shorts, hidden & blocked",
+                                    badgeTone = 0,
+                                    onClick = { activeStudioScreen = "studio_content" }
+                                ),
+                                StudioHubRowItem(
+                                    icon = Icons.Rounded.Lyrics,
+                                    title = "Lyrics",
+                                    subtitle = "Sources, sync, AI translation, romanization & display",
+                                    badgeTone = 1,
+                                    onClick = { activeStudioScreen = "studio_lyrics" }
+                                ),
+                                StudioHubRowItem(
+                                    icon = Icons.Rounded.DirectionsCar,
+                                    title = "Android Auto",
+                                    subtitle = "In-car layout, visible sections & quick-add playlist",
+                                    badgeTone = 2,
+                                    onClick = { activeStudioScreen = "studio_android_auto" }
+                                )
+                            )
+                        )
+                    }
+
+                    item(key = "sec_connections") {
+                        Spacer(Modifier.height(18.dp))
+                        StudioSectionHeader("CONNECTIONS")
+                        StudioHubCard(
+                            rows = listOf(
+                                StudioHubRowItem(
+                                    icon = Icons.Rounded.Extension,
+                                    title = "Integrations",
+                                    subtitle = "Discord Rich Presence, Last.fm, ListenBrainz, Spotify & YT",
+                                    badgeTone = 0,
+                                    onClick = { openCategoryKey = "account" }
+                                ),
+                                StudioHubRowItem(
+                                    icon = Icons.Rounded.Groups,
+                                    title = "SyncPlay & DualBud",
+                                    subtitle = "Listen Together rooms, split-earbud DualBud & Wi-Fi Cast",
+                                    badgeTone = 1,
+                                    onClick = onNavigateToSyncPlay
+                                ),
+                                StudioHubRowItem(
+                                    icon = Icons.Rounded.Wifi,
+                                    title = "Connection",
+                                    subtitle = "Proxy, Secure DNS (DoH) & connection test",
+                                    badgeTone = 2,
+                                    onClick = { activeStudioScreen = "studio_connection" }
+                                )
+                            )
+                        )
+                    }
+
+                    item(key = "sec_privacy_data") {
+                        Spacer(Modifier.height(18.dp))
+                        StudioSectionHeader("PRIVACY & DATA")
+                        StudioHubCard(
+                            rows = listOf(
+                                StudioHubRowItem(
+                                    icon = Icons.Rounded.Security,
+                                    title = "Privacy",
+                                    subtitle = "Pause/clear history, screenshot protection & listening data",
+                                    badgeTone = 0,
+                                    onClick = { activeStudioScreen = "studio_privacy" }
+                                ),
+                                StudioHubRowItem(
+                                    icon = Icons.Rounded.Storage,
+                                    title = "Storage",
+                                    subtitle = "$localSongsCount local • ${downloadedSongs.size} downloads • Cache limits",
+                                    badgeTone = 1,
+                                    onClick = { activeStudioScreen = "studio_storage" }
+                                ),
+                                StudioHubRowItem(
+                                    icon = Icons.Rounded.Backup,
+                                    title = "Backup and restore",
+                                    subtitle = "Export/restore JSON, local folders & multi-source import",
+                                    badgeTone = 2,
+                                    onClick = { openCategoryKey = "data" }
+                                ),
+                                StudioHubRowItem(
+                                    icon = Icons.Filled.History,
+                                    title = "Listening history & Replay",
+                                    subtitle = "15-day Song History, Replay stats & analytics",
+                                    badgeTone = 0,
+                                    onClick = { openCategoryKey = "history" }
+                                )
+                            )
+                        )
+                    }
+
+                    item(key = "sec_about") {
+                        Spacer(Modifier.height(18.dp))
+                        StudioSectionHeader("ABOUT")
+                        StudioHubCard(
+                            rows = listOf(
+                                StudioHubRowItem(
+                                    icon = Icons.Rounded.Info,
+                                    title = "About",
+                                    subtitle = "v${BuildConfig.VERSION_NAME} (vc${BuildConfig.VERSION_CODE}) • Developer & website",
+                                    badgeDot = MyPlayerRemoteNotificationManager.unreadCount > 0,
+                                    badgeTone = 0,
+                                    onClick = { openCategoryKey = "about" }
+                                ),
+                                StudioHubRowItem(
+                                    icon = Icons.Rounded.NewReleases,
+                                    title = "What's new",
+                                    subtitle = "New features and fixes in v${BuildConfig.VERSION_NAME}",
+                                    badgeTone = 1,
+                                    onClick = { showWhatsNewDialog = true }
+                                ),
+                                StudioHubRowItem(
+                                    icon = Icons.Rounded.BugReport,
+                                    title = "Report a problem",
+                                    subtitle = "Send category bug report with device diagnostics",
+                                    badgeTone = 2,
+                                    onClick = { showBugReportDialog = true }
+                                ),
+                                StudioHubRowItem(
+                                    icon = Icons.Rounded.SystemUpdate,
+                                    title = "Updater",
+                                    subtitle = "Check for updates & manage beta channel",
+                                    badgeTone = 0,
+                                    onClick = { viewModel.checkForUpdates() }
+                                ),
+                                StudioHubRowItem(
+                                    icon = Icons.Rounded.Link,
+                                    title = "Open supported links",
+                                    subtitle = "Handle YouTube & MyPlayer links by default",
+                                    badgeTone = 1,
+                                    onClick = {
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                            runCatching {
+                                                val intent = Intent(
+                                                    android.provider.Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS,
+                                                    Uri.parse("package:${context.packageName}")
+                                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                context.startActivity(intent)
+                                            }
+                                        } else {
+                                            Toast.makeText(context, "Supported on Android 12+", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                )
+                            )
+                        )
+                    }
+
+                    // Quick Access Desi Mood Vibe-Check card preserved
                     if (myplayerState != null) {
                         item(key = "quick_lab_label") {
-                            OpenTuneGroupLabel(text = "Quick Mood Lab")
+                            Spacer(Modifier.height(14.dp))
+                            StudioSectionHeader("QUICK MOOD LAB")
                         }
                         item(key = "quick_lab_cards") {
-                            Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                                MyPlayerFunnyVibeCheckSettingsCard(myplayerState = myplayerState)
-                            }
+                            MyPlayerFunnyVibeCheckSettingsCard(myplayerState = myplayerState)
                         }
                     }
 
                     item(key = "footer_text") {
                         Text(
-                            text = "MyPlayer v${BuildConfig.VERSION_NAME} • Powered by FlexFly Company Pvt Ltd",
+                            text = "MyPlayer v${BuildConfig.VERSION_NAME} (vc${BuildConfig.VERSION_CODE}) • Powered by FlexFly Company Pvt Ltd",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 28.dp, vertical = 20.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 20.dp)
                         )
                     }
                 }
