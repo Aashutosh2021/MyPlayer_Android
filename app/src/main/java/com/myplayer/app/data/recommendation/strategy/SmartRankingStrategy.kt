@@ -12,12 +12,21 @@ import javax.inject.Singleton
  * Inspired by LastWave's multi-tier scoring, Hidden Gem bonus algorithm,
  * genre neighborhood expansion, user taste alignment, and artist/album diversity caps.
  */
+enum class DiscoveryMode {
+    FAMILIAR,
+    BALANCED,
+    FRESH_DISCOVERY
+}
+
 @Singleton
 class SmartRankingStrategy @Inject constructor(
     private val aiModel: OnDeviceMusicAiModel?
 ) : RecommendationStrategy {
 
     constructor() : this(null)
+
+    @Volatile
+    var discoveryMode: DiscoveryMode = DiscoveryMode.BALANCED
 
     companion object {
         const val RECO_ARTIST_CAP = 2
@@ -210,17 +219,39 @@ class SmartRankingStrategy @Inject constructor(
                 }
             }
 
-            // 3. Source Consensus & Affinity Signals
-            if (candidate.source.contains("YouTubeRadio", ignoreCase = true)) {
-                score += 20
+            // 3. Source Consensus & Affinity Signals (steered by DiscoveryMode)
+            if (candidate.source.contains("Collaborative", ignoreCase = true) ||
+                candidate.source.contains("ListenBrainz", ignoreCase = true)
+            ) {
+                score += when (discoveryMode) {
+                    DiscoveryMode.FRESH_DISCOVERY -> 24
+                    DiscoveryMode.BALANCED -> 16
+                    DiscoveryMode.FAMILIAR -> 8
+                }
+                reasons.add("Collaborative Graph")
+            } else if (candidate.source.contains("YouTubeRadio", ignoreCase = true)) {
+                score += when (discoveryMode) {
+                    DiscoveryMode.FAMILIAR -> 24
+                    DiscoveryMode.BALANCED -> 20
+                    DiscoveryMode.FRESH_DISCOVERY -> 14
+                }
                 reasons.add("Related Radio")
             } else if (candidate.source.contains("LastFm", ignoreCase = true)) {
-                score += 15
+                score += when (discoveryMode) {
+                    DiscoveryMode.FRESH_DISCOVERY -> 20
+                    DiscoveryMode.BALANCED -> 15
+                    DiscoveryMode.FAMILIAR -> 10
+                }
                 reasons.add("Global Chart")
             }
 
             // 4. Hidden Gem Bonus Algorithm (Peak score for sweet spot discoveries)
-            val gemBonus = calculateGemScore(candidate.popularityScore)
+            val rawGemBonus = calculateGemScore(candidate.popularityScore)
+            val gemBonus = when (discoveryMode) {
+                DiscoveryMode.FRESH_DISCOVERY -> if (rawGemBonus > 0) (rawGemBonus * 1.6f).toInt() else rawGemBonus * 2
+                DiscoveryMode.BALANCED -> rawGemBonus
+                DiscoveryMode.FAMILIAR -> if (rawGemBonus > 0) (rawGemBonus / 2) else 0
+            }
             if (gemBonus > 0) {
                 score += gemBonus
                 reasons.add("Hidden Gem")

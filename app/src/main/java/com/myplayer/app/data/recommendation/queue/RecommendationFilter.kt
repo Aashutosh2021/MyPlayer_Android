@@ -39,19 +39,25 @@ class RecommendationFilter @Inject constructor(
                 continue
             }
 
-            // Recently played in this continuous session
+            // Permanently blacklisted track or artist
+            if (history.isBlacklisted(song.videoId, song.artist)) {
+                metrics.recordRejected()
+                continue
+            }
+
+            // Recently played in persistent 7-day playback window
             if (recentPlaybackWindow.contains(song.videoId)) {
                 metrics.recordRejected()
                 continue
             }
 
-            // Previously served
+            // Previously served within 7-day cooldown
             if (history.hasBeenServed(song.videoId)) {
                 metrics.recordRejected()
                 continue
             }
 
-            // Previously rejected by user
+            // Previously rejected/skipped within 14-day cooldown
             if (history.hasBeenRejected(song.videoId)) {
                 metrics.recordRejected()
                 continue
