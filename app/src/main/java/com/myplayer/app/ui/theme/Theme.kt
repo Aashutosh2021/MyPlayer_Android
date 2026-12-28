@@ -189,25 +189,36 @@ fun MyPlayerTheme(
     }
 
     val crimsonPalette = ThemeState.crimsonPalette
-    val userAccent = com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.accentOption.color
-    val isAmoled = com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.amoledBlack
+    val studioSnap = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
+    val studioCustomArgb = com.myplayer.app.data.preferences.StudioRuntimeBridge.resolveCustomColorArgb(studioSnap)
+    val userAccent = studioCustomArgb?.let { Color(it) }
+        ?: com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.accentOption.color
+    val isAmoled = com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.amoledBlack || studioSnap.pureBlack
     val colorScheme = when (resolvedUiTheme) {
         AppUiTheme.ORIGINAL -> if (effectiveDarkTheme) {
+            val onAccent = contrastInkFor(userAccent)
             MyPlayerNightColorScheme.copy(
                 primary = userAccent,
-                onPrimary = contrastInkFor(userAccent),
+                onPrimary = onAccent,
+                primaryContainer = userAccent.copy(alpha = 0.22f),
+                onPrimaryContainer = Color.White,
                 tertiary = userAccent,
-                onTertiary = contrastInkFor(userAccent),
+                onTertiary = onAccent,
                 background = if (isAmoled) Color(0xFF000000) else Color(0xFF070709),
                 surfaceContainerLowest = if (isAmoled) Color(0xFF000000) else Color(0xFF070709)
             )
         } else {
-            val dayPrimary = if (com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.accentOption ==
+            val dayPrimary = if (studioCustomArgb == null &&
+                com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.accentOption ==
                 com.myplayer.app.ui.myplayer.MyPlayerAccentOption.PURE_EDITORIAL
             ) Color(0xFF17171C) else userAccent
             MyPlayerDayColorScheme.copy(
                 primary = dayPrimary,
-                onPrimary = contrastInkFor(dayPrimary)
+                onPrimary = contrastInkFor(dayPrimary),
+                primaryContainer = dayPrimary.copy(alpha = 0.14f),
+                onPrimaryContainer = dayPrimary,
+                tertiary = dayPrimary,
+                onTertiary = contrastInkFor(dayPrimary)
             )
         }
         AppUiTheme.CRIMSON_POSTER -> crimsonPosterColorScheme(crimsonPalette)

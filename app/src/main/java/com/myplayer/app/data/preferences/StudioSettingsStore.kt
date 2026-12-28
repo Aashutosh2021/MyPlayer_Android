@@ -26,7 +26,6 @@ enum class StudioDarkMode(val label: String) {
 
 enum class StudioPlayerDesign(val label: String) {
     CLASSIC("Classic"),
-    RING("Ring"),
     FULL_ART("Full Art"),
     RECORD("Record"),
     CASSETTE("Cassette"),

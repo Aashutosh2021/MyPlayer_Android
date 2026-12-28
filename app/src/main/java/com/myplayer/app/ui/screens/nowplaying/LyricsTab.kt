@@ -528,14 +528,24 @@ private fun SyncedLyricsView(
                     )
                 } else null
 
+                val studioSnap = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
+                val lyricAlign = when (studioSnap.lyricsPosition) {
+                    com.myplayer.app.data.preferences.StudioLyricsPosition.LEFT -> TextAlign.Start
+                    com.myplayer.app.data.preferences.StudioLyricsPosition.CENTER -> TextAlign.Center
+                    com.myplayer.app.data.preferences.StudioLyricsPosition.RIGHT -> TextAlign.End
+                }
+                val scaledFontSp = (studioSnap.lyricsTextSize * 0.48f).coerceIn(13f, 24f)
+                val activeFontSp = (scaledFontSp + 1.5f).sp
+                val baseFontSp = scaledFontSp.sp
+                val lyricLineHeightSp = (scaledFontSp * studioSnap.lyricsLineSpacing.coerceIn(1.1f, 1.85f)).sp
                 val textStyle = when {
                     isCrimson && isActive -> MaterialTheme.typography.bodyLarge.copy(
                         color = CrimsonDayInk,
                         fontWeight = FontWeight.Black,
-                        fontSize = 17.sp,
-                        lineHeight = 26.sp
+                        fontSize = activeFontSp,
+                        lineHeight = lyricLineHeightSp
                     )
-                    !isCrimson && isActive && myplayerState.lyricsShader -> MaterialTheme.typography.bodyLarge.copy(
+                    !isCrimson && isActive && myplayerState.lyricsShader && studioSnap.lyricsGlowEffect -> MaterialTheme.typography.bodyLarge.copy(
                         brush = Brush.linearGradient(
                             colors = listOf(
                                 baseColor,
@@ -547,24 +557,24 @@ private fun SyncedLyricsView(
                             end = Offset(shaderShift + 240f, 60f)
                         ),
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 17.sp,
-                        lineHeight = 26.sp,
+                        fontSize = activeFontSp,
+                        lineHeight = lyricLineHeightSp,
                         shadow = activeShadow
                     )
                     else -> MaterialTheme.typography.bodyLarge.copy(
                         color = color,
                         fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,
-                        fontSize = 16.sp,
-                        lineHeight = 26.sp,
-                        shadow = activeShadow
+                        fontSize = baseFontSp,
+                        lineHeight = lyricLineHeightSp,
+                        shadow = if (studioSnap.lyricsGlowEffect) activeShadow else null
                     )
                 }
 
                 Text(
                     text = lyricLine.ifBlank { "•" },
                     style = textStyle,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.graphicsLayer {
+                    textAlign = lyricAlign,
+                    modifier = Modifier.fillMaxWidth().graphicsLayer {
                         scaleX = scale
                         scaleY = scale
                     }
@@ -585,13 +595,21 @@ private fun PlainLyricsView(text: String) {
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
+        val studioSnap = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
+        val lyricAlign = when (studioSnap.lyricsPosition) {
+            com.myplayer.app.data.preferences.StudioLyricsPosition.LEFT -> TextAlign.Start
+            com.myplayer.app.data.preferences.StudioLyricsPosition.CENTER -> TextAlign.Center
+            com.myplayer.app.data.preferences.StudioLyricsPosition.RIGHT -> TextAlign.End
+        }
+        val plainFontSp = (studioSnap.lyricsTextSize * 0.48f).coerceIn(13f, 24f)
+        val plainLineHeightSp = (plainFontSp * studioSnap.lyricsLineSpacing.coerceIn(1.1f, 1.85f)).sp
         val linesOfText = text.lines()
         items(linesOfText.size, key = { "plain_$it" }) { i ->
             Text(
                 text = linesOfText[i],
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 16.sp, lineHeight = 26.sp),
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = plainFontSp.sp, lineHeight = plainLineHeightSp),
                 color = textColor,
-                textAlign = TextAlign.Center,
+                textAlign = lyricAlign,
                 modifier = Modifier.fillMaxWidth()
             )
         }

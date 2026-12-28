@@ -392,6 +392,7 @@ fun SettingsScreen(
     val allPlaylists by viewModel.allPlaylists.collectAsStateWithLifecycle()
     val systemDark = isSystemInDarkTheme()
     val applyStudioThemeMode: (StudioDarkMode, Boolean) -> Unit = { mode, pureBlack ->
+        com.myplayer.app.data.preferences.StudioRuntimeBridge.applyDarkMode(context, mode, pureBlack)
         viewModel.updateStudioSettings {
             setDarkMode(mode)
             setPureBlack(pureBlack)
@@ -457,14 +458,15 @@ fun SettingsScreen(
         }
     }
 
-    BackHandler(enabled = activeStudioScreen != null || openCategoryKey != null) {
-        when (activeStudioScreen) {
-            "player_design_gallery" -> activeStudioScreen = "look_and_feel"
-            "studio_ai_translation", "studio_romanization" -> activeStudioScreen = "studio_lyrics"
-            null -> openCategoryKey = null
-            else -> activeStudioScreen = null
-        }
-    }
+            // ── Update Theme/Bridge synchronously on any Studio Settings change ──
+            BackHandler(enabled = activeStudioScreen != null || openCategoryKey != null) {
+                when (activeStudioScreen) {
+                    "player_design_gallery" -> activeStudioScreen = "look_and_feel"
+                    "studio_ai_translation", "studio_romanization" -> activeStudioScreen = "studio_lyrics"
+                    null -> openCategoryKey = null
+                    else -> activeStudioScreen = null
+                }
+            }
 
     LaunchedEffect(spotifySyncMessage) {
         spotifySyncMessage?.let {
@@ -2127,6 +2129,36 @@ fun SettingsScreen(
         SearchableSettingEntry(
             categoryKey = "look",
             categoryTitle = "Appearance",
+            groupTitle = "Customization & Live Preview",
+            title = "Theme, Player, Mini-player & Home Customizer",
+            summary = "Color palettes, slider style, mini-player buttons, lyrics & Home bar with live preview",
+            render = {
+                OpenTuneNavRow(
+                    title = "Theme, Player, Mini-player & Home",
+                    summary = "Customize color themes, sliders, mini-player buttons & nav bar with live preview",
+                    icon = Icons.Rounded.Style,
+                    onClick = { activeStudioScreen = "look_and_feel" }
+                )
+            }
+        ),
+        SearchableSettingEntry(
+            categoryKey = "look",
+            categoryTitle = "Appearance",
+            groupTitle = "Customization & Live Preview",
+            title = "Display, Gestures & Library Cards",
+            summary = "High refresh rate, density, swipe gestures, album art crop & auto-playlists",
+            render = {
+                OpenTuneNavRow(
+                    title = "Display, Gestures & Library Cards",
+                    summary = "High refresh rate, density, swipe gestures, album art crop & auto-playlists",
+                    icon = Icons.Rounded.Palette,
+                    onClick = { activeStudioScreen = "studio_appearance" }
+                )
+            }
+        ),
+        SearchableSettingEntry(
+            categoryKey = "look",
+            categoryTitle = "Appearance",
             groupTitle = "Glass & shaders",
             title = if (ThemeState.LIQUID_GLASS_UI_ENABLED) {
                 "Player Appearance & Liquid Glass Shaders"
@@ -3018,7 +3050,13 @@ fun SettingsScreen(
                             },
                             dynamicActive = studioSettings.dynamicTheme,
                             onToggleDynamic = {
-                                viewModel.updateStudioSettings { setDynamicTheme(!studioSettings.dynamicTheme) }
+                                val nextDynamic = !studioSettings.dynamicTheme
+                                com.myplayer.app.data.preferences.StudioRuntimeBridge.applyThemeColor(
+                                    context,
+                                    if (nextDynamic) 0 else studioSettings.selectedThemeColorArgb,
+                                    dynamic = nextDynamic
+                                )
+                                viewModel.updateStudioSettings { setDynamicTheme(nextDynamic) }
                             },
                             pureBlackActive = studioSettings.pureBlack,
                             onTogglePureBlack = {
@@ -3108,32 +3146,25 @@ fun SettingsScreen(
                         }
                     }
                 } else {
-                    // ── Exact Studio 6-Section Grouped Hub (MyPlayer Colors!) ─
+                    // ── MyPlayer Categorized Hub (Customization lives inside Appearance) ─
                     item(key = "sec_personalize") {
                         Spacer(Modifier.height(14.dp))
                         StudioSectionHeader("PERSONALIZE")
                         StudioHubCard(
                             rows = listOf(
                                 StudioHubRowItem(
-                                    icon = Icons.Rounded.Style,
-                                    title = "Look & Feel",
-                                    subtitle = "Theme, player, mini-player, lyrics and Home with live preview",
-                                    badgeTone = 0,
-                                    onClick = { activeStudioScreen = "look_and_feel" }
-                                ),
-                                StudioHubRowItem(
                                     icon = Icons.Rounded.Palette,
                                     title = "Appearance",
-                                    subtitle = "Player look, gestures, display, Library cards",
-                                    badgeTone = 1,
-                                    onClick = { activeStudioScreen = "studio_appearance" }
+                                    subtitle = "Themes, color palettes, player, mini-player, gestures, shaders & UI style",
+                                    badgeTone = 0,
+                                    onClick = { openCategoryKey = "look" }
                                 ),
                                 StudioHubRowItem(
                                     icon = Icons.Rounded.AutoAwesome,
-                                    title = "MyPlayer Styles & Themes",
-                                    subtitle = "6 player styles, UI style (Original / Crimson), colors & 120 FPS",
-                                    badgeTone = 2,
-                                    onClick = { openCategoryKey = "look" }
+                                    title = "Player & Navigation",
+                                    subtitle = "Active style: ${myplayerState?.playerStyle?.title ?: "Radial"} • 6 MyPlayer styles & dock",
+                                    badgeTone = 1,
+                                    onClick = { openCategoryKey = "player" }
                                 )
                             )
                         )

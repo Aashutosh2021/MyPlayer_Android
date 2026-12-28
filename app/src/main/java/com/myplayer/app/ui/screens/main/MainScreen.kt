@@ -334,6 +334,9 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
     // Content draws behind the transparent miniplayer + navbar; screens get the bar height as list padding.
     val density = androidx.compose.ui.platform.LocalDensity.current
     var barHeight by remember { mutableStateOf(0.dp) }
+    LaunchedEffect(barHeight) {
+        com.myplayer.app.data.preferences.StudioRuntimeBridge.bottomBarPadding = barHeight
+    }
     val chromeScroll = rememberChromeScroll()
 
     // Expand the dock automatically and update active screen for telemetry on route changes
@@ -407,9 +410,12 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
             }
         }
     ) { innerPadding ->
+        val startRoute = remember {
+            com.myplayer.app.data.preferences.StudioRuntimeBridge.resolveDefaultTabRoute()
+        }
         NavHost(
             navController = navController,
-            startDestination = Screen.Home.route,
+            startDestination = startRoute,
             enterTransition = {
                 if (!myplayerState.smoothAnimations) androidx.compose.animation.EnterTransition.None else slideInHorizontally(
                     initialOffsetX = { fullWidth -> fullWidth / 4 },

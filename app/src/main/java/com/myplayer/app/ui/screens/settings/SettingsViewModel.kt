@@ -91,7 +91,7 @@ class SettingsViewModel @Inject constructor(
             .stateIn(
                 viewModelScope,
                 SharingStarted.WhileSubscribed(5000),
-                com.myplayer.app.data.preferences.StudioSettingsSnapshot()
+                com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
             )
 
     val allPlaylists: StateFlow<List<com.myplayer.app.data.local.entity.PlaylistEntity>> =

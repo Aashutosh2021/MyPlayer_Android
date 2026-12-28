@@ -200,7 +200,9 @@ fun LookAndFeelScreen(
     onOpenPlayerDesignGallery: () -> Unit,
     onBack: () -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val cs = MaterialTheme.colorScheme
+    val bottomBarInset = com.myplayer.app.data.preferences.StudioRuntimeBridge.bottomBarPadding
     var activeTab by rememberSaveable { mutableStateOf(LookAndFeelTab.THEME) }
     var showSliderDialog by rememberSaveable { mutableStateOf(false) }
     var showLyricsPositionDialog by rememberSaveable { mutableStateOf(false) }
@@ -256,6 +258,7 @@ fun LookAndFeelScreen(
                 LookAndFeelTab.THEME -> ThemeTabControls(
                     snapshot = snapshot,
                     onSelectMode = { mode, pureBlack ->
+                        com.myplayer.app.data.preferences.StudioRuntimeBridge.applyDarkMode(context, mode, pureBlack)
                         onUpdate {
                             setDarkMode(mode)
                             setPureBlack(pureBlack)
@@ -264,15 +267,18 @@ fun LookAndFeelScreen(
                         onApplyThemeMode(mode, pureBlack)
                     },
                     onSelectDynamic = {
+                        com.myplayer.app.data.preferences.StudioRuntimeBridge.applyThemeColor(context, 0, dynamic = true)
                         onUpdate {
                             setDynamicTheme(true)
                             setSelectedThemeColorArgb(0)
                         }
                     },
                     onSelectColor = { color ->
+                        val argb = color.toArgb()
+                        com.myplayer.app.data.preferences.StudioRuntimeBridge.applyThemeColor(context, argb, dynamic = false)
                         onUpdate {
                             setDynamicTheme(false)
-                            setSelectedThemeColorArgb(color.toArgb())
+                            setSelectedThemeColorArgb(argb)
                         }
                     },
                     onOpenCustomColor = { showCustomColorDialog = true }
@@ -504,7 +510,7 @@ fun LookAndFeelScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         controls()
-                        Spacer(modifier = Modifier.height(28.dp))
+                        Spacer(modifier = Modifier.height(28.dp + bottomBarInset))
                     }
                 }
             }
@@ -525,7 +531,7 @@ fun LookAndFeelScreen(
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 controls()
-                Spacer(modifier = Modifier.height(32.dp))
+                Spacer(modifier = Modifier.height(36.dp + bottomBarInset))
             }
         }
     }
@@ -599,9 +605,11 @@ fun LookAndFeelScreen(
             initialColor = seed,
             onDismiss = { showCustomColorDialog = false },
             onConfirm = { picked ->
+                val argb = picked.toArgb()
+                com.myplayer.app.data.preferences.StudioRuntimeBridge.applyThemeColor(context, argb, dynamic = false)
                 onUpdate {
                     setDynamicTheme(false)
-                    setSelectedThemeColorArgb(picked.toArgb())
+                    setSelectedThemeColorArgb(argb)
                 }
                 showCustomColorDialog = false
             }

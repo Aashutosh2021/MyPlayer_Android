@@ -456,11 +456,13 @@ fun HomeScreen(
                         modifier = Modifier.size(42.dp)
                     )
                     Column {
-                        Text(
-                            text = greeting,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        if (com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.showHomeGreeting) {
+                            Text(
+                                text = greeting,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                         Text(
                             text = userName.ifBlank { "MyPlayer" },
                             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),

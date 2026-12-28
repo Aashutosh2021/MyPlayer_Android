@@ -216,6 +216,9 @@ fun MorphingBottomChrome(
     }
     val searchSelected = currentRoute == Screen.Search.route
 
+    val studioSnap = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
+    val tabBarHeight = if (studioSnap.slimNavBar) 54.dp else CHROME_TAB_HEIGHT
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
@@ -223,11 +226,11 @@ fun MorphingBottomChrome(
             .padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
         val totalWidth = maxWidth
-        val fullDockWidth = totalWidth - CHROME_TAB_HEIGHT - SEARCH_GAP
+        val fullDockWidth = totalWidth - tabBarHeight - SEARCH_GAP
         val openTotalHeight = if (hasMiniPlayer) {
-            CHROME_MINI_EXPANDED_HEIGHT + CARD_GAP + CHROME_TAB_HEIGHT
+            CHROME_MINI_EXPANDED_HEIGHT + CARD_GAP + tabBarHeight
         } else {
-            CHROME_TAB_HEIGHT
+            tabBarHeight
         }
         val foldedTotalHeight = MINI_ROW_HEIGHT
 
@@ -236,7 +239,7 @@ fun MorphingBottomChrome(
                 .fillMaxWidth()
                 .chromeHeight(progressProvider, openTotalHeight, foldedTotalHeight)
         ) {
-            val rowHeight = { t: Float -> lerp(CHROME_TAB_HEIGHT, MINI_ROW_HEIGHT, t) }
+            val rowHeight = { t: Float -> lerp(tabBarHeight, MINI_ROW_HEIGHT, t) }
 
             // 1. MyPlayer MiniPlayer (Morphs from full-width top row -> center docked slot between orbs!)
             if (hasMiniPlayer) {
@@ -246,7 +249,7 @@ fun MorphingBottomChrome(
                     Modifier.placed(
                         progress = progressProvider,
                         x = { t -> lerp(0.dp, MINI_ROW_HEIGHT + SEARCH_GAP, t) },
-                        bottom = { t -> lerp(CHROME_TAB_HEIGHT + CARD_GAP, 0.dp, t) },
+                        bottom = { t -> lerp(tabBarHeight + CARD_GAP, 0.dp, t) },
                         w = { t -> lerp(totalWidth, totalWidth - (MINI_ROW_HEIGHT + SEARCH_GAP) * 2, t) },
                         h = { t -> lerp(CHROME_MINI_EXPANDED_HEIGHT, MINI_ROW_HEIGHT, t) }
                     )
@@ -473,31 +476,46 @@ private fun DockPill(
                         scaleY = lensScale
                     }
                     .clip(lensShape)
-                    .background(
-                        Brush.verticalGradient(
-                            if (isCrimson) {
-                                listOf(CrimsonNavBarActiveBg, CrimsonNavBarActiveBg)
-                            } else {
-                                listOf(
-                                    primaryColor.copy(alpha = if (isDark) 0.28f else 0.20f),
-                                    primaryColor.copy(alpha = if (isDark) 0.16f else 0.10f)
-                                )
+                    .then(
+                        when {
+                            isCrimson -> Modifier
+                                .background(CrimsonNavBarActiveBg)
+                                .border(2.dp, CrimsonDayInk, lensShape)
+                            else -> when (com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.navBarStyle) {
+                                com.myplayer.app.data.preferences.StudioNavBarStyle.PILL -> Modifier
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                primaryColor.copy(alpha = if (isDark) 0.28f else 0.20f),
+                                                primaryColor.copy(alpha = if (isDark) 0.16f else 0.10f)
+                                            )
+                                        )
+                                    )
+                                    .border(
+                                        1.dp,
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                primaryColor.copy(alpha = 0.48f),
+                                                primaryColor.copy(alpha = 0.10f)
+                                            )
+                                        ),
+                                        lensShape
+                                    )
+                                com.myplayer.app.data.preferences.StudioNavBarStyle.GRADIENT -> Modifier
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(
+                                                primaryColor.copy(alpha = 0.42f),
+                                                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.26f)
+                                            )
+                                        )
+                                    )
+                                com.myplayer.app.data.preferences.StudioNavBarStyle.OUTLINED -> Modifier
+                                    .background(primaryColor.copy(alpha = 0.08f))
+                                    .border(1.5.dp, primaryColor.copy(alpha = 0.85f), lensShape)
+                                com.myplayer.app.data.preferences.StudioNavBarStyle.UNDERLINE -> Modifier
                             }
-                        )
-                    )
-                    .border(
-                        if (isCrimson) 2.dp else 1.dp,
-                        Brush.verticalGradient(
-                            if (isCrimson) {
-                                listOf(CrimsonDayInk, CrimsonDayInk)
-                            } else {
-                                listOf(
-                                    primaryColor.copy(alpha = 0.48f),
-                                    primaryColor.copy(alpha = 0.10f)
-                                )
-                            }
-                        ),
-                        lensShape
+                        }
                     )
             )
 
@@ -627,6 +645,18 @@ private fun DockTabCell(
                     translationY = 6.dp.toPx() * c
                 }
         )
+        if (selected && !isCrimson &&
+            com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.navBarStyle ==
+            com.myplayer.app.data.preferences.StudioNavBarStyle.UNDERLINE
+        ) {
+            Box(
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .size(width = 20.dp, height = 2.5.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+            )
+        }
     }
 }
 

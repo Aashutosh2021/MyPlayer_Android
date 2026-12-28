@@ -73,6 +73,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var updateNotifier: UpdateNotifier
     @Inject lateinit var inAppUpdateManager: InAppUpdateManager
     @Inject lateinit var settingsDataStore: SettingsDataStore
+    @Inject lateinit var studioSettingsStore: com.myplayer.app.data.preferences.StudioSettingsStore
 
     private var launchUpdateAvailable by mutableStateOf<UpdateInfo?>(null)
     private var showWhatsNew by mutableStateOf(false)
@@ -108,6 +109,10 @@ class MainActivity : ComponentActivity() {
         ThemeState.crimsonPalette = CrimsonCustomPalette.deserialize(initialPaletteRaw)
         ThemeState.liquidGlassBackdrop = initialLiquidBackdrop
         com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.initFromPrefs(this)
+        com.myplayer.app.data.preferences.StudioRuntimeBridge.initFromPrefs(this)
+        if (com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.disableScreenshot) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
 
         enableEdgeToEdge()
 
@@ -139,6 +144,22 @@ class MainActivity : ComponentActivity() {
             val savedUserName by settingsDataStore.userName.collectAsStateWithLifecycle(
                 initialValue = ""
             )
+            val studioSnap by studioSettingsStore.settingsFlow.collectAsStateWithLifecycle(
+                initialValue = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
+            )
+
+            // Sync Studio customization settings live into runtime bridge + window flags
+            LaunchedEffect(studioSnap) {
+                com.myplayer.app.data.preferences.StudioRuntimeBridge.syncSnapshot(this@MainActivity, studioSnap)
+                if (studioSnap.disableScreenshot) {
+                    window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                }
+                if (studioSnap.pureBlack != com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.amoledBlack) {
+                    com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.amoledBlack = studioSnap.pureBlack
+                }
+            }
 
             // 2. When DataStore emits values, keep ThemeState & SharedPreferences synced (no launcher alias toggle so app never restarts)
             LaunchedEffect(dataStoreDark, dataStoreUiThemeKey) {

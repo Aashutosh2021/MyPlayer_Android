@@ -89,8 +89,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Full-screen snapping HorizontalPager carousel showcasing all 7 player themes:
- * Classic, Ring, Full Art, Record, Cassette, Radio, and Video.
+ * Full-screen snapping HorizontalPager carousel showcasing MyPlayer's 6 player themes:
+ * Classic, Full Art, Record, Cassette, Radio, and Video.
  */
 @Composable
 fun PlayerDesignGalleryScreen(
@@ -108,12 +108,14 @@ fun PlayerDesignGalleryScreen(
     val focusedDesign = designs[pagerState.currentPage]
     val isApplied = focusedDesign == current
 
+    val bottomClearance = maxOf(0.dp, com.myplayer.app.data.preferences.StudioRuntimeBridge.bottomBarPadding)
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(cs.background)
             .statusBarsPadding()
             .navigationBarsPadding()
+            .padding(bottom = bottomClearance)
     ) {
         // Top Bar
         Row(
@@ -465,7 +467,6 @@ internal fun PlayerDesignMockPreview(
     ) {
         when (design) {
             StudioPlayerDesign.CLASSIC -> ClassicDesignPreview(sliderStyle, ink)
-            StudioPlayerDesign.RING -> RingDesignPreview(ink)
             StudioPlayerDesign.FULL_ART -> FullArtDesignPreview(sliderStyle)
             StudioPlayerDesign.RECORD -> RecordDesignPreview(sliderStyle, ink)
             StudioPlayerDesign.CASSETTE -> CassetteDesignPreview(ink)
@@ -715,123 +716,7 @@ private fun ClassicDesignPreview(sliderStyle: StudioSliderStyle, ink: Color) {
     }
 }
 
-/* ─────────────────────────── 2. RING ─────────────────────────── */
-
-@Composable
-private fun RingDesignPreview(ink: Color) {
-    val cs = MaterialTheme.colorScheme
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 15.dp, vertical = 14.dp)
-    ) {
-        PreviewHeader(ink)
-        Spacer(modifier = Modifier.weight(0.4f))
-
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .fillMaxWidth(0.76f)
-                .aspectRatio(1f)
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val strokeWidth = 4.dp.toPx()
-                val inset = strokeWidth / 2f + 2.dp.toPx()
-                val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
-                val gapDegrees = 56f
-                val startAngle = -90f + gapDegrees / 2f
-                val totalSweep = 360f - gapDegrees
-                val progress = 0.42f
-                val activeSweep = totalSweep * progress
-
-                drawArc(
-                    color = ink.copy(alpha = 0.22f),
-                    startAngle = startAngle,
-                    sweepAngle = totalSweep,
-                    useCenter = false,
-                    topLeft = Offset(inset, inset),
-                    size = arcSize,
-                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                )
-                drawArc(
-                    color = cs.primary,
-                    startAngle = startAngle,
-                    sweepAngle = activeSweep,
-                    useCenter = false,
-                    topLeft = Offset(inset, inset),
-                    size = arcSize,
-                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                )
-                val thumbRad = (startAngle + activeSweep) * (PI / 180.0)
-                val radius = arcSize.width / 2f
-                val cx = size.width / 2f + (radius * cos(thumbRad)).toFloat()
-                val cy = size.height / 2f + (radius * sin(thumbRad)).toFloat()
-                drawCircle(color = cs.primary, radius = 5.dp.toPx(), center = Offset(cx, cy))
-                drawCircle(color = Color.White, radius = 2.dp.toPx(), center = Offset(cx, cy))
-            }
-
-            // Gap readout at top of ring
-            Text(
-                text = "1:24 — 3:42",
-                fontSize = 7.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = ink.copy(alpha = 0.88f),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 0.dp)
-            )
-
-            PreviewArtworkCard(
-                shape = CircleShape,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(14.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.weight(0.35f))
-        PreviewTitleRow(ink)
-        Spacer(modifier = Modifier.height(14.dp))
-        PreviewTransportControls(ink)
-        Spacer(modifier = Modifier.weight(0.3f))
-
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 4.dp)
-        ) {
-            Text(
-                "In the stillness of the night",
-                fontSize = 8.sp,
-                color = ink.copy(alpha = 0.42f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                "Chasing echoes in the light",
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = cs.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                "Every heartbeat keeps the time",
-                fontSize = 8.sp,
-                color = ink.copy(alpha = 0.42f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-        PreviewBottomDock(ink)
-    }
-}
-
-/* ─────────────────────────── 3. FULL ART ─────────────────────────── */
+/* ─────────────────────────── 2. FULL ART ─────────────────────────── */
 
 @Composable
 private fun FullArtDesignPreview(sliderStyle: StudioSliderStyle) {

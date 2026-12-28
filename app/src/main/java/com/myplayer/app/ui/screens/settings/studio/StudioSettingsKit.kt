@@ -624,7 +624,7 @@ fun StudioSubScreenScaffold(
                 start = 16.dp,
                 end = 16.dp,
                 top = 4.dp,
-                bottom = 24.dp + navBottomPadding
+                bottom = com.myplayer.app.data.preferences.StudioRuntimeBridge.resolveSafeBottomPadding(navBottomPadding, 28.dp)
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             content = content
