@@ -2,6 +2,8 @@ package com.myplayer.app.di
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.myplayer.app.data.local.AppDatabase
 import com.myplayer.app.data.local.dao.*
 import dagger.Module
@@ -32,6 +34,15 @@ object DatabaseModule {
             AppDatabase.MIGRATION_6_7,
             AppDatabase.MIGRATION_7_8
         )
+        .addCallback(object : RoomDatabase.Callback() {
+            override fun onOpen(db: SupportSQLiteDatabase) {
+                super.onOpen(db)
+                // Safe WAL tuning: avoids full fsync on every history/playlist/lyrics write
+                runCatching { db.query("PRAGMA synchronous = NORMAL").use { it.moveToFirst() } }
+                runCatching { db.query("PRAGMA temp_store = MEMORY").use { it.moveToFirst() } }
+                runCatching { db.query("PRAGMA cache_size = -16000").use { it.moveToFirst() } }
+            }
+        })
         .build()
     }
 

@@ -64,29 +64,29 @@ object WhatsNewRepository {
 
     fun getCurrentFeatures(): List<WhatsNewFeature> = listOf(
         WhatsNewFeature(
-            icon = Icons.Filled.Search,
-            title = "Search Crash Fixed",
-            description = "Fixed an issue where typing or searching for songs could cause the app to crash or close unexpectedly."
+            icon = Icons.Filled.AutoAwesome,
+            title = "Smart Reco v2 & Persistent Anti-Repeat",
+            description = "Added collaborative discovery (ListenBrainz & Last.fm) blended with YouTube Radio, persistent 7-day served / 14-day skipped cooldowns, permanent track/artist blacklist, and Discovery Mode presets."
         ),
         WhatsNewFeature(
-            icon = Icons.Filled.TouchApp,
-            title = "Mini Player Controls Fixed",
-            description = "Fixed Play/Pause and Previous/Next buttons appearing tiny or clipped at the bottom edge of the Mini Player on tablets and larger screens."
+            icon = Icons.Filled.Bolt,
+            title = "Instant Playback Startup & Faster DSP",
+            description = "Switched primary stream lookup to VISIONOS with cached visitorData, added SQLite WAL tuning, and eliminated allocations in Spatial, EQ, and LastWave DSP audio processors."
         ),
         WhatsNewFeature(
-            icon = Icons.Filled.GraphicEq,
-            title = "Hi-Res 96 kHz & Crossfade Fixed",
-            description = "Fixed 96 kHz Hi-Res audio dropouts and volume drops on wired earphones, and resolved crossfade audio distortion and unexpected auto-skipping."
+            icon = Icons.Filled.Category,
+            title = "Pure Category, Mood & Genre Isolation",
+            description = "Playing a specific category (Energize, Chill, Sad, Party, Workout) now plays strictly category-matched songs without mixing saved taste or repeating recently heard tracks."
         ),
         WhatsNewFeature(
-            icon = Icons.Filled.BluetoothAudio,
-            title = "Bluetooth Pocket Flickering Fixed",
-            description = "Fixed Bluetooth and earbuds audio stuttering or flickering when the phone is placed in a pocket."
+            icon = Icons.Filled.PauseCircle,
+            title = "Eliminated Spontaneous Auto-Pauses",
+            description = "Tokenized delayed stream-resolving pauses, aligned default Crossfade to Off, fixed crossfade EOF stalling, and debounced zero-volume auto-pause detection."
         ),
         WhatsNewFeature(
-            icon = Icons.Filled.Download,
-            title = "Song Download Issues Fixed",
-            description = "Fixed song download failures on Android 16/17 devices, expired stream URL errors, and custom download folder permission issues."
+            icon = Icons.Filled.InstallMobile,
+            title = "Android 10/11 Install Fix & Smaller APK",
+            description = "Enabled compressed native libraries to shrink the APK (~30 MB), moved updater downloads to internal cache with strict integrity checks, and improved installation compatibility."
         )
     )
 }

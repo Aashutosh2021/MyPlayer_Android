@@ -513,23 +513,29 @@ class MasterAudioDspProcessor @Inject constructor() : BaseAudioProcessor() {
 
         fun process(buf: ByteBuffer, byteOffset: Int, frames: Int, channels: Int, isFloat: Boolean) {
             val idxs = activeIdx
-            if (idxs.isEmpty() && abs(preamp - 1.0) < 0.0005) return
+            val gain = preamp
+            if (idxs.isEmpty() && abs(gain - 1.0) < 0.0005) return
 
             val bytesPer = if (isFloat) 4 else 2
             val ch = if (channels >= 2) 2 else 1
+            val stride = channels * bytesPer
+            val inv32768 = 1.0 / 32768.0
+            val lb0 = b0; val lb1 = b1; val lb2 = b2; val la1 = a1; val la2 = a2
+            val z1L = z1[0]; val z2L = z2[0]
+            val z1R = z1[1]; val z2R = z2[1]
+            val idxCount = idxs.size
             var p = byteOffset
             for (f in 0 until frames) {
                 for (c in 0 until ch) {
                     val at = p + c * bytesPer
-                    var x = if (isFloat) buf.getFloat(at).toDouble() else buf.getShort(at) / 32768.0
-                    x *= preamp
-                    val zc1 = z1[c]
-                    val zc2 = z2[c]
-                    for (k in idxs.indices) {
+                    var x = (if (isFloat) buf.getFloat(at).toDouble() else buf.getShort(at) * inv32768) * gain
+                    val zc1 = if (c == 0) z1L else z1R
+                    val zc2 = if (c == 0) z2L else z2R
+                    for (k in 0 until idxCount) {
                         val b = idxs[k]
-                        var out = b0[b] * x + zc1[b]
-                        var n1 = b1[b] * x - a1[b] * out + zc2[b]
-                        var n2 = b2[b] * x - a2[b] * out
+                        var out = lb0[b] * x + zc1[b]
+                        var n1 = lb1[b] * x - la1[b] * out + zc2[b]
+                        var n2 = lb2[b] * x - la2[b] * out
                         if (!out.isFinite() || !n1.isFinite() || !n2.isFinite()) {
                             out = x
                             n1 = 0.0
@@ -548,7 +554,7 @@ class MasterAudioDspProcessor @Inject constructor() : BaseAudioProcessor() {
                         buf.putShort(at, (x * 32767.0).roundToInt().coerceIn(-32768, 32767).toShort())
                     }
                 }
-                p += channels * bytesPer
+                p += stride
             }
         }
 

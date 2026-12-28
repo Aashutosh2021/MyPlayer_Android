@@ -175,6 +175,7 @@ class SpatialAudioProcessor(private val service: AudioFxService) : AudioProcesso
     private var head: HeadRenderer? = null
     private var headAngle = Float.NaN
     private var headChannels = 0
+    private var surroundFrame = FloatArray(0)
     private var atmosUpmixer: AppleAtmosStereoUpmixer? = null
 
     override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
@@ -242,7 +243,10 @@ class SpatialAudioProcessor(private val service: AudioFxService) : AudioProcesso
                     headAngle = Float.NaN
                 }
             val out = replaceOutputBuffer(frames * 4)
-            val frame = FloatArray(inChannels)
+            if (surroundFrame.size != inChannels) {
+                surroundFrame = FloatArray(inChannels)
+            }
+            val frame = surroundFrame
             for (f in 0 until frames) {
                 for (c in 0 until inChannels) frame[c] = inputBuffer.getShort() * scale
                 renderer.render(frame)

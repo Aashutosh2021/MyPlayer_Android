@@ -5,7 +5,7 @@
 # 🎵 MyPlayer (Android)
 
 ![Platform](https://img.shields.io/badge/Platform-Android%20(API%2028--36)-3DDC84?style=for-the-badge&logo=android&logoColor=white)
-![Version](https://img.shields.io/badge/Version-v7.5%20(vc80)-D2F83A?style=for-the-badge&labelColor=1A2216&logoColor=black)
+![Version](https://img.shields.io/badge/Version-v7.5%20(vc81)-D2F83A?style=for-the-badge&labelColor=1A2216&logoColor=black)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.0+-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
 ![UI](https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)
 ![Architecture](https://img.shields.io/badge/Architecture-Clean%20%2B%20MVVM%20%2B%20UDF-FF6F00?style=for-the-badge)
@@ -17,10 +17,10 @@
 
 <p align="center">
   <a href="https://github.com/Aashutosh2021/MyPlayer_Android/releases/latest">
-    <img src="https://img.shields.io/badge/Download-Latest%20APK%20(v7.5%20vc80)-D2F83A?style=for-the-badge&labelColor=12160E&logo=android&logoColor=white" alt="Download Latest Release" />
+    <img src="https://img.shields.io/badge/Download-Latest%20APK%20(v7.5%20vc81)-D2F83A?style=for-the-badge&labelColor=12160E&logo=android&logoColor=white" alt="Download Latest Release" />
   </a>
   <a href="https://github.com/Aashutosh2021/Myplayer_Windows">
-    <img src="https://img.shields.io/badge/Windows%20Desktop-MyPlayer%20v7.5-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="MyPlayer for Windows" />
+    <img src="https://img.shields.io/badge/Windows%20Desktop-MyPlayer%20v7.5--vc77-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="MyPlayer for Windows" />
   </a>
 </p>
 
@@ -32,7 +32,12 @@
 
 ---
 
-## 🌟 What's New in v7.5 (vc80)
+## 🌟 What's New in v7.5 (vc81)
+
+- **🧠 Smart Reco v2 — Collaborative Discovery & Persistent Anti-Repeat**: Added disk-persisted `RecommendationHistory` (7-day served / 14-day skipped cooldowns plus permanent track & artist blacklists) and `RecentPlaybackWindow` (7-day TTL, 60-track cap). Integrated `CollaborativeDiscoverySource` (ListenBrainz Weekly Exploration/Jams, public LB-Radio, Last.fm similar/top tracks with 30m cache) blended 2:1 with YouTube Radio alongside `DiscoveryMode` (`FAMILIAR`, `BALANCED`, `FRESH_DISCOVERY`) while keeping category/mood/genre isolation intact.
+- **⚡ Faster Room DB & Zero-Alloc Audio DSP**: Enabled SQLite WAL `onOpen` performance PRAGMAs (`synchronous=NORMAL`, `temp_store=MEMORY`, cache tuning) and reduced per-sample overhead in `LastWaveDspAudioProcessor`, `MasterAudioDspProcessor` (`KotlinEq`), and `SpatialAudioProcessor` (reusable `surroundFrame` buffer).
+
+### Previous v7.5 (vc80) Highlights (Retained)
 
 - **⚡ Instant Playback Startup (No More ~1-Minute Wait)**: Switched primary direct YouTube stream resolution to the `VISIONOS` client with cached `visitorData` (`sw.js_data`) and matching `User-Agent` alignment, upgraded `NewPipeExtractor` to `v0.26.5` (Java 11 compatible) with bounded failover timeouts, lowered initial streaming chunks to `256 KB` (`1 MB` steady-state), and removed redundant pre-resolution / double-retry delays across Search, Artist Hub, and error recovery.
 - **🛡️ Eliminated Spontaneous Auto-Pauses**: Tokenized `onStreamResolving` pause calls against `playbackActionToken` so delayed pauses cannot interrupt newly started tracks, aligned default Crossfade (`al_auto_xfade`) to **Off** (matching `AudioPlaybackStore`), fixed unpromoted crossfade EOF stalling, improved AudioFocus handoff order, and added a `350ms` debounce to `ZeroVolumePlaybackObserver`.

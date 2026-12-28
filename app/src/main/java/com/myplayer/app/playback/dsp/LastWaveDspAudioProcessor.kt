@@ -117,38 +117,46 @@ class LastWaveDspAudioProcessor @Inject constructor() : BaseAudioProcessor() {
             return
         }
 
+        val clarityActive = clarityPreset != ClarityPreset.OFF
+        val dolbyActive = trueDolbyEnabled && !isDualBudActive
+        val sideGain = 0.5f * (1f + spatialWidth * 0.85f)
+        val cB0 = b0; val cB1 = b1; val cB2 = b2; val cA1 = a1; val cA2 = a2
+        var lx1 = x1L; var lx2 = x2L; var ly1 = y1L; var ly2 = y2L
+        var rx1 = x1R; var rx2 = x2R; var ry1 = y1R; var ry2 = y2R
+        val inv32768 = 1f / 32768f
+
         while (inputBuffer.remaining() >= 4) {
-            var left = inputBuffer.short / 32768f
-            var right = inputBuffer.short / 32768f
+            var left = inputBuffer.short * inv32768
+            var right = inputBuffer.short * inv32768
 
             // 1. Apply Clarity High-Shelf Biquad Filter
-            if (clarityPreset != ClarityPreset.OFF) {
-                var outL = b0 * left + b1 * x1L + b2 * x2L - a1 * y1L - a2 * y2L
-                var outR = b0 * right + b1 * x1R + b2 * x2R - a1 * y1R - a2 * y2R
+            if (clarityActive) {
+                var outL = cB0 * left + cB1 * lx1 + cB2 * lx2 - cA1 * ly1 - cA2 * ly2
+                var outR = cB0 * right + cB1 * rx1 + cB2 * rx2 - cA1 * ry1 - cA2 * ry2
 
-                if (outL.isNaN() || outL.isInfinite() || outR.isNaN() || outR.isInfinite()) {
-                    x1L = 0f; x2L = 0f; y1L = 0f; y2L = 0f
-                    x1R = 0f; x2R = 0f; y1R = 0f; y2R = 0f
+                if (!outL.isFinite() || !outR.isFinite()) {
+                    lx1 = 0f; lx2 = 0f; ly1 = 0f; ly2 = 0f
+                    rx1 = 0f; rx2 = 0f; ry1 = 0f; ry2 = 0f
                     outL = 0f
                     outR = 0f
                 } else {
-                    x2L = x1L; x1L = left; y2L = y1L; y1L = outL
-                    x2R = x1R; x1R = right; y2R = y1R; y1R = outR
+                    lx2 = lx1; lx1 = left; ly2 = ly1; ly1 = outL
+                    rx2 = rx1; rx1 = right; ry2 = ry1; ry1 = outR
                 }
                 left = outL
                 right = outR
             }
 
             // 2. Apply True-Dolby Mid-Side Spatial Widening (Bypassed if DualBud Mode is ON)
-            if (trueDolbyEnabled && !isDualBudActive) {
+            if (dolbyActive) {
                 val mid = (left + right) * 0.5f
-                val side = (left - right) * 0.5f * (1f + spatialWidth * 0.85f)
+                val side = (left - right) * sideGain
                 left = mid + side
                 right = mid - side
             }
 
-            if (left.isNaN() || left.isInfinite()) left = 0f
-            if (right.isNaN() || right.isInfinite()) right = 0f
+            if (!left.isFinite()) left = 0f
+            if (!right.isFinite()) right = 0f
 
             // Soft-clipping limiter to prevent digital distortion
             val clampedL = (left.coerceIn(-1f, 1f) * 32767f).toInt().toShort()
@@ -157,6 +165,8 @@ class LastWaveDspAudioProcessor @Inject constructor() : BaseAudioProcessor() {
             outputBuffer.putShort(clampedL)
             outputBuffer.putShort(clampedR)
         }
+        x1L = lx1; x2L = lx2; y1L = ly1; y2L = ly2
+        x1R = rx1; x2R = rx2; y1R = ry1; y2R = ry2
         if (inputBuffer.hasRemaining()) inputBuffer.position(inputBuffer.limit())
         outputBuffer.flip()
     }
