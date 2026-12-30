@@ -84,9 +84,11 @@ class OnlineSearchViewModel @Inject constructor(
 
     @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
     val searchResults: Flow<PagingData<OnlineSong>> = _query
-        .debounce(500)
-        .filter { it.trim().length >= 2 }
-        .flatMapLatest { q -> searchRepository.search(q.trim()) }
+        .map { it.trim() }
+        .debounce(400)
+        .distinctUntilChanged()
+        .filter { it.length >= 2 }
+        .flatMapLatest { q -> searchRepository.search(q) }
         .cachedIn(viewModelScope)
 
     @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)

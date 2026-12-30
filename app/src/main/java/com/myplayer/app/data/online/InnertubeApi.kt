@@ -92,6 +92,9 @@ class InnertubeApi(
         private const val VISIONOS_USER_AGENT =
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
         private const val VISITOR_DATA_TTL_MS = 25 * 60 * 1000L
+        private const val SEARCH_WEB_REMIX_VERSION = "1.20261201.01.00"
+        private const val SEARCH_CHROME_USER_AGENT =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         private val VISITOR_DATA_FALLBACK_REGEX = Regex(""""(Cg[ts][A-Za-z0-9_%=-]{16,})"""")
 
         fun parseVisitorDataFromSwJsData(raw: String): String? {
@@ -164,18 +167,71 @@ class InnertubeApi(
         continuationToken: String? = null,
         filtered: Boolean = true
     ): SearchPage = withContext(Dispatchers.IO) {
-        val directVideoId = extractYouTubeVideoId(query)
+        val cleanQuery = query.trim()
+        if (cleanQuery.isBlank() && continuationToken == null) {
+            return@withContext SearchPage(emptyList(), null)
+        }
+        val directVideoId = extractYouTubeVideoId(cleanQuery)
         if (directVideoId != null && continuationToken == null) {
             return@withContext searchByVideoId(directVideoId)
         }
-        try {
-            val bodyJson = JSONObject(CLIENT_CONTEXT).apply {
+
+        // Tier 1: Hardened YouTube Music WEB_REMIX Innertube search (modern clientVersion + visitorData + hl=en)
+        val primaryPage = executeInnertubeSearch(cleanQuery, continuationToken, filtered)
+        if (primaryPage.songs.isNotEmpty() || continuationToken != null) {
+            return@withContext primaryPage
+        }
+
+        // Tier 2: If filtered YTM search returned empty, try unfiltered YTM search before leaving Innertube
+        if (filtered) {
+            val unfilteredPage = executeInnertubeSearch(cleanQuery, continuationToken = null, filtered = false)
+            if (unfilteredPage.songs.isNotEmpty()) {
+                return@withContext unfilteredPage
+            }
+        }
+
+        // Tier 3: Guaranteed NewPipeExtractor fallback (music_songs -> videos) so search never returns empty
+        // when YouTube Music WEB_REMIX blocks or returns "No results" for anonymous/regional sessions.
+        val newPipeSongs = searchWithNewPipeFallback(cleanQuery)
+        if (newPipeSongs.isNotEmpty()) {
+            Log.i(TAG, "Search fallback (NewPipe) returned ${newPipeSongs.size} songs for '$cleanQuery'")
+            return@withContext SearchPage(newPipeSongs, null)
+        }
+
+        SearchPage(emptyList(), null)
+    }
+
+    private fun buildSearchClientContext(visitorData: String?): JSONObject {
+        val country = java.util.Locale.getDefault().country.ifBlank { "US" }
+        return JSONObject().apply {
+            put("context", JSONObject().apply {
+                put("client", JSONObject().apply {
+                    put("clientName", enc.clientWebName)
+                    put("clientVersion", SEARCH_WEB_REMIX_VERSION)
+                    put("hl", "en")
+                    put("gl", country)
+                    if (!visitorData.isNullOrBlank()) {
+                        put("visitorData", visitorData)
+                    }
+                })
+            })
+        }
+    }
+
+    private fun executeInnertubeSearch(
+        query: String,
+        continuationToken: String?,
+        filtered: Boolean
+    ): SearchPage {
+        return try {
+            val visitorData = fetchVisitorData(forceRefresh = false)
+            val bodyJson = buildSearchClientContext(visitorData).apply {
                 if (continuationToken != null) {
                     put("continuation", continuationToken)
                 } else {
                     put("query", query)
                     if (filtered) {
-                        put("params", "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D") // filter: songs only
+                        put("params", "EgWKAQIIAWoKEAkQBRAKEAMQBA==") // filter: songs only
                     }
                 }
             }
@@ -187,18 +243,27 @@ class InnertubeApi(
                 "$BASE_URL/search?key=$API_KEY&prettyPrint=false"
             }
 
-            val request = Request.Builder()
+            val reqBuilder = Request.Builder()
                 .url(searchUrl)
                 .post(bodyJson.toString().toRequestBody(MEDIA_TYPE_JSON))
-                .addHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+                .addHeader("User-Agent", SEARCH_CHROME_USER_AGENT)
                 .addHeader("Content-Type", "application/json")
                 .addHeader("Origin", "https://music.youtube.com")
                 .addHeader("Referer", "https://music.youtube.com/")
-                .build()
+                .addHeader("X-YouTube-Client-Name", "67")
+                .addHeader("X-YouTube-Client-Version", SEARCH_WEB_REMIX_VERSION)
+            if (!visitorData.isNullOrBlank()) {
+                reqBuilder.addHeader("X-Goog-Visitor-Id", visitorData)
+            }
 
-            val body = okHttpClient.newCall(request).execute().use { response ->
-                response.body?.string()
-            } ?: return@withContext SearchPage(emptyList(), null)
+            val body = okHttpClient.newCall(reqBuilder.build()).execute().use { response ->
+                if (!response.isSuccessful) {
+                    Log.w(TAG, "Innertube search HTTP ${response.code} for '$query' (filtered=$filtered)")
+                    null
+                } else {
+                    response.body?.string()
+                }
+            } ?: return SearchPage(emptyList(), null)
 
             parseSearchResponse(body)
         } catch (e: Exception) {
@@ -210,6 +275,81 @@ class InnertubeApi(
                 extra = mapOf("op" to "search", "filtered" to filtered.toString())
             )
             SearchPage(emptyList(), null)
+        }
+    }
+
+    private fun searchWithNewPipeFallback(query: String): List<OnlineSong> {
+        val filtersToTry = listOf("music_songs", "videos")
+        for (filter in filtersToTry) {
+            val found = runCatching {
+                val extractor = org.schabi.newpipe.extractor.ServiceList.YouTube.getSearchExtractor(
+                    query,
+                    listOf(filter),
+                    ""
+                )
+                extractor.fetchPage()
+                val items = extractor.initialPage?.items.orEmpty()
+                val songs = mutableListOf<OnlineSong>()
+                val seen = HashSet<String>()
+                for (item in items) {
+                    val streamItem = item as? org.schabi.newpipe.extractor.stream.StreamInfoItem ?: continue
+                    val vId = extractYouTubeVideoId(streamItem.url ?: "") ?: continue
+                    if (!seen.add(vId)) continue
+                    val title = streamItem.name?.trim()?.takeIf { it.isNotBlank() } ?: continue
+                    val artist = streamItem.uploaderName
+                        ?.replace(Regex("""(?i)\s*-\s*topic$"""), "")
+                        ?.trim()
+                        ?.takeIf { it.isNotBlank() } ?: "Unknown Artist"
+                    val durSec = streamItem.duration.coerceAtLeast(0L)
+                    // Skip live streams (duration <= 0 on YouTube videos unless music_songs)
+                    if (filter == "videos" && durSec <= 0L) continue
+                    val durMs = durSec * 1000L
+                    val durText = if (durSec > 0L) {
+                        val h = durSec / 3600L
+                        val m = (durSec % 3600L) / 60L
+                        val s = durSec % 60L
+                        if (h > 0L) String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, s)
+                        else String.format(java.util.Locale.US, "%d:%02d", m, s)
+                    } else ""
+                    val rawThumb = streamItem.thumbnails?.lastOrNull()?.url
+                        ?: "https://img.youtube.com/vi/$vId/hqdefault.jpg"
+                    songs.add(
+                        OnlineSong(
+                            videoId = vId,
+                            title = title,
+                            artist = artist,
+                            thumbnailUrl = upgradeThumbnailUrl(rawThumb),
+                            durationMs = durMs,
+                            durationText = durText
+                        )
+                    )
+                }
+                songs
+            }.onFailure { err ->
+                Log.w(TAG, "NewPipe search fallback ($filter) failed for '$query': ${err.message}")
+            }.getOrDefault(emptyList())
+
+            if (found.isNotEmpty()) return found
+        }
+        return emptyList()
+    }
+
+    private fun upgradeThumbnailUrl(rawThumbnailUrl: String): String {
+        return when {
+            rawThumbnailUrl.contains("googleusercontent.com") -> {
+                val googleDimRegex = Regex("""=w\d+-h\d+[^=]*$""")
+                if (googleDimRegex.containsMatchIn(rawThumbnailUrl)) {
+                    rawThumbnailUrl.replace(googleDimRegex, "=w800-h800-l90-rj")
+                } else if (rawThumbnailUrl.contains("=")) {
+                    rawThumbnailUrl.substringBeforeLast("=") + "=w800-h800-l90-rj"
+                } else {
+                    "$rawThumbnailUrl=w800-h800-l90-rj"
+                }
+            }
+            rawThumbnailUrl.isNotBlank() -> {
+                rawThumbnailUrl.replace(Regex("""w\d+-h\d+"""), "w800-h800")
+            }
+            else -> ""
         }
     }
 
@@ -479,26 +619,56 @@ class InnertubeApi(
         }
     }
 
-    private fun parseSearchResponse(json: String): SearchPage {
+    internal fun parseSearchResponse(json: String): SearchPage {
         val songs = mutableListOf<OnlineSong>()
+        val seenIds = HashSet<String>()
         var continuationToken: String? = null
 
         try {
             val root = JSONObject(json)
 
-            // Find musicShelfRenderer contents + continuation token
-            val shelfObj = findMusicShelfObject(root)
-            val contents = shelfObj?.optJSONArray("contents") ?: return SearchPage(songs, null)
+            // 1. Parse musicCardShelfRenderer ("Top result") if present in unfiltered responses
+            for (card in findMusicCardShelves(root)) {
+                parseCardShelfTopSong(card)?.let { topSong ->
+                    if (seenIds.add(topSong.videoId)) {
+                        songs.add(topSong)
+                    }
+                }
+                val cardContents = card.optJSONArray("contents")
+                if (cardContents != null) {
+                    for (i in 0 until cardContents.length()) {
+                        val renderer = cardContents.optJSONObject(i)
+                            ?.optJSONObject("musicResponsiveListItemRenderer") ?: continue
+                        val song = parseMusicItem(renderer) ?: continue
+                        if (seenIds.add(song.videoId)) songs.add(song)
+                    }
+                }
+            }
 
-            // Extract continuation token from all YouTube Music Innertube locations
-            continuationToken = extractContinuationToken(root, shelfObj, contents)
+            // 2. Scan ALL musicShelfRenderer / continuation shelves (never stop at an Artists/Albums shelf!)
+            val shelves = findAllMusicShelfObjects(root)
+            for (shelfObj in shelves) {
+                val contents = shelfObj.optJSONArray("contents") ?: continue
+                var shelfYieldedSong = false
+                for (i in 0 until contents.length()) {
+                    val item = contents.optJSONObject(i) ?: continue
+                    val renderer = item.optJSONObject("musicResponsiveListItemRenderer") ?: continue
+                    val song = parseMusicItem(renderer) ?: continue
+                    if (seenIds.add(song.videoId)) {
+                        songs.add(song)
+                        shelfYieldedSong = true
+                    }
+                }
+                if (continuationToken == null && shelfYieldedSong) {
+                    continuationToken = extractContinuationToken(root, shelfObj, contents)
+                }
+            }
 
-            for (i in 0 until contents.length()) {
-                val item = contents.optJSONObject(i) ?: continue
-                val renderer = item.optJSONObject("musicResponsiveListItemRenderer") ?: continue
-
-                val song = parseMusicItem(renderer) ?: continue
-                songs.add(song)
+            if (continuationToken == null && shelves.isNotEmpty()) {
+                val firstShelf = shelves.first()
+                firstShelf.optJSONArray("contents")?.let { c ->
+                    continuationToken = extractContinuationToken(root, firstShelf, c)
+                }
             }
         } catch (e: Exception) {
             Log.e(TAG, "Parse failed", e)
@@ -507,8 +677,88 @@ class InnertubeApi(
         return SearchPage(songs, continuationToken?.takeIf { it.isNotBlank() })
     }
 
-    private fun findMusicShelfObject(root: JSONObject): JSONObject? {
-        // Normal search response path
+    private fun findMusicCardShelves(root: JSONObject): List<JSONObject> {
+        val result = mutableListOf<JSONObject>()
+        val tabs = root
+            .optJSONObject("contents")
+            ?.optJSONObject("tabbedSearchResultsRenderer")
+            ?.optJSONArray("tabs") ?: return result
+
+        for (i in 0 until tabs.length()) {
+            val sections = tabs.optJSONObject(i)
+                ?.optJSONObject("tabRenderer")
+                ?.optJSONObject("content")
+                ?.optJSONObject("sectionListRenderer")
+                ?.optJSONArray("contents") ?: continue
+            for (j in 0 until sections.length()) {
+                sections.optJSONObject(j)?.optJSONObject("musicCardShelfRenderer")?.let {
+                    result.add(it)
+                }
+            }
+        }
+        return result
+    }
+
+    private fun parseCardShelfTopSong(card: JSONObject): OnlineSong? {
+        return try {
+            val videoId = card
+                .optJSONObject("title")
+                ?.optJSONArray("runs")
+                ?.optJSONObject(0)
+                ?.optJSONObject("navigationEndpoint")
+                ?.optJSONObject("watchEndpoint")
+                ?.optString("videoId")
+                ?.takeIf { it.isNotBlank() }
+                ?: card.optJSONObject("onTap")
+                    ?.optJSONObject("watchEndpoint")
+                    ?.optString("videoId")
+                    ?.takeIf { it.isNotBlank() }
+                ?: card.optJSONObject("thumbnailOverlay")
+                    ?.optJSONObject("musicItemThumbnailOverlayRenderer")
+                    ?.optJSONObject("content")
+                    ?.optJSONObject("musicPlayButtonRenderer")
+                    ?.optJSONObject("playNavigationEndpoint")
+                    ?.optJSONObject("watchEndpoint")
+                    ?.optString("videoId")
+                    ?.takeIf { it.isNotBlank() }
+                ?: return null
+
+            val title = card.optJSONObject("title")
+                ?.optJSONArray("runs")
+                ?.optJSONObject(0)
+                ?.optString("text")
+                ?.trim()
+                ?.takeIf { it.isNotBlank() } ?: return null
+
+            val subtitleRuns = card.optJSONObject("subtitle")?.optJSONArray("runs")
+            val (artist, durationText) = extractArtistAndDuration(subtitleRuns)
+
+            val thumbnails = card
+                .optJSONObject("thumbnail")
+                ?.optJSONObject("musicThumbnailRenderer")
+                ?.optJSONObject("thumbnail")
+                ?.optJSONArray("thumbnails")
+            val rawThumb = if (thumbnails != null && thumbnails.length() > 0) {
+                thumbnails.optJSONObject(thumbnails.length() - 1)?.optString("url") ?: ""
+            } else ""
+
+            OnlineSong(
+                videoId = videoId,
+                title = title,
+                artist = artist,
+                thumbnailUrl = upgradeThumbnailUrl(rawThumb),
+                durationMs = parseDurationToMs(durationText),
+                durationText = durationText
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun findAllMusicShelfObjects(root: JSONObject): List<JSONObject> {
+        val shelves = mutableListOf<JSONObject>()
+
+        // Normal search response path — collect ALL non-empty musicShelfRenderer shelves
         val tabs = root
             .optJSONObject("contents")
             ?.optJSONObject("tabbedSearchResultsRenderer")
@@ -526,15 +776,20 @@ class InnertubeApi(
                         ?.optJSONObject("musicShelfRenderer") ?: continue
                     val shelfContents = shelf.optJSONArray("contents")
                     if (shelfContents != null && shelfContents.length() > 0) {
-                        return shelf
+                        shelves.add(shelf)
                     }
                 }
             }
         }
 
+        if (shelves.isNotEmpty()) return shelves
+
         // Continuation response path (musicShelfContinuation or sectionListContinuation)
         val continuationContents = root.optJSONObject("continuationContents")
-        continuationContents?.optJSONObject("musicShelfContinuation")?.let { return it }
+        continuationContents?.optJSONObject("musicShelfContinuation")?.let {
+            shelves.add(it)
+            return shelves
+        }
 
         val sectionCont = continuationContents
             ?.optJSONObject("sectionListContinuation")
@@ -543,10 +798,11 @@ class InnertubeApi(
             for (i in 0 until sectionCont.length()) {
                 val shelf = sectionCont.optJSONObject(i)?.optJSONObject("musicShelfRenderer")
                 if (shelf != null && (shelf.optJSONArray("contents")?.length() ?: 0) > 0) {
-                    return shelf
+                    shelves.add(shelf)
                 }
             }
         }
+        if (shelves.isNotEmpty()) return shelves
 
         // Modern Innertube appendContinuationItemsAction path
         val actions = root.optJSONArray("onResponseReceivedActions")
@@ -556,11 +812,11 @@ class InnertubeApi(
                 val append = actions.optJSONObject(i)?.optJSONObject("appendContinuationItemsAction") ?: continue
                 val items = append.optJSONArray("continuationItems") ?: continue
                 if (items.length() > 0) {
-                    return JSONObject().put("contents", items)
+                    shelves.add(JSONObject().put("contents", items))
                 }
             }
         }
-        return null
+        return shelves
     }
 
     private fun extractContinuationToken(
@@ -618,54 +874,104 @@ class InnertubeApi(
         return null
     }
 
+    private fun extractArtistAndDuration(subtitleRuns: JSONArray?): Pair<String, String> {
+        if (subtitleRuns == null || subtitleRuns.length() == 0) {
+            return "Unknown Artist" to ""
+        }
+        val ignoredLabels = setOf(
+            "song", "video", "single", "album", "ep", "playlist", "artist",
+            "podcast", "episode", "station", "•", "·", "-", "&", ","
+        )
+        var durationText = ""
+        val artistCandidates = mutableListOf<String>()
+
+        for (k in 0 until subtitleRuns.length()) {
+            val run = subtitleRuns.optJSONObject(k) ?: continue
+            val text = run.optString("text").trim()
+            if (text.isBlank()) continue
+            val lower = text.lowercase()
+
+            if (text.matches(Regex("""^\d{1,2}:\d{2}(:\d{2})?$"""))) {
+                durationText = text
+                continue
+            }
+            if (lower in ignoredLabels) continue
+            if (lower.endsWith("plays") || lower.endsWith("views") || lower.endsWith("subscribers") || lower.endsWith("monthly audience")) continue
+            if (text.matches(Regex("""^\d{4}$"""))) continue // release year
+
+            // Prefer runs with artist browse endpoint, or the first non-meta text run(s)
+            val pageType = run.optJSONObject("navigationEndpoint")
+                ?.optJSONObject("browseEndpoint")
+                ?.optJSONObject("browseEndpointContextSupportedConfigs")
+                ?.optJSONObject("browseEndpointContextMusicConfig")
+                ?.optString("pageType")
+            if (pageType == "MUSIC_PAGE_TYPE_ALBUM") continue
+
+            artistCandidates.add(text)
+            if (artistCandidates.size >= 2 && pageType != "MUSIC_PAGE_TYPE_ARTIST") break
+        }
+
+        val artist = artistCandidates
+            .distinct()
+            .joinToString(", ")
+            .ifBlank {
+                subtitleRuns.optJSONObject(0)?.optString("text")?.trim()?.takeIf { it.isNotBlank() }
+                    ?: "Unknown Artist"
+            }
+        return artist to durationText
+    }
+
     private fun parseMusicItem(renderer: JSONObject): OnlineSong? {
         return try {
-            // Extract video ID from navigation endpoint
-            val videoId = renderer
-                .optJSONObject("overlay")
-                ?.optJSONObject("musicItemThumbnailOverlayRenderer")
-                ?.optJSONObject("content")
-                ?.optJSONObject("musicPlayButtonRenderer")
-                ?.optJSONObject("playNavigationEndpoint")
-                ?.optJSONObject("watchEndpoint")
-                ?.optString("videoId")
-                ?: renderer
-                    .optJSONObject("flexColumns")
-                    ?.let { null } // try from flex columns below
-                ?: return null
-
-            if (videoId.isBlank()) return null
-
-            // Extract title and artist from flexColumns
             val flexColumns = renderer.optJSONArray("flexColumns") ?: return null
+
+            // Extract video ID from ALL known Innertube locations (playlistItemData, overlay, flexColumns[0], navigationEndpoint)
+            val videoId = renderer
+                .optJSONObject("playlistItemData")
+                ?.optString("videoId")
+                ?.takeIf { it.isNotBlank() }
+                ?: renderer
+                    .optJSONObject("overlay")
+                    ?.optJSONObject("musicItemThumbnailOverlayRenderer")
+                    ?.optJSONObject("content")
+                    ?.optJSONObject("musicPlayButtonRenderer")
+                    ?.optJSONObject("playNavigationEndpoint")
+                    ?.optJSONObject("watchEndpoint")
+                    ?.optString("videoId")
+                    ?.takeIf { it.isNotBlank() }
+                ?: flexColumns.optJSONObject(0)
+                    ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                    ?.optJSONObject("text")
+                    ?.optJSONArray("runs")
+                    ?.optJSONObject(0)
+                    ?.optJSONObject("navigationEndpoint")
+                    ?.optJSONObject("watchEndpoint")
+                    ?.optString("videoId")
+                    ?.takeIf { it.isNotBlank() }
+                ?: renderer
+                    .optJSONObject("navigationEndpoint")
+                    ?.optJSONObject("watchEndpoint")
+                    ?.optString("videoId")
+                    ?.takeIf { it.isNotBlank() }
+                ?: return null
 
             val title = flexColumns.optJSONObject(0)
                 ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
                 ?.optJSONObject("text")
                 ?.optJSONArray("runs")
                 ?.optJSONObject(0)
-                ?.optString("text") ?: return null
+                ?.optString("text")
+                ?.trim()
+                ?.takeIf { it.isNotBlank() } ?: return null
 
-            // Artist is usually in the second flex column
             val subtitleRuns = flexColumns.optJSONObject(1)
                 ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
                 ?.optJSONObject("text")
                 ?.optJSONArray("runs")
 
-            val artist = subtitleRuns?.optJSONObject(0)?.optString("text") ?: "Unknown Artist"
-            val durationText = subtitleRuns?.let { runs ->
-                // Duration is usually the last run
-                var d = ""
-                for (k in runs.length() - 1 downTo 0) {
-                    val text = runs.optJSONObject(k)?.optString("text") ?: continue
-                    if (text.contains(":")) { d = text; break }
-                }
-                d
-            } ?: ""
-
+            val (artist, durationText) = extractArtistAndDuration(subtitleRuns)
             val durationMs = parseDurationToMs(durationText)
 
-            // Get highest quality thumbnail
             val thumbnails = renderer
                 .optJSONObject("thumbnail")
                 ?.optJSONObject("musicThumbnailRenderer")
@@ -676,22 +982,7 @@ class InnertubeApi(
                 thumbnails.optJSONObject(thumbnails.length() - 1)?.optString("url") ?: ""
             } else ""
 
-            val highResThumbnailUrl = when {
-                rawThumbnailUrl.contains("googleusercontent.com") -> {
-                    val googleDimRegex = Regex("""=w\d+-h\d+[^=]*$""")
-                    if (googleDimRegex.containsMatchIn(rawThumbnailUrl)) {
-                        rawThumbnailUrl.replace(googleDimRegex, "=w800-h800-l90-rj")
-                    } else if (rawThumbnailUrl.contains("=")) {
-                        rawThumbnailUrl.substringBeforeLast("=") + "=w800-h800-l90-rj"
-                    } else {
-                        "$rawThumbnailUrl=w800-h800-l90-rj"
-                    }
-                }
-                rawThumbnailUrl.isNotBlank() -> {
-                    rawThumbnailUrl.replace(Regex("""w\d+-h\d+"""), "w800-h800")
-                }
-                else -> ""
-            }
+            val highResThumbnailUrl = upgradeThumbnailUrl(rawThumbnailUrl)
 
             OnlineSong(
                 videoId = videoId,

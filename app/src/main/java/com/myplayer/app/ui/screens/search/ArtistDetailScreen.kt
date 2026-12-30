@@ -208,24 +208,26 @@ fun ArtistDetailScreen(
             val fetched = withContext(Dispatchers.IO) {
                 val queries = if (refreshTrigger % 2 == 0) {
                     listOf(
-                        "$cleanArtistName official songs",
+                        "$cleanArtistName songs",
                         "$cleanArtistName top hits",
-                        "$cleanArtistName album songs"
+                        cleanArtistName
                     )
                 } else {
                     listOf(
                         "$cleanArtistName popular songs",
-                        "$cleanArtistName latest songs",
-                        "$cleanArtistName best tracks"
+                        "$cleanArtistName best tracks",
+                        "$cleanArtistName audio"
                     )
                 }
                 val rawAll = mutableListOf<OnlineSong>()
-                withTimeoutOrNull(12_000L) {
+                withTimeoutOrNull(18_000L) {
                     coroutineScope {
                         queries.map { q ->
                             async {
                                 runCatching {
-                                    innertubeApi.search(q, filtered = true).songs
+                                    val filtered = innertubeApi.search(q, filtered = true).songs
+                                    if (filtered.isNotEmpty()) filtered
+                                    else innertubeApi.search(q, filtered = false).songs
                                 }.getOrDefault(emptyList())
                             }
                         }.awaitAll().forEach { rawAll.addAll(it) }
@@ -240,12 +242,22 @@ fun ArtistDetailScreen(
                 if (strict.size >= 5) {
                     strict
                 } else {
-                    // Graceful fallback if an indie artist has very few strict YouTube Music credits
+                    // Graceful fallback for indie / classic Bollywood artists whose tracks are uploaded under music labels (e.g. T-Series, Tips)
                     val soft = unique.filter {
                         it.artist.contains(cleanArtistName, ignoreCase = true) ||
                             it.title.contains(cleanArtistName, ignoreCase = true)
                     }
-                    (strict + soft).distinctBy { it.videoId }
+                    val combined = (strict + soft).distinctBy { it.videoId }
+                    if (combined.size >= 5 || unique.isEmpty()) {
+                        combined
+                    } else {
+                        val noisyKeywords = listOf("reaction", "karaoke", "tutorial", "piano cover", "guitar cover", "8d audio", "slowed + reverb")
+                        val cleanExtra = unique.filter { s ->
+                            val tl = s.title.lowercase()
+                            noisyKeywords.none { tl.contains(it) }
+                        }
+                        (combined + cleanExtra).distinctBy { it.videoId }.take(30)
+                    }
                 }
             }
             artistSongs = fetched

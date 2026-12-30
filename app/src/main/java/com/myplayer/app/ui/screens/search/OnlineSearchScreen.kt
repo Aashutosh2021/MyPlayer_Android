@@ -323,7 +323,7 @@ fun OnlineSearchScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Content — no search bar here; it lives in the parent SearchScreen
-        if (query.length < 2) {
+        if (query.trim().length < 2) {
             SearchHistorySection(
                 searches = recentSearches,
                 onSearchClick = { q -> viewModel.onSearch(q) },
@@ -738,6 +738,50 @@ fun OnlineResultsList(
                         Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Add All to Playlist")
+                    }
+                }
+            }
+        }
+
+        // Empty state (when load finished cleanly with 0 songs)
+        if (results.loadState.refresh is LoadState.NotLoading && results.itemCount == 0) {
+            item(key = "empty_search_state") {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp, horizontal = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clayConcave(borderRadius = 36.dp, backgroundColor = MaterialTheme.colorScheme.surface),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Filled.SearchOff,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        text = "No songs found",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Try a different song title or tap Retry to search again.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Button(
+                        onClick = { results.retry() },
+                        colors = ButtonDefaults.buttonColors(containerColor = ClayPrimary)
+                    ) {
+                        Text("Retry")
                     }
                 }
             }
