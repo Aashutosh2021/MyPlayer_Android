@@ -98,11 +98,24 @@ class MusicService : MediaLibraryService() {
     lateinit var downloadedSongDao: com.myplayer.app.data.local.dao.DownloadedSongDao
     @Inject
     lateinit var songDao: com.myplayer.app.data.local.dao.SongDao
+    @Inject
+    lateinit var favoriteDao: com.myplayer.app.data.local.dao.FavoriteDao
 
     @Volatile private var currentAudioPlaybackState = AudioPlaybackState()
     @Volatile private var currentAudioConfig: com.myplayer.app.data.preferences.AudioPlaybackConfig? = null
     @Volatile private var desiredPlaybackParameters = androidx.media3.common.PlaybackParameters.DEFAULT
     @Volatile private var zeroVolumeAutoPauseEnabled = false
+    @Volatile private var lastAppliedStudioSpatial = com.myplayer.app.data.preferences.StudioSpatialSound.OFF
+    @Volatile private var lastAppliedSkipSilence: Boolean? = null
+    @Volatile private var lastAppliedOffloadMode: Int? = null
+    @Volatile private var lastAppliedPlaybackParams: androidx.media3.common.PlaybackParameters? = null
+    @Volatile private var lastAppliedLoudnessEnabled: Boolean? = null
+    @Volatile private var lastAppliedLoudnessMb: Int? = null
+    @Volatile private var lastAppliedIgnoreFocus: Boolean? = null
+    @Volatile private var lastAppliedSystemFxSessionId: Int = C.AUDIO_SESSION_ID_UNSET
+    @Volatile private var lastAppliedAllowSystemFx: Boolean? = null
+    private var transientFocusRecoveryJob: kotlinx.coroutines.Job? = null
+    private var studioPrefsListener: android.content.SharedPreferences.OnSharedPreferenceChangeListener? = null
     @Volatile private var sleepFadeSeconds = 45
     @Volatile private var sleepStopAfterSong = false
     @Volatile private var sleepScheduleEnabled = false
@@ -125,7 +138,34 @@ class MusicService : MediaLibraryService() {
         dacConnected: Boolean,
         loudnessConfig: com.myplayer.app.data.preferences.AudioPlaybackConfig? = currentAudioConfig
     ) {
+        val studio = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
         val strictDirectRoute = isStrictDirectPath(state, dacConnected)
+        // Apply Studio spatial preset cleanly without clobbering manual Audio FX Lab tweaks.
+        if (studio.spatialSound != lastAppliedStudioSpatial) {
+            val prev = lastAppliedStudioSpatial
+            lastAppliedStudioSpatial = studio.spatialSound
+            when (studio.spatialSound) {
+                com.myplayer.app.data.preferences.StudioSpatialSound.SURROUND -> {
+                    audioFx.spatial = audioFx.spatial.copy(
+                        enabled = true,
+                        surround = true,
+                        atmosMode = com.myplayer.app.myplayerfx.audio.DolbyAtmosMode.STUDIO_7_1_4
+                    )
+                }
+                com.myplayer.app.data.preferences.StudioSpatialSound.ORBIT -> {
+                    audioFx.spatial = audioFx.spatial.copy(
+                        enabled = true,
+                        surround = true,
+                        atmosMode = com.myplayer.app.myplayerfx.audio.DolbyAtmosMode.APPLE_VOCAL_360
+                    )
+                }
+                com.myplayer.app.data.preferences.StudioSpatialSound.OFF -> {
+                    if (prev != com.myplayer.app.data.preferences.StudioSpatialSound.OFF) {
+                        audioFx.spatial = audioFx.spatial.copy(enabled = false, surround = false)
+                    }
+                }
+            }
+        }
         // Only bypass in-app DSP stages when no Audio FX Lab / EQ stages are turned on by the user!
         // As soon as the user enables 8D/16D/Band Split, EQ, Spatial, Dolby Atmos, Reverb, Stage,
         // Loudness, or Mixer, live DSP runs even onto USB DAC / Direct USB / AAudio Exclusive outputs.
@@ -139,14 +179,56 @@ class MusicService : MediaLibraryService() {
         val allowSystemFx = state.systemAudioEffects &&
             !audioOutputRouterManager.isSplitRoutingActive &&
             !strictDirectRoute
-        audioFeatureManagers.toggleSystemAudioEffects(player.audioSessionId, allowSystemFx)
         if (::player.isInitialized) {
+            val sessionId = player.audioSessionId
+            if (sessionId > 0 && (sessionId != lastAppliedSystemFxSessionId || allowSystemFx != lastAppliedAllowSystemFx)) {
+                lastAppliedSystemFxSessionId = sessionId
+                lastAppliedAllowSystemFx = allowSystemFx
+                audioFeatureManagers.toggleSystemAudioEffects(sessionId, allowSystemFx)
+            }
+            val handleFocus = audioOutputRouterManager.shouldHandleStandardAudioFocus && !studio.ignoreAudioFocus
+            if (lastAppliedIgnoreFocus != studio.ignoreAudioFocus) {
+                lastAppliedIgnoreFocus = studio.ignoreAudioFocus
+                runCatching {
+                    player.setAudioAttributes(audioAttributes, /* handleAudioFocus = */ handleFocus)
+                    player.setHandleAudioBecomingNoisy(handleFocus)
+                }
+            }
             runCatching {
-                player.skipSilenceEnabled = if (strictDirectRoute) false else (loudnessConfig?.skipSilence ?: false)
-                player.playbackParameters = if (strictDirectRoute) {
+                val wantSkipSilence = (loudnessConfig?.skipSilence ?: false) || studio.skipSilenceInstant
+                val effectiveSkipSilence = if (strictDirectRoute) false else wantSkipSilence
+                if (effectiveSkipSilence != lastAppliedSkipSilence) {
+                    lastAppliedSkipSilence = effectiveSkipSilence
+                    player.skipSilenceEnabled = effectiveSkipSilence
+                }
+                val nonDefaultParams = desiredPlaybackParameters != androidx.media3.common.PlaybackParameters.DEFAULT
+                val allowOffload = studio.audioOffload &&
+                    !strictDirectRoute &&
+                    !anyInAppFxActive &&
+                    !effectiveSkipSilence &&
+                    !nonDefaultParams
+                val offloadMode = if (allowOffload) {
+                    androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+                } else {
+                    androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+                }
+                if (offloadMode != lastAppliedOffloadMode) {
+                    lastAppliedOffloadMode = offloadMode
+                    val offloadPrefs = androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.Builder()
+                        .setAudioOffloadMode(offloadMode)
+                        .build()
+                    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                        .setAudioOffloadPreferences(offloadPrefs)
+                        .build()
+                }
+                val effectiveParams = if (strictDirectRoute) {
                     androidx.media3.common.PlaybackParameters.DEFAULT
                 } else {
                     desiredPlaybackParameters
+                }
+                if (effectiveParams != lastAppliedPlaybackParams) {
+                    lastAppliedPlaybackParams = effectiveParams
+                    player.playbackParameters = effectiveParams
                 }
             }
         }
@@ -154,13 +236,27 @@ class MusicService : MediaLibraryService() {
         // so it works identically on USB DACs, Direct USB, Bluetooth, and wired headphones.
         releaseEightDReverb()
         val isPhoneHighRateActive = state.phoneHiResSampleRateHz > 48_000
+        val effectiveLoudnessEnabled: Boolean
+        val effectiveLoudnessMb: Int
         if (strictDirectRoute || isPhoneHighRateActive) {
-            updateLoudnessEnhancer(enabled = false, gainMb = 0)
-        } else if (loudnessConfig != null) {
-            updateLoudnessEnhancer(
-                enabled = loudnessConfig.loudnessNormalize && !audioOutputRouterManager.isSplitRoutingActive,
-                gainMb = loudnessConfig.loudnessGainMb
-            )
+            effectiveLoudnessEnabled = false
+            effectiveLoudnessMb = 0
+        } else {
+            val baseNormalize = loudnessConfig?.loudnessNormalize ?: false
+            val baseGainMb = loudnessConfig?.loudnessGainMb ?: 0
+            val studioGainMb = when (studio.loudnessLevel) {
+                com.myplayer.app.data.preferences.StudioLoudnessLevel.AGGRESSIVE -> 550
+                com.myplayer.app.data.preferences.StudioLoudnessLevel.LOUD -> 300
+                com.myplayer.app.data.preferences.StudioLoudnessLevel.BALANCED -> 0
+                com.myplayer.app.data.preferences.StudioLoudnessLevel.QUIET -> 0
+            }
+            effectiveLoudnessMb = maxOf(baseGainMb, studioGainMb)
+            effectiveLoudnessEnabled = (baseNormalize || studioGainMb > 0) && !audioOutputRouterManager.isSplitRoutingActive
+        }
+        if (effectiveLoudnessEnabled != lastAppliedLoudnessEnabled || effectiveLoudnessMb != lastAppliedLoudnessMb) {
+            lastAppliedLoudnessEnabled = effectiveLoudnessEnabled
+            lastAppliedLoudnessMb = effectiveLoudnessMb
+            updateLoudnessEnhancer(enabled = effectiveLoudnessEnabled, gainMb = effectiveLoudnessMb)
         }
     }
 
@@ -268,14 +364,54 @@ class MusicService : MediaLibraryService() {
             syncWidgetAndTileSnapshot(isPlaying)
         }
 
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            super.onPlayWhenReadyChanged(playWhenReady, reason)
+            if (!playWhenReady) {
+                transientFocusRecoveryJob?.cancel()
+                transientFocusRecoveryJob = null
+                val reasonLabel = when (reason) {
+                    Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> "AUDIO_FOCUS_LOSS"
+                    Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> "AUDIO_BECOMING_NOISY"
+                    Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE -> "REMOTE"
+                    Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM -> "END_OF_MEDIA_ITEM"
+                    else -> null
+                }
+                if (reasonLabel != null) {
+                    android.util.Log.w("MusicService", "Playback paused non-user: reason=$reasonLabel ($reason)")
+                }
+            }
+        }
+
         override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
             super.onPlaybackSuppressionReasonChanged(playbackSuppressionReason)
-            if (playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
-                player.playWhenReady &&
-                !audioFeatureManagers.isCrossfading &&
-                player.volume < 0.99f
-            ) {
-                player.volume = 1.0f
+            if (playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
+                transientFocusRecoveryJob?.cancel()
+                transientFocusRecoveryJob = null
+                if (player.playWhenReady &&
+                    !audioFeatureManagers.isCrossfading &&
+                    player.volume < 0.99f
+                ) {
+                    player.volume = 1.0f
+                }
+            } else if (playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS) {
+                transientFocusRecoveryJob?.cancel()
+                transientFocusRecoveryJob = serviceScope.launch {
+                    delay(15_000L)
+                    if (player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS &&
+                        player.playWhenReady
+                    ) {
+                        val am = getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+                        if (am?.mode == android.media.AudioManager.MODE_NORMAL) {
+                            val handleFocus = audioOutputRouterManager.shouldHandleStandardAudioFocus &&
+                                !com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.ignoreAudioFocus
+                            android.util.Log.w("MusicService", "Stuck in TRANSIENT_AUDIO_FOCUS_LOSS >15s while MODE_NORMAL; nudging recovery")
+                            runCatching {
+                                player.setAudioAttributes(audioAttributes, /* handleAudioFocus = */ handleFocus)
+                                player.play()
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -290,7 +426,9 @@ class MusicService : MediaLibraryService() {
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             super.onPlaybackStateChanged(playbackState)
-            if (playbackState == Player.STATE_ENDED && sleepTimerManager.notifySongTransitionOrEnded()) {
+            if (playbackState == Player.STATE_BUFFERING && player.playWhenReady) {
+                playbackStateManager.updateMachineState(PlaybackMachineState.BUFFERING)
+            } else if (playbackState == Player.STATE_ENDED && sleepTimerManager.notifySongTransitionOrEnded()) {
                 player.pause()
                 playbackStateManager.updatePlayingState(false)
             }
@@ -330,6 +468,8 @@ class MusicService : MediaLibraryService() {
             val allowSystemFx = currentAudioPlaybackState.systemAudioEffects &&
                 !audioOutputRouterManager.isSplitRoutingActive &&
                 !isBitPerfect
+            lastAppliedSystemFxSessionId = audioSessionId
+            lastAppliedAllowSystemFx = allowSystemFx
             audioFeatureManagers.toggleSystemAudioEffects(audioSessionId, allowSystemFx)
             updateEightDReverb(
                 enabled = com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.eightDEnabled,
@@ -339,8 +479,11 @@ class MusicService : MediaLibraryService() {
                 val config = audioSettingsRepository.configFlow.firstOrNull()
                 if (config != null) {
                     currentAudioConfig = config
+                    val en = config.loudnessNormalize && !audioOutputRouterManager.isSplitRoutingActive && !isBitPerfect
+                    lastAppliedLoudnessEnabled = en
+                    lastAppliedLoudnessMb = config.loudnessGainMb
                     updateLoudnessEnhancer(
-                        enabled = config.loudnessNormalize && !audioOutputRouterManager.isSplitRoutingActive && !isBitPerfect,
+                        enabled = en,
                         gainMb = config.loudnessGainMb
                     )
                 }
@@ -358,15 +501,20 @@ class MusicService : MediaLibraryService() {
             incoming.addListener(servicePlayerListener)
 
             // CRITICAL: Transfer Android AudioFocus synchronously from outgoing to incoming deck,
-            // respecting Separate Sound / Simultaneous Playback (`shouldHandleStandardAudioFocus`).
-            val handleFocus = audioOutputRouterManager.shouldHandleStandardAudioFocus
+            // releasing outgoing focus FIRST and respecting ignoreAudioFocus / Separate Sound.
+            val studioIgnoreFocus = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.ignoreAudioFocus
+            val handleFocus = audioOutputRouterManager.shouldHandleStandardAudioFocus && !studioIgnoreFocus
+            runCatching {
+                outgoing.setAudioAttributes(audioAttributes, /* handleAudioFocus = */ false)
+            }
             runCatching {
                 incoming.setAudioAttributes(audioAttributes, /* handleAudioFocus = */ handleFocus)
                 incoming.setHandleAudioBecomingNoisy(handleFocus)
             }
-            runCatching {
-                outgoing.setAudioAttributes(audioAttributes, /* handleAudioFocus = */ false)
-            }
+            lastAppliedSkipSilence = null
+            lastAppliedOffloadMode = null
+            lastAppliedPlaybackParams = null
+            lastAppliedIgnoreFocus = studioIgnoreFocus
 
             // Attach SponsorBlock, AudioOutputRouter & BitPerfect USB route to the newly promoted incoming player
             audioOutputRouterManager.attachExoPlayer(incoming, audioAttributes)
@@ -620,6 +768,7 @@ class MusicService : MediaLibraryService() {
         var headsetTapCount = 0
         var headsetTapRunnable: Runnable? = null
         var lastHandledDownTime = -1L
+        val lastZeroDownEventMs = HashMap<Int, Long>()
 
         val callback = object : MediaLibrarySession.Callback {
             override fun onMediaButtonEvent(
@@ -636,37 +785,55 @@ class MusicService : MediaLibraryService() {
                 if (keyEvent != null) {
                     val isMultiTapKey = when (keyEvent.keyCode) {
                         android.view.KeyEvent.KEYCODE_HEADSETHOOK,
-                        android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
-                        android.view.KeyEvent.KEYCODE_MEDIA_PLAY,
-                        android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> true
+                        android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> true
                         else -> false
                     }
+                    val isExplicitPlayKey = keyEvent.keyCode == android.view.KeyEvent.KEYCODE_MEDIA_PLAY
+                    val isExplicitPauseKey = keyEvent.keyCode == android.view.KeyEvent.KEYCODE_MEDIA_PAUSE
                     val isSkipKey = keyEvent.keyCode == android.view.KeyEvent.KEYCODE_MEDIA_NEXT ||
                         keyEvent.keyCode == android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS
 
-                    if (isMultiTapKey || isSkipKey) {
+                    if (isMultiTapKey || isExplicitPlayKey || isExplicitPauseKey || isSkipKey) {
                         if (keyEvent.repeatCount > 0) return true
                         val action = keyEvent.action
                         val downTime = keyEvent.downTime
                         val keyCode = keyEvent.keyCode
 
                         // Dispatch on main looper for thread-safety; handle both standard ACTION_DOWN+UP
-                        // and ACTION_UP-only Bluetooth AVRCP stacks (e.g. Samsung Android 16 earbuds).
+                        // and ACTION_UP-only Bluetooth AVRCP stacks while deduplicating synthetic downTime==0 pairs.
                         headsetTapHandler.post {
+                            val nowMs = android.os.SystemClock.elapsedRealtime()
                             if (action == android.view.KeyEvent.ACTION_UP) {
                                 // Skip if matching ACTION_DOWN was already handled; otherwise count UP-only tap
                                 if (downTime > 0L && downTime == lastHandledDownTime) return@post
+                                if (downTime == 0L) {
+                                    val prevDownMs = lastZeroDownEventMs.remove(keyCode) ?: 0L
+                                    if (prevDownMs > 0L && (nowMs - prevDownMs) < 500L) return@post
+                                }
                             } else if (action == android.view.KeyEvent.ACTION_DOWN) {
                                 lastHandledDownTime = downTime
+                                if (downTime == 0L) {
+                                    lastZeroDownEventMs[keyCode] = nowMs
+                                }
                             } else {
                                 return@post
                             }
 
+                            val activePlayer = session.player
                             when {
+                                isExplicitPlayKey -> {
+                                    headsetTapRunnable?.let { headsetTapHandler.removeCallbacks(it) }
+                                    headsetTapCount = 0
+                                    if (!activePlayer.isPlaying) activePlayer.play()
+                                }
+                                isExplicitPauseKey -> {
+                                    headsetTapRunnable?.let { headsetTapHandler.removeCallbacks(it) }
+                                    headsetTapCount = 0
+                                    if (activePlayer.isPlaying) activePlayer.pause()
+                                }
                                 isMultiTapKey -> {
                                     headsetTapCount++
                                     headsetTapRunnable?.let { headsetTapHandler.removeCallbacks(it) }
-                                    val activePlayer = session.player
                                     val dispatch = Runnable {
                                         val taps = headsetTapCount
                                         headsetTapCount = 0
@@ -689,12 +856,12 @@ class MusicService : MediaLibraryService() {
                                 keyCode == android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> {
                                     headsetTapRunnable?.let { headsetTapHandler.removeCallbacks(it) }
                                     headsetTapCount = 0
-                                    session.player.seekToNext()
+                                    activePlayer.seekToNext()
                                 }
                                 keyCode == android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
                                     headsetTapRunnable?.let { headsetTapHandler.removeCallbacks(it) }
                                     headsetTapCount = 0
-                                    session.player.seekToPrevious()
+                                    activePlayer.seekToPrevious()
                                 }
                             }
                         }
@@ -758,24 +925,53 @@ class MusicService : MediaLibraryService() {
                 params: LibraryParams?
             ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
                 return ioFuture {
+                    val studio = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
                     val items: List<MediaItem> = when (parentId) {
-                        "myplayer_root" -> listOf(
-                            browsableTab("tab_recent", "Recently Played"),
-                            browsableTab("tab_downloaded", "Downloaded"),
-                            browsableTab("tab_library", "Local Library")
-                        )
+                        "myplayer_root" -> buildList {
+                            val seenIds = mutableSetOf<String>()
+                            studio.androidAutoSections.forEach { (key, enabled) ->
+                                if (!enabled) return@forEach
+                                val tab = when (key.lowercase()) {
+                                    "foryou" -> browsableTab("tab_recent", "Recently Played")
+                                    "liked" -> browsableTab("tab_liked", "Liked Songs")
+                                    "songs" -> browsableTab("tab_library", "Local Library")
+                                    "downloaded" -> browsableTab("tab_downloaded", "Downloaded")
+                                    else -> null
+                                }
+                                if (tab != null && seenIds.add(tab.mediaId)) add(tab)
+                            }
+                            if (seenIds.add("tab_downloaded")) {
+                                add(browsableTab("tab_downloaded", "Downloaded"))
+                            }
+                            if (studio.androidAutoTargetPlaylist != "auto" && studio.androidAutoTargetPlaylist.isNotBlank()) {
+                                add(browsableTab("tab_target_playlist", "Pinned Playlist"))
+                            }
+                            if (studio.androidAutoYoutubePlaylists) {
+                                add(browsableTab("tab_yt_playlists", "YouTube Playlists"))
+                            }
+                            if (isEmpty()) {
+                                add(browsableTab("tab_recent", "Recently Played"))
+                                add(browsableTab("tab_downloaded", "Downloaded"))
+                                add(browsableTab("tab_library", "Local Library"))
+                            }
+                        }
                         "tab_recent" -> {
                             val cutoff = System.currentTimeMillis() - 30L * 86_400_000L
                             playedSongHistoryDao.getPlayedHistory(cutoff).firstOrNull().orEmpty()
                                 .take(50)
                                 .map { h -> playableItem(h.id, h.title, h.artist, null) }
                         }
+                        "tab_liked" -> {
+                            favoriteDao.getFavoriteSongs().firstOrNull().orEmpty()
+                                .take(50)
+                                .map { song -> playableItem(song.id, song.title, song.artist, song.path) }
+                        }
                         "tab_downloaded" -> {
                             downloadedSongDao.getAllDownloads().firstOrNull().orEmpty()
                                 .take(50)
                                 .map { d -> playableItem(d.id, d.title, d.artist, d.localPath) }
                         }
-                        "tab_library" -> {
+                        "tab_library", "tab_target_playlist" -> {
                             songDao.getAllSongs().firstOrNull().orEmpty()
                                 .take(50)
                                 .map { song -> playableItem(song.id, song.title, song.artist, song.path) }
@@ -821,8 +1017,10 @@ class MusicService : MediaLibraryService() {
         }
 
         // Enforce standard Android AudioFocus + BecomingNoisy on primary deck startup
-        // unless Separate Sound / Simultaneous Playback is active.
-        val startupHandleFocus = audioOutputRouterManager.shouldHandleStandardAudioFocus
+        // unless Separate Sound / Simultaneous Playback or ignoreAudioFocus is active.
+        val startupIgnoreFocus = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.ignoreAudioFocus
+        val startupHandleFocus = audioOutputRouterManager.shouldHandleStandardAudioFocus && !startupIgnoreFocus
+        lastAppliedIgnoreFocus = startupIgnoreFocus
         runCatching {
             player.setAudioAttributes(audioAttributes, /* handleAudioFocus = */ startupHandleFocus)
             player.setHandleAudioBecomingNoisy(startupHandleFocus)
@@ -888,8 +1086,10 @@ class MusicService : MediaLibraryService() {
             scope = serviceScope,
             host = crossfadeHost,
             isEnabled = {
-                currentAudioPlaybackState.crossfadeEnabled ||
-                    com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.isAnyCrossfadeActive
+                com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.crossfadeGapless && (
+                    currentAudioPlaybackState.crossfadeEnabled ||
+                        com.myplayer.app.ui.myplayer.MyPlayerAudioFxDspBridge.isAnyCrossfadeActive
+                    )
             },
             crossfadeDurationSec = currentAudioPlaybackState.crossfadeSeconds,
             crossfadeSecondsProvider = {
@@ -998,22 +1198,15 @@ class MusicService : MediaLibraryService() {
         serviceScope.launch {
             audioSettingsRepository.configFlow.collect { config ->
                 currentAudioConfig = config
-                val isBitPerfect = isStrictDirectPath(currentAudioPlaybackState, bitPerfectUsbController.status.value.connected)
-                try {
-                    player.skipSilenceEnabled = if (isBitPerfect) false else config.skipSilence
-                } catch (e: Exception) {
-                    android.util.Log.w("MusicService", "Failed to set skipSilenceEnabled", e)
-                }
-
                 lastWaveDspProcessor.updateDspConfig(
                     preset = config.clarityPreset,
                     dolby = config.trueDolbySpatial,
                     width = config.spatialWidth
                 )
-
-                updateLoudnessEnhancer(
-                    enabled = config.loudnessNormalize && !audioOutputRouterManager.isSplitRoutingActive && !isBitPerfect,
-                    gainMb = config.loudnessGainMb
+                applyBitPerfectAndFxPolicy(
+                    currentAudioPlaybackState,
+                    bitPerfectUsbController.status.value.connected,
+                    config
                 )
             }
         }
@@ -1043,9 +1236,27 @@ class MusicService : MediaLibraryService() {
         serviceScope.launch {
             settingsDataStore.sleepTimerScheduleMinutes.collect { sleepScheduleMinutes = it }
         }
+        val studioPrefs = applicationContext.getSharedPreferences("studio_runtime_prefs", Context.MODE_PRIVATE)
+        studioPrefsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            serviceScope.launch(Dispatchers.Main.immediate) {
+                applyBitPerfectAndFxPolicy(
+                    currentAudioPlaybackState,
+                    bitPerfectUsbController.status.value.connected,
+                    currentAudioConfig
+                )
+                audioOutputRouterManager.refreshConnectedDevicesAndApplyRouting(
+                    forceReapply = false,
+                    attemptSystemTransfer = false
+                )
+            }
+        }.also { studioPrefs.registerOnSharedPreferenceChangeListener(it) }
+
         zeroVolumeObserver = ZeroVolumePlaybackObserver(
             context = applicationContext,
-            isEnabled = { zeroVolumeAutoPauseEnabled },
+            isEnabled = {
+                zeroVolumeAutoPauseEnabled ||
+                    com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.pauseOnMute
+            },
             isPlaying = { ::player.isInitialized && player.isPlaying },
             isCasting = { localCastManager.activeDevice.value != null },
             onAutoPause = {
@@ -1335,7 +1546,10 @@ class MusicService : MediaLibraryService() {
     ) {
         val state = playbackStateManager.playbackMachineState.value
         val isResolvingOrRecovering = isTransitionOrRecoveryState(state)
-        val keepForeground = startInForegroundRequired || player.playWhenReady || isResolvingOrRecovering
+        val keepForeground = startInForegroundRequired ||
+            player.playWhenReady ||
+            isResolvingOrRecovering ||
+            player.playbackState == Player.STATE_BUFFERING
         if (keepForeground) {
             bootstrapCleanupJob?.cancel()
             acquireLocks()
@@ -1358,6 +1572,13 @@ class MusicService : MediaLibraryService() {
         bitPerfectUsbController.onServiceDestroyed()
         zeroVolumeObserver?.stop()
         zeroVolumeObserver = null
+        studioPrefsListener?.let { listener ->
+            runCatching {
+                applicationContext.getSharedPreferences("studio_runtime_prefs", Context.MODE_PRIVATE)
+                    .unregisterOnSharedPreferenceChangeListener(listener)
+            }
+        }
+        studioPrefsListener = null
         bluetoothAudioMonitor.stop()
         audioFx.sleepTimerGainMultiplier = 1.0f
         releaseEightDReverb()
@@ -1372,6 +1593,8 @@ class MusicService : MediaLibraryService() {
             audioFeatureManagers.release()
         } catch (_: Exception) {}
         runCatching { musicHapticsController.release() }
+        transientFocusRecoveryJob?.cancel()
+        transientFocusRecoveryJob = null
         bootstrapCleanupJob?.cancel()
         serviceScope.cancel()
         mediaSession?.run {
@@ -1387,7 +1610,15 @@ class MusicService : MediaLibraryService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
-        if (!player.playWhenReady || player.playbackState == Player.STATE_ENDED) {
+        val stopOnClear = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.stopMusicOnTaskClear
+        if (stopOnClear || !player.playWhenReady || player.playbackState == Player.STATE_ENDED) {
+            if (stopOnClear && ::player.isInitialized) {
+                runCatching {
+                    player.playWhenReady = false
+                    player.pause()
+                    player.stop()
+                }
+            }
             releaseLocks()
             stopSelf()
         }

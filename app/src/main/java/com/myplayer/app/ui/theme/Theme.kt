@@ -1,17 +1,25 @@
 package com.myplayer.app.ui.theme
 
 import android.app.Activity
+import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import com.myplayer.app.data.preferences.StudioDarkMode
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
 
 /**
  * App-wide MyPlayer theme with Dual UI Theme support:
@@ -170,11 +178,19 @@ fun MyPlayerTheme(
     } else {
         uiTheme
     }
+    val studioSnap = StudioRuntimeBridge.snapshot
+    val systemDark = isSystemInDarkTheme()
+    val context = LocalContext.current
+
     // Crimson UI is strictly Light Mode; Liquid Glass uses luminous white ink over dark silk
     val effectiveDarkTheme = when (resolvedUiTheme) {
         AppUiTheme.CRIMSON_POSTER -> false
         AppUiTheme.LIQUID_GLASS -> true
-        AppUiTheme.ORIGINAL -> darkTheme
+        AppUiTheme.ORIGINAL -> when (studioSnap.darkMode) {
+            StudioDarkMode.AUTO -> systemDark
+            StudioDarkMode.ON -> true
+            StudioDarkMode.OFF -> false
+        }
     }
 
     val view = LocalView.current
@@ -189,13 +205,28 @@ fun MyPlayerTheme(
     }
 
     val crimsonPalette = ThemeState.crimsonPalette
-    val studioSnap = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
-    val studioCustomArgb = com.myplayer.app.data.preferences.StudioRuntimeBridge.resolveCustomColorArgb(studioSnap)
+    val studioCustomArgb = StudioRuntimeBridge.resolveCustomColorArgb(studioSnap)
+    val useDynamicColor = studioSnap.dynamicTheme &&
+        studioCustomArgb == null &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val userAccent = studioCustomArgb?.let { Color(it) }
         ?: com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.accentOption.color
-    val isAmoled = com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.amoledBlack || studioSnap.pureBlack
+    val isAmoled = effectiveDarkTheme && (com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.amoledBlack || studioSnap.pureBlack)
     val colorScheme = when (resolvedUiTheme) {
-        AppUiTheme.ORIGINAL -> if (effectiveDarkTheme) {
+        AppUiTheme.ORIGINAL -> if (useDynamicColor) {
+            if (effectiveDarkTheme) {
+                val base = dynamicDarkColorScheme(context)
+                if (isAmoled) {
+                    base.copy(
+                        background = Color(0xFF000000),
+                        surface = Color(0xFF000000),
+                        surfaceContainerLowest = Color(0xFF000000)
+                    )
+                } else base
+            } else {
+                dynamicLightColorScheme(context)
+            }
+        } else if (effectiveDarkTheme) {
             val onAccent = contrastInkFor(userAccent)
             MyPlayerNightColorScheme.copy(
                 primary = userAccent,
@@ -205,6 +236,7 @@ fun MyPlayerTheme(
                 tertiary = userAccent,
                 onTertiary = onAccent,
                 background = if (isAmoled) Color(0xFF000000) else Color(0xFF070709),
+                surface = if (isAmoled) Color(0xFF000000) else Color(0xFF141418),
                 surfaceContainerLowest = if (isAmoled) Color(0xFF000000) else Color(0xFF070709)
             )
         } else {
@@ -212,11 +244,13 @@ fun MyPlayerTheme(
                 com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.accentOption ==
                 com.myplayer.app.ui.myplayer.MyPlayerAccentOption.PURE_EDITORIAL
             ) Color(0xFF17171C) else userAccent
+            val dayPrimaryContainer = dayPrimary.copy(alpha = 0.14f)
+            val blendedDayContainer = dayPrimaryContainer.compositeOver(MyPlayerDayColorScheme.surface)
             MyPlayerDayColorScheme.copy(
                 primary = dayPrimary,
                 onPrimary = contrastInkFor(dayPrimary),
-                primaryContainer = dayPrimary.copy(alpha = 0.14f),
-                onPrimaryContainer = dayPrimary,
+                primaryContainer = dayPrimaryContainer,
+                onPrimaryContainer = contrastInkFor(blendedDayContainer),
                 tertiary = dayPrimary,
                 onTertiary = contrastInkFor(dayPrimary)
             )

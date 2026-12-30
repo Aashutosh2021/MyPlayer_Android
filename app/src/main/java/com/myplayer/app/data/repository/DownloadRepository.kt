@@ -20,6 +20,7 @@ import com.myplayer.app.data.local.entity.DownloadedSongEntity
 import com.myplayer.app.data.local.entity.SongEntity
 import com.myplayer.app.data.local.prefs.PreferencesManager
 import com.myplayer.app.data.online.model.OnlineSong
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -160,6 +161,15 @@ class DownloadRepository @Inject constructor(
         downloadedSongDao.existsById(videoId)
     }
 
+    private fun isNetworkBlockedByWifiOnly(): Boolean {
+        if (!StudioRuntimeBridge.snapshot.downloadOnWifiOnly) return false
+        return runCatching {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+                ?: return false
+            cm.isActiveNetworkMetered
+        }.getOrDefault(false)
+    }
+
     /**
      * Schedules an expedited background download for the given [song] (Offline in-app library).
      */
@@ -187,8 +197,14 @@ class DownloadRepository @Inject constructor(
             DownloadWorker.KEY_STREAM_URL to streamUrl
         )
 
+        val wifiOnly = StudioRuntimeBridge.snapshot.downloadOnWifiOnly
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+            .build()
+
         val request = OneTimeWorkRequestBuilder<DownloadWorker>()
             .setInputData(data)
+            .setConstraints(constraints)
             .addTag("download")
             .addTag("videoId_${song.videoId}")
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
@@ -262,6 +278,9 @@ class DownloadRepository @Inject constructor(
             }
 
             if (!copiedFromLocal) {
+                if (isNetworkBlockedByWifiOnly()) {
+                    throw IOException("Wi-Fi only download is enabled in Settings")
+                }
                 val streamUrl = song.streamUrl?.takeIf { it.startsWith("http") }
                     ?: throw IllegalStateException("No valid audio stream URL to download")
                 downloadHttpStreamToFile(song.videoId, streamUrl, stagingFile)

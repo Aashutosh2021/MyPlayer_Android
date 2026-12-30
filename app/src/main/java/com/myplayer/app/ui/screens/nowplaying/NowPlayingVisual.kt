@@ -192,6 +192,14 @@ fun NowPlayingVisual(
     val topBtnTint = if (isDark || isLiquidGlass) PlayerWhite else CharcoalPrimary
 
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+    val studioSnap = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    var artSwipeOffsetX by remember { mutableFloatStateOf(0f) }
+    val swipeThresholdPx = with(density) {
+        (140.dp * (1.25f - studioSnap.swipeSensitivity.coerceIn(0.1f, 1f))).toPx().coerceAtLeast(36f)
+    }
+    val latestOnNext by rememberUpdatedState(onNext)
+    val latestOnPrevious by rememberUpdatedState(onPrevious)
 
     // ── Hero Player Viewport (Fills entire screen; lyrics opened via bottom dock button) ──
     Box(
@@ -224,7 +232,7 @@ fun NowPlayingVisual(
                 }
             }
 
-            if (resolvedArtModel != null) {
+            if (!studioSnap.hidePlayerThumbnail && resolvedArtModel != null) {
                 val stableKey = remember(artUri, title, artist) {
                     artUri?.takeIf { it.isNotBlank() } ?: "${artist.orEmpty()}_${title.orEmpty()}"
                 }
@@ -240,12 +248,34 @@ fun NowPlayingVisual(
                 AsyncImage(
                     model = imgReq,
                     contentDescription = title,
-                    contentScale = ContentScale.Crop,
+                    contentScale = if (studioSnap.cropAlbumArt) ContentScale.Crop else ContentScale.Fit,
                     alpha = if (isLiquidGlass) 0.72f else 1f,
                     modifier = Modifier
                         .fillMaxWidth()
                         .fillMaxHeight(0.64f)
                         .align(Alignment.TopCenter)
+                        .graphicsLayer { translationX = artSwipeOffsetX * 0.25f }
+                        .then(
+                            if (studioSnap.swipeThumbnail) {
+                                Modifier.pointerInput(studioSnap.swipeThumbnail, swipeThresholdPx) {
+                                    detectHorizontalDragGestures(
+                                        onHorizontalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            artSwipeOffsetX = (artSwipeOffsetX + dragAmount)
+                                                .coerceIn(-swipeThresholdPx * 1.5f, swipeThresholdPx * 1.5f)
+                                        },
+                                        onDragEnd = {
+                                            when {
+                                                artSwipeOffsetX <= -swipeThresholdPx -> latestOnNext()
+                                                artSwipeOffsetX >= swipeThresholdPx -> latestOnPrevious()
+                                            }
+                                            artSwipeOffsetX = 0f
+                                        },
+                                        onDragCancel = { artSwipeOffsetX = 0f }
+                                    )
+                                }
+                            } else Modifier
+                        )
                 )
             } else {
                 Box(
@@ -1135,6 +1165,7 @@ private fun CrimsonBrutalistNowPlaying(
             }
 
             // Centerpiece Sharp 0.dp Square Album Art with Thick Black Frame & 6.dp Hard Black Offset Shadow
+            val crimsonStudioSnap = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
             Box(
                 modifier = Modifier
                     .size(artSize)
@@ -1143,7 +1174,7 @@ private fun CrimsonBrutalistNowPlaying(
                     .border(BorderStroke(3.dp, CrimsonDayInk), RectangleShape),
                 contentAlignment = Alignment.Center
             ) {
-                if (resolvedArtModel != null) {
+                if (!crimsonStudioSnap.hidePlayerThumbnail && resolvedArtModel != null) {
                     val stableKey = remember(artUri, title, artist) {
                         artUri?.takeIf { it.isNotBlank() } ?: "${artist.orEmpty()}_${title.orEmpty()}"
                     }
@@ -1159,7 +1190,7 @@ private fun CrimsonBrutalistNowPlaying(
                     AsyncImage(
                         model = imgReq,
                         contentDescription = title,
-                        contentScale = ContentScale.Crop,
+                        contentScale = if (crimsonStudioSnap.cropAlbumArt) ContentScale.Crop else ContentScale.Fit,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
@@ -1229,7 +1260,7 @@ private fun CrimsonBrutalistNowPlaying(
                 .background(CrimsonDayBg)
                 .padding(horizontal = 20.dp, vertical = 12.dp)
         ) {
-            Slider(
+            com.myplayer.app.ui.screens.nowplaying.studio.StudioSliderBar(
                 value = displayFraction,
                 onValueChange = {
                     isScrubbing = true
@@ -1241,14 +1272,12 @@ private fun CrimsonBrutalistNowPlaying(
                     }
                     isScrubbing = false
                 },
-                colors = SliderDefaults.colors(
-                    thumbColor = CrimsonDayInk,
-                    activeTrackColor = CrimsonHeroRed,
-                    inactiveTrackColor = CrimsonDayInk.copy(alpha = 0.22f)
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(28.dp)
+                style = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.sliderStyle,
+                activeColor = CrimsonHeroRed,
+                inactiveColor = CrimsonDayInk.copy(alpha = 0.22f),
+                thumbColor = CrimsonDayInk,
+                isPlaying = isPlaying,
+                modifier = Modifier.fillMaxWidth()
             )
 
             Row(

@@ -29,12 +29,14 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -196,13 +198,18 @@ fun LookAndFeelScreen(
     snapshot: StudioSettingsSnapshot,
     onUpdate: (suspend StudioSettingsStore.() -> Unit) -> Unit,
     @Suppress("UNUSED_PARAMETER") store: StudioSettingsStore,
-    onApplyThemeMode: (StudioDarkMode, Boolean) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onApplyThemeMode: (StudioDarkMode, Boolean) -> Unit,
     onOpenPlayerDesignGallery: () -> Unit,
     onBack: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val systemDark = isSystemInDarkTheme()
     val cs = MaterialTheme.colorScheme
     val bottomBarInset = com.myplayer.app.data.preferences.StudioRuntimeBridge.bottomBarPadding
+    val safeBottomPadding = maxOf(
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+        bottomBarInset
+    )
     var activeTab by rememberSaveable { mutableStateOf(LookAndFeelTab.THEME) }
     var showSliderDialog by rememberSaveable { mutableStateOf(false) }
     var showLyricsPositionDialog by rememberSaveable { mutableStateOf(false) }
@@ -258,27 +265,36 @@ fun LookAndFeelScreen(
                 LookAndFeelTab.THEME -> ThemeTabControls(
                     snapshot = snapshot,
                     onSelectMode = { mode, pureBlack ->
-                        com.myplayer.app.data.preferences.StudioRuntimeBridge.applyDarkMode(context, mode, pureBlack)
-                        onUpdate {
-                            setDarkMode(mode)
-                            setPureBlack(pureBlack)
-                            setPureBlackMiniPlayer(pureBlack)
+                        val resolvedPureBlack = if (mode == StudioDarkMode.OFF) false else pureBlack
+                        com.myplayer.app.data.preferences.StudioRuntimeBridge.applyDarkMode(context, mode, resolvedPureBlack)
+                        com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.amoledBlack = resolvedPureBlack
+                        if (!ThemeState.isCrimsonTheme && !ThemeState.isLiquidGlassTheme) {
+                            ThemeState.isDarkMode = when (mode) {
+                                StudioDarkMode.AUTO -> systemDark
+                                StudioDarkMode.ON -> true
+                                StudioDarkMode.OFF -> false
+                            }
                         }
-                        onApplyThemeMode(mode, pureBlack)
+                        onUpdate {
+                            setDarkModeAndPureBlack(mode, resolvedPureBlack)
+                        }
                     },
                     onSelectDynamic = {
                         com.myplayer.app.data.preferences.StudioRuntimeBridge.applyThemeColor(context, 0, dynamic = true)
+                        com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.accentOption =
+                            com.myplayer.app.ui.myplayer.MyPlayerAccentOption.PURE_EDITORIAL
                         onUpdate {
-                            setDynamicTheme(true)
-                            setSelectedThemeColorArgb(0)
+                            setThemeColor(dynamic = true, argb = 0)
                         }
                     },
                     onSelectColor = { color ->
                         val argb = color.toArgb()
                         com.myplayer.app.data.preferences.StudioRuntimeBridge.applyThemeColor(context, argb, dynamic = false)
+                        com.myplayer.app.ui.myplayer.MyPlayerAccentOption.entries
+                            .firstOrNull { it.color.toArgb() == argb }
+                            ?.let { com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.accentOption = it }
                         onUpdate {
-                            setDynamicTheme(false)
-                            setSelectedThemeColorArgb(argb)
+                            setThemeColor(dynamic = false, argb = argb)
                         }
                     },
                     onOpenCustomColor = { showCustomColorDialog = true }
@@ -311,11 +327,81 @@ fun LookAndFeelScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        StudioExpressiveGroup(
+                            items = listOf(
+                                StudioExpressiveItem(
+                                    icon = Icons.Rounded.ViewAgenda,
+                                    title = "Use Studio mini-player",
+                                    subtitle = "Enable customizable mini-player designs & action slots",
+                                    trailing = {
+                                        Switch(
+                                            checked = snapshot.useStudioMiniPlayer,
+                                            onCheckedChange = { enabled ->
+                                                com.myplayer.app.data.preferences.StudioRuntimeBridge.applyUseStudioMiniPlayer(context, enabled)
+                                                onUpdate { setUseStudioMiniPlayer(enabled) }
+                                            }
+                                        )
+                                    },
+                                    onClick = {
+                                        val next = !snapshot.useStudioMiniPlayer
+                                        com.myplayer.app.data.preferences.StudioRuntimeBridge.applyUseStudioMiniPlayer(context, next)
+                                        onUpdate { setUseStudioMiniPlayer(next) }
+                                    }
+                                ),
+                                StudioExpressiveItem(
+                                    icon = Icons.Rounded.Bedtime,
+                                    title = "Pure Black MiniPlayer",
+                                    subtitle = "Use true #000000 OLED surface for the mini-player",
+                                    trailing = {
+                                        Switch(
+                                            checked = snapshot.pureBlackMiniPlayer,
+                                            onCheckedChange = { enabled ->
+                                                com.myplayer.app.data.preferences.StudioRuntimeBridge.syncSnapshot(
+                                                    context,
+                                                    com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.copy(pureBlackMiniPlayer = enabled)
+                                                )
+                                                onUpdate { setPureBlackMiniPlayer(enabled) }
+                                            }
+                                        )
+                                    },
+                                    onClick = {
+                                        val next = !snapshot.pureBlackMiniPlayer
+                                        com.myplayer.app.data.preferences.StudioRuntimeBridge.syncSnapshot(
+                                            context,
+                                            com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.copy(pureBlackMiniPlayer = next)
+                                        )
+                                        onUpdate { setPureBlackMiniPlayer(next) }
+                                    }
+                                )
+                            )
+                        )
+                    }
+                    MiniPlayerBgStyleChips(
+                        selected = snapshot.miniPlayerBgStyle,
+                        onSelect = { style ->
+                            com.myplayer.app.data.preferences.StudioRuntimeBridge.syncSnapshot(
+                                context,
+                                com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.copy(miniPlayerBgStyle = style)
+                            )
+                            onUpdate { setMiniPlayerBgStyle(style) }
+                        }
+                    )
                     MiniPlayerDesignGridPicker(
                         selected = snapshot.miniPlayerDesign,
                         snapshot = snapshot,
                         onSelect = { design ->
-                            onUpdate { setMiniPlayerDesign(design) }
+                            com.myplayer.app.data.preferences.StudioRuntimeBridge.syncSnapshot(
+                                context,
+                                com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.copy(
+                                    miniPlayerDesign = design,
+                                    useStudioMiniPlayer = true
+                                )
+                            )
+                            onUpdate {
+                                setMiniPlayerDesign(design)
+                                setUseStudioMiniPlayer(true)
+                            }
                         }
                     )
                     MiniPlayerButtonsCustomizer(
@@ -380,12 +466,21 @@ fun LookAndFeelScreen(
                                     Switch(
                                         checked = snapshot.slimNavBar,
                                         onCheckedChange = { enabled ->
+                                            com.myplayer.app.data.preferences.StudioRuntimeBridge.syncSnapshot(
+                                                context,
+                                                com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.copy(slimNavBar = enabled)
+                                            )
                                             onUpdate { setSlimNavBar(enabled) }
                                         }
                                     )
                                 },
                                 onClick = {
-                                    onUpdate { setSlimNavBar(!snapshot.slimNavBar) }
+                                    val next = !snapshot.slimNavBar
+                                    com.myplayer.app.data.preferences.StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.copy(slimNavBar = next)
+                                    )
+                                    onUpdate { setSlimNavBar(next) }
                                 }
                             ),
                             StudioExpressiveItem(
@@ -396,12 +491,21 @@ fun LookAndFeelScreen(
                                     Switch(
                                         checked = snapshot.showHomeGreeting,
                                         onCheckedChange = { enabled ->
+                                            com.myplayer.app.data.preferences.StudioRuntimeBridge.syncSnapshot(
+                                                context,
+                                                com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.copy(showHomeGreeting = enabled)
+                                            )
                                             onUpdate { setShowHomeGreeting(enabled) }
                                         }
                                     )
                                 },
                                 onClick = {
-                                    onUpdate { setShowHomeGreeting(!snapshot.showHomeGreeting) }
+                                    val next = !snapshot.showHomeGreeting
+                                    com.myplayer.app.data.preferences.StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.copy(showHomeGreeting = next)
+                                    )
+                                    onUpdate { setShowHomeGreeting(next) }
                                 }
                             ),
                             StudioExpressiveItem(
@@ -412,12 +516,21 @@ fun LookAndFeelScreen(
                                     Switch(
                                         checked = snapshot.showHomeSearchBar,
                                         onCheckedChange = { enabled ->
+                                            com.myplayer.app.data.preferences.StudioRuntimeBridge.syncSnapshot(
+                                                context,
+                                                com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.copy(showHomeSearchBar = enabled)
+                                            )
                                             onUpdate { setShowHomeSearchBar(enabled) }
                                         }
                                     )
                                 },
                                 onClick = {
-                                    onUpdate { setShowHomeSearchBar(!snapshot.showHomeSearchBar) }
+                                    val next = !snapshot.showHomeSearchBar
+                                    com.myplayer.app.data.preferences.StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.copy(showHomeSearchBar = next)
+                                    )
+                                    onUpdate { setShowHomeSearchBar(next) }
                                 }
                             ),
                             StudioExpressiveItem(
@@ -428,12 +541,21 @@ fun LookAndFeelScreen(
                                     Switch(
                                         checked = snapshot.festivalTouches,
                                         onCheckedChange = { enabled ->
+                                            com.myplayer.app.data.preferences.StudioRuntimeBridge.syncSnapshot(
+                                                context,
+                                                com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.copy(festivalTouches = enabled)
+                                            )
                                             onUpdate { setFestivalTouches(enabled) }
                                         }
                                     )
                                 },
                                 onClick = {
-                                    onUpdate { setFestivalTouches(!snapshot.festivalTouches) }
+                                    val next = !snapshot.festivalTouches
+                                    com.myplayer.app.data.preferences.StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.copy(festivalTouches = next)
+                                    )
+                                    onUpdate { setFestivalTouches(next) }
                                 }
                             )
                         )
@@ -448,7 +570,6 @@ fun LookAndFeelScreen(
             .fillMaxSize()
             .background(cs.background)
             .statusBarsPadding()
-            .navigationBarsPadding()
     ) {
         // Top App Bar
         Row(
@@ -510,7 +631,7 @@ fun LookAndFeelScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         controls()
-                        Spacer(modifier = Modifier.height(28.dp + bottomBarInset))
+                        Spacer(modifier = Modifier.height(28.dp + safeBottomPadding))
                     }
                 }
             }
@@ -531,7 +652,7 @@ fun LookAndFeelScreen(
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 controls()
-                Spacer(modifier = Modifier.height(36.dp + bottomBarInset))
+                Spacer(modifier = Modifier.height(36.dp + safeBottomPadding))
             }
         }
     }
@@ -540,6 +661,10 @@ fun LookAndFeelScreen(
         SliderStylePickerDialog(
             current = snapshot.sliderStyle,
             onSelect = { style ->
+                com.myplayer.app.data.preferences.StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.copy(sliderStyle = style)
+                )
                 onUpdate { setSliderStyle(style) }
                 showSliderDialog = false
             },
@@ -553,6 +678,10 @@ fun LookAndFeelScreen(
             options = StudioLyricsPosition.entries.map { it to it.label },
             selected = snapshot.lyricsPosition,
             onSelect = { pos ->
+                com.myplayer.app.data.preferences.StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.copy(lyricsPosition = pos)
+                )
                 onUpdate { setLyricsPosition(pos) }
             },
             onDismiss = { showLyricsPositionDialog = false }
@@ -565,6 +694,10 @@ fun LookAndFeelScreen(
             options = StudioDefaultTab.entries.map { it to it.label },
             selected = snapshot.defaultTab,
             onSelect = { tab ->
+                com.myplayer.app.data.preferences.StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.copy(defaultTab = tab)
+                )
                 onUpdate { setDefaultTab(tab) }
             },
             onDismiss = { showDefaultTabDialog = false }
@@ -577,6 +710,10 @@ fun LookAndFeelScreen(
             options = StudioGridSize.entries.map { it to it.label },
             selected = snapshot.gridSize,
             onSelect = { size ->
+                com.myplayer.app.data.preferences.StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.copy(gridSize = size)
+                )
                 onUpdate { setGridSize(size) }
             },
             onDismiss = { showGridSizeDialog = false }
@@ -589,6 +726,10 @@ fun LookAndFeelScreen(
             options = StudioNavBarStyle.entries.map { it to navBarStyleDisplayLabel(it) },
             selected = snapshot.navBarStyle,
             onSelect = { style ->
+                com.myplayer.app.data.preferences.StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.copy(navBarStyle = style)
+                )
                 onUpdate { setNavBarStyle(style) }
             },
             onDismiss = { showNavBarStyleDialog = false }
@@ -607,9 +748,11 @@ fun LookAndFeelScreen(
             onConfirm = { picked ->
                 val argb = picked.toArgb()
                 com.myplayer.app.data.preferences.StudioRuntimeBridge.applyThemeColor(context, argb, dynamic = false)
+                com.myplayer.app.ui.myplayer.MyPlayerAccentOption.entries
+                    .firstOrNull { it.color.toArgb() == argb }
+                    ?.let { com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.accentOption = it }
                 onUpdate {
-                    setDynamicTheme(false)
-                    setSelectedThemeColorArgb(argb)
+                    setThemeColor(dynamic = false, argb = argb)
                 }
                 showCustomColorDialog = false
             }
@@ -622,6 +765,64 @@ private fun navBarStyleDisplayLabel(style: StudioNavBarStyle): String = when (st
     StudioNavBarStyle.GRADIENT -> "Gradient capsule"
     StudioNavBarStyle.UNDERLINE -> "Underline"
     StudioNavBarStyle.OUTLINED -> "Outlined box"
+}
+
+@Composable
+private fun MiniPlayerBgStyleChips(
+    selected: StudioMiniPlayerBgStyle,
+    onSelect: (StudioMiniPlayerBgStyle) -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val isCrimson = ThemeState.isCrimsonTheme
+    val cardShape = if (isCrimson) RectangleShape else RoundedCornerShape(24.dp)
+    val chipShape = if (isCrimson) RectangleShape else RoundedCornerShape(50)
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        shape = cardShape,
+        colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerHigh),
+        border = if (isCrimson) BorderStroke(1.5.dp, cs.outline) else null,
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "MiniPlayer background style",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = cs.onSurface
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StudioMiniPlayerBgStyle.entries.forEach { style ->
+                    val active = style == selected
+                    Surface(
+                        shape = chipShape,
+                        color = if (active) cs.primary else cs.surfaceContainerHighest,
+                        border = if (isCrimson) BorderStroke(1.dp, cs.outline) else null,
+                        modifier = Modifier.clickable { onSelect(style) }
+                    ) {
+                        Text(
+                            text = style.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (active) cs.onPrimary else cs.onSurfaceVariant,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -641,9 +842,9 @@ private fun rememberPreviewColorScheme(
     return remember(useDark, pureBlack, dynamicTheme, selectedThemeColorArgb, baseScheme) {
         val hasCustomSeed = !dynamicTheme && selectedThemeColorArgb != 0
         val seed = if (hasCustomSeed) Color(selectedThemeColorArgb) else baseScheme.primary
-        val accent = if (hasCustomSeed) seed else if (useDark) Color(0xFFE2E8F0) else Color(0xFF17171C)
+        val accent = if (hasCustomSeed || dynamicTheme) seed else if (useDark) Color(0xFFE2E8F0) else Color(0xFF17171C)
         val onAccent = if (accent.luminance() > 0.5f) Color(0xFF101014) else Color.White
-        val tertiary = if (hasCustomSeed) lerp(accent, Color(0xFF22D3EE), 0.35f) else Color(0xFF8B5CF6)
+        val tertiary = if (hasCustomSeed || dynamicTheme) lerp(accent, Color(0xFF22D3EE), 0.35f) else Color(0xFF8B5CF6)
 
         if (useDark) {
             val bg = if (pureBlack) Color.Black else Color(0xFF0B0B0F)

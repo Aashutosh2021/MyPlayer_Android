@@ -84,6 +84,8 @@ open class RecommendationCoordinator internal constructor(
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val autoplayMutex = kotlinx.coroutines.sync.Mutex()
+    private val autoplayGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+    private var autoplayJob: kotlinx.coroutines.Job? = null
     @Volatile private var activeCategory: String? = null
 
     fun getActiveCategory(): String? = activeCategory
@@ -110,6 +112,10 @@ open class RecommendationCoordinator internal constructor(
         when (event) {
             is PlaybackEvent.SongStarted -> {
                 Log.d(TAG, "PlaybackStarted event: ${event.songId} (${event.title})")
+                // Cancel any in-flight autoplay fetch so it never hijacks a newly started track
+                autoplayGeneration.incrementAndGet()
+                autoplayJob?.cancel()
+                autoplayJob = null
                 // Mark accepted in queue history if it was a recommendation
                 queueManager.acceptSong(event.songId)
                 val currentCategory = activeCategory
@@ -126,7 +132,7 @@ open class RecommendationCoordinator internal constructor(
             }
             is PlaybackEvent.SongCompleted -> {
                 Log.d(TAG, "SongCompleted event for: ${event.songId}. Evaluating autoplay...")
-                triggerAutoplay()
+                launchAutoplay()
             }
             is PlaybackEvent.SongSkipped -> {
                 queueManager.skipSong(event.songId)
@@ -135,10 +141,10 @@ open class RecommendationCoordinator internal constructor(
                 queueManager.rejectSong(event.songId)
             }
             is PlaybackEvent.QueueEmpty -> {
-                triggerAutoplay()
+                launchAutoplay()
             }
             is PlaybackEvent.AutoplayRequested -> {
-                triggerAutoplay()
+                launchAutoplay()
             }
             is PlaybackEvent.PlayRequestReady -> {
                 // Handled by MusicController
@@ -180,9 +186,18 @@ open class RecommendationCoordinator internal constructor(
         prefetchRecommendations(RecommendationSeed.ColdStartSeed)
     }
 
-    private suspend fun triggerAutoplay() {
+    private fun launchAutoplay() {
+        val expectedGen = autoplayGeneration.get()
+        if (autoplayJob?.isActive == true) return
+        autoplayJob = scope.launch {
+            triggerAutoplay(expectedGen)
+        }
+    }
+
+    private suspend fun triggerAutoplay(expectedGen: Long) {
         if (!autoplayMutex.tryLock()) return
         try {
+            if (autoplayGeneration.get() != expectedGen) return
             val isAutoplayEnabled = settingsDataStore.isAutoplayEnabled.firstOrNull() ?: true
             if (!isAutoplayEnabled) {
                 Log.d(TAG, "AUTOPLAY_SKIPPED: Autoplay is disabled by user settings")
@@ -195,6 +210,7 @@ open class RecommendationCoordinator internal constructor(
                 logger.logEvent("AUTOPLAY_SKIPPED", mapOf("reason" to "NetworkUnavailable"))
                 return
             }
+            if (autoplayGeneration.get() != expectedGen) return
 
             var nextSong = queueManager.dequeue()
 
@@ -202,12 +218,14 @@ open class RecommendationCoordinator internal constructor(
             if (nextSong == null) {
                 Log.d(TAG, "Queue empty during autoplay, attempting recovery...")
                 val recovered = queueManager.recoverQueueSynchronously()
+                if (autoplayGeneration.get() != expectedGen) return
                 if (recovered) {
                     nextSong = queueManager.dequeue()
                 }
             }
 
             if (nextSong != null) {
+                if (autoplayGeneration.get() != expectedGen) return
                 Log.i(TAG, "AUTOPLAY_RECOMMENDATION_SELECTED: Next track -> ${nextSong.title} by ${nextSong.artist} (${nextSong.videoId})")
                 logger.logEvent("AUTOPLAY_RECOMMENDATION_SELECTED", mapOf(
                     "videoId" to nextSong.videoId,
@@ -217,6 +235,10 @@ open class RecommendationCoordinator internal constructor(
                 ))
 
                 val playRequest = playbackRepository.preparePlayRequest(nextSong)
+                if (autoplayGeneration.get() != expectedGen) {
+                    Log.d(TAG, "AUTOPLAY_ABORTED: Track changed before emitting PlayRequestReady")
+                    return
+                }
                 playbackEventBus.emit(
                     PlaybackEvent.PlayRequestReady(
                         requests = listOf(playRequest),

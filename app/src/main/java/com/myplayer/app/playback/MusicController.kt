@@ -44,6 +44,7 @@ interface SyncPlaybackInterceptor {
     fun onPlayerIsPlayingChanged(isPlaying: Boolean, positionMs: Long) {}
 }
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Singleton
 class MusicController @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -65,7 +66,8 @@ class MusicController @Inject constructor(
     private val listeningAnalyticsStore: com.myplayer.app.data.analytics.ListeningAnalyticsStore,
     private val scrobbleManager: com.myplayer.app.data.integrations.ScrobbleManager,
     private val discordRpcManager: com.myplayer.app.data.integrations.DiscordRpcManager,
-    private val stemPlaybackMixer: dagger.Lazy<com.myplayer.app.stems.engine.StemPlaybackMixer>
+    private val stemPlaybackMixer: dagger.Lazy<com.myplayer.app.stems.engine.StemPlaybackMixer>,
+    private val simpleCache: dagger.Lazy<androidx.media3.datasource.cache.SimpleCache>
 ) : PlaybackRouterDelegate {
     // IMPORTANT: MediaController.verifyApplicationThread() enforces that ALL MediaController
     // API calls (currentPosition, duration, seekTo, play, pause, setMediaItem, etc.) must
@@ -96,6 +98,7 @@ class MusicController @Inject constructor(
 
     // Online playback recovery & bounded retry state
     private val onlineRetryCount = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val inPlaceRetryCount = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private val playbackActionToken = java.util.concurrent.atomic.AtomicLong(0L)
     private var activeRecoveryJob: Job? = null
     private var bufferingWatchdogJob: Job? = null
@@ -108,7 +111,7 @@ class MusicController @Inject constructor(
     private fun scheduleBufferingStallWatchdog() {
         bufferingWatchdogJob?.cancel()
         bufferingWatchdogJob = scope.launch {
-            delay(8_000L)
+            delay(14_000L)
             withContext(Dispatchers.Main) {
                 val ctrl = mediaController ?: return@withContext
                 if (ctrl.playbackState != Player.STATE_BUFFERING || !ctrl.playWhenReady || ctrl.isPlaying) {
@@ -121,7 +124,7 @@ class MusicController @Inject constructor(
                 if (!isOnlineTrack(mediaId, uriStr)) return@withContext
                 val videoId = extractVideoId(mediaId, uriStr) ?: return@withContext
                 val resumePos = ctrl.currentPosition.coerceAtLeast(playbackStateManager.currentPosition.value).coerceAtLeast(0L)
-                Log.w("MusicController", "[BUFFERING_STALL_RECOVERY] Online track $videoId stalled in BUFFERING >8s at ${resumePos}ms; refreshing stream URL")
+                Log.w("MusicController", "[BUFFERING_STALL_RECOVERY] Online track $videoId stalled in BUFFERING >14s at ${resumePos}ms; refreshing stream URL")
                 playbackStateManager.updateMachineState(PlaybackMachineState.RECOVERING)
 
                 var freshUrl: String? = null
@@ -134,7 +137,13 @@ class MusicController @Inject constructor(
                 }
 
                 val activeCtrl = mediaController ?: return@withContext
-                if (activeCtrl.currentMediaItem?.mediaId != mediaId) return@withContext
+                if (activeCtrl.playbackState != Player.STATE_BUFFERING ||
+                    !activeCtrl.playWhenReady ||
+                    activeCtrl.isPlaying ||
+                    activeCtrl.currentMediaItem?.mediaId != mediaId
+                ) {
+                    return@withContext
+                }
                 if (!freshUrl.isNullOrBlank()) {
                     val meta = activeCtrl.currentMediaItem?.mediaMetadata
                     val freshItem = mediaItemFactory.createMediaItem(
@@ -179,23 +188,83 @@ class MusicController @Inject constructor(
     }
 
     private var positionJob: Job? = null
+    private data class PendingHistoryEntry(
+        val songId: String,
+        val title: String,
+        val artist: String,
+        val art: String?,
+        val dur: Long,
+        val isOnline: Boolean,
+        var recorded: Boolean = false
+    )
+    @Volatile private var pendingHistoryEntry: PendingHistoryEntry? = null
 
     private val playbackPrefs by lazy {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
 
-    private fun getPersistedRepeatMode(): Int =
-        playbackPrefs.getInt(KEY_REPEAT_MODE, Player.REPEAT_MODE_OFF)
-
-    private fun saveRepeatMode(mode: Int) {
-        playbackPrefs.edit().putInt(KEY_REPEAT_MODE, mode).apply()
+    private fun shouldAutoLoadMore(): Boolean {
+        val s = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
+        if (!s.autoLoadMore || !s.autoRadioQueue) return false
+        if (s.disableLoadMoreWhenRepeatAll && playbackStateManager.repeatMode.value == Player.REPEAT_MODE_ALL) {
+            return false
+        }
+        return true
     }
 
-    private fun getPersistedShuffleMode(): Boolean =
-        playbackPrefs.getBoolean(KEY_SHUFFLE_MODE, false)
+    private fun getPersistedRepeatMode(): Int {
+        val s = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
+        if (!s.rememberShuffleRepeat) return Player.REPEAT_MODE_OFF
+        return playbackPrefs.getInt(KEY_REPEAT_MODE, Player.REPEAT_MODE_OFF)
+    }
+
+    private fun saveRepeatMode(mode: Int) {
+        if (com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.rememberShuffleRepeat) {
+            playbackPrefs.edit().putInt(KEY_REPEAT_MODE, mode).apply()
+        }
+    }
+
+    private fun getPersistedShuffleMode(): Boolean {
+        val s = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
+        if (!s.rememberShuffleRepeat && !s.persistentShuffle) return false
+        return playbackPrefs.getBoolean(KEY_SHUFFLE_MODE, false)
+    }
 
     private fun saveShuffleMode(enabled: Boolean) {
-        playbackPrefs.edit().putBoolean(KEY_SHUFFLE_MODE, enabled).apply()
+        val s = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
+        if (s.rememberShuffleRepeat || s.persistentShuffle) {
+            playbackPrefs.edit().putBoolean(KEY_SHUFFLE_MODE, enabled).apply()
+        }
+    }
+
+    private fun recordHistoryEntry(entry: PendingHistoryEntry) {
+        if (entry.recorded) return
+        if (com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.pauseListenHistory) return
+        entry.recorded = true
+        scope.launch(Dispatchers.IO) {
+            try {
+                playedSongHistoryDao.insertOrUpdate(
+                    PlayedSongHistoryEntity(
+                        id = entry.songId,
+                        title = entry.title,
+                        artist = entry.artist,
+                        thumbnailUrl = entry.art,
+                        durationMs = entry.dur,
+                        isOnline = entry.isOnline,
+                        playedAt = System.currentTimeMillis()
+                    )
+                )
+                listeningAnalyticsStore.recordPlay(
+                    songId = entry.songId,
+                    title = entry.title,
+                    artist = entry.artist,
+                    durationMs = entry.dur,
+                    isOnline = entry.isOnline
+                )
+            } catch (e: Exception) {
+                Log.e("MusicController", "Failed to record played history for ${entry.songId}", e)
+            }
+        }
     }
 
     init {
@@ -441,26 +510,22 @@ class MusicController @Inject constructor(
                     )
 
                     if (!songId.isNullOrBlank() && title.isNotBlank()) {
+                        val studio = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
+                        val entry = PendingHistoryEntry(
+                            songId = songId,
+                            title = title,
+                            artist = artist,
+                            art = art,
+                            dur = dur,
+                            isOnline = isOnline
+                        )
+                        pendingHistoryEntry = entry
+                        if (!studio.pauseListenHistory && studio.historyDuration <= 0f) {
+                            recordHistoryEntry(entry)
+                        }
+                        val albumName = queueEntity?.album.orEmpty()
                         scope.launch(Dispatchers.IO) {
                             try {
-                                playedSongHistoryDao.insertOrUpdate(
-                                    PlayedSongHistoryEntity(
-                                        id = songId,
-                                        title = title,
-                                        artist = artist,
-                                        thumbnailUrl = art,
-                                        durationMs = dur,
-                                        isOnline = isOnline,
-                                        playedAt = System.currentTimeMillis()
-                                    )
-                                )
-                                listeningAnalyticsStore.recordPlay(
-                                    songId = songId,
-                                    title = title,
-                                    artist = artist,
-                                    durationMs = dur,
-                                    isOnline = isOnline
-                                )
                                 scrobbleManager.onTrackStarted(
                                     songId = songId,
                                     title = title,
@@ -470,10 +535,12 @@ class MusicController @Inject constructor(
                                 discordRpcManager.updatePlaying(
                                     title = title,
                                     artist = artist,
-                                    durationMs = dur
+                                    durationMs = dur,
+                                    album = albumName,
+                                    songId = songId
                                 )
                             } catch (e: Exception) {
-                                Log.e("MusicController", "Failed to record played history for $songId", e)
+                                Log.e("MusicController", "Failed to notify integrations for $songId", e)
                             }
                         }
                     }
@@ -488,8 +555,10 @@ class MusicController @Inject constructor(
                     val mediaId = mediaController?.currentMediaItem?.mediaId
                     if (mediaId != null) {
                         onlineRetryCount.remove(mediaId)
+                        inPlaceRetryCount.remove(mediaId)
                         extractVideoId(mediaId, mediaController?.currentMediaItem?.localConfiguration?.uri?.toString())?.let {
                             onlineRetryCount.remove(it)
+                            inPlaceRetryCount.remove(it)
                         }
                     }
                 } else {
@@ -541,8 +610,50 @@ class MusicController @Inject constructor(
                 val currentItem = controller.currentMediaItem
                 val mediaId = currentItem?.mediaId ?: ""
                 val uriStr = currentItem?.localConfiguration?.uri?.toString()
+                val malformedCacheKey = if (error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED) {
+                    currentItem?.localConfiguration?.customCacheKey
+                } else null
                 val isOnline = isOnlineTrack(mediaId, uriStr)
                 val videoId = if (isOnline) extractVideoId(mediaId, uriStr) else null
+
+                // Bounded 2-attempt in-place recovery for AudioTrack / timeout errors on both online & local tracks.
+                val isInPlaceRecoverable = error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT
+                if (isInPlaceRecoverable) {
+                    val recoveryKey = mediaId.ifBlank { videoId.orEmpty() }.ifBlank { "active" }
+                    val attempt = (inPlaceRetryCount[recoveryKey] ?: 0) + 1
+                    if (attempt <= 2) {
+                        inPlaceRetryCount[recoveryKey] = attempt
+                        Log.w("MusicController", "[IN_PLACE_RECOVERY] ${error.errorCodeName} on $recoveryKey (attempt $attempt/2)")
+                        playbackStateManager.updateMachineState(PlaybackMachineState.RECOVERING)
+                        val token = ++currentRecoveryToken
+                        activeRecoveryJob?.cancel()
+                        activeRecoveryJob = scope.launch {
+                            delay(600L)
+                            if (token != currentRecoveryToken || !isActive) return@launch
+                            withContext(Dispatchers.Main) {
+                                if (token != currentRecoveryToken || !isActive) return@withContext
+                                val ctrl = mediaController ?: return@withContext
+                                val activeMediaId = ctrl.currentMediaItem?.mediaId ?: ""
+                                if (mediaId.isNotBlank() && activeMediaId != mediaId) return@withContext
+                                if (!ctrl.playWhenReady) return@withContext
+                                val resumePos = ctrl.currentPosition.takeIf { it > 0L }
+                                    ?: playbackStateManager.currentPosition.value.coerceAtLeast(0L)
+                                ctrl.seekTo(resumePos)
+                                ctrl.prepare()
+                                ctrl.play()
+                                playbackStateManager.updatePlayingState(true)
+                                playbackErrorHandler.clearPlaybackError()
+                            }
+                        }
+                        return
+                    }
+                    inPlaceRetryCount.remove(recoveryKey)
+                    handleOnlineFailureExhausted(mediaId, videoId ?: "", error, isOnline)
+                    return
+                }
+
                 val isRetryable = isOnline && !videoId.isNullOrBlank() && isRetryableOnlineError(error)
 
                 if (isOnline && videoId != null) {
@@ -577,6 +688,15 @@ class MusicController @Inject constructor(
                     if (token != currentRecoveryToken || !isActive) {
                         Log.d("MusicController", "Recovery cancelled before attempt $retryAttempt for $videoId")
                         return@launch
+                    }
+
+                    if (!malformedCacheKey.isNullOrBlank()) {
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                simpleCache.get().removeResource(malformedCacheKey)
+                                Log.i("MusicController", "Evicted malformed cache entry: $malformedCacheKey")
+                            }
+                        }
                     }
 
                     val isStreamExpired = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
@@ -765,8 +885,13 @@ class MusicController @Inject constructor(
         }
 
         // 6. Queue finished & Repeat Off -> request Autoplay Recommendation
-        Log.d("MusicController", "Queue ended, emitting SongCompleted for autoplay recommendation")
-        playbackEventBus.emit(PlaybackEvent.SongCompleted(mediaId))
+        if (shouldAutoLoadMore()) {
+            Log.d("MusicController", "Queue ended, emitting SongCompleted for autoplay recommendation")
+            playbackEventBus.emit(PlaybackEvent.SongCompleted(mediaId))
+        } else {
+            Log.d("MusicController", "Queue ended and auto-load-more disabled")
+            playbackStateManager.updatePlayingState(false)
+        }
     }
 
     private fun runOnApplicationThread(action: (MediaController) -> Unit) {
@@ -797,6 +922,13 @@ class MusicController @Inject constructor(
                         val pos = ctrl.currentPosition
                         playbackStateManager.updatePosition(pos)
                         scrobbleManager.onPlaybackProgress(pos)
+                        val pendingHist = pendingHistoryEntry
+                        if (pendingHist != null && !pendingHist.recorded) {
+                            val thresholdMs = (com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.historyDuration * 1000f).toLong().coerceAtLeast(0L)
+                            if (pos >= thresholdMs) {
+                                recordHistoryEntry(pendingHist)
+                            }
+                        }
                         val dur = ctrl.duration
                         if (dur > 0L) {
                             playbackStateManager.updateDuration(dur)
@@ -1043,10 +1175,17 @@ class MusicController @Inject constructor(
         val isAutoplayTrack = isCurrentTrackAutoplayRecommendation ||
             _songQueue.firstOrNull { it.id == mediaId || it.videoId == videoId }?.album == "Recommended"
 
+        val studio = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
+        val autoSkip = studio.autoSkipNextOnError
         if (isAutoplayTrack) {
             Log.w("MusicController", "[AUTOPLAY_SKIP_FAILED_TRACK] videoId=$videoId, advancing to next recommendation")
             playbackEventBus.emit(PlaybackEvent.SongError(mediaId.ifBlank { videoId }, "Exhausted retries"))
-            playbackEventBus.emit(PlaybackEvent.AutoplayRequested)
+            if (shouldAutoLoadMore()) {
+                playbackEventBus.emit(PlaybackEvent.AutoplayRequested)
+            } else {
+                playbackStateManager.updatePlayingState(false)
+                playbackStateManager.updateMachineState(PlaybackMachineState.FAILED)
+            }
         } else {
             val ctrl = mediaController
             val currentMediaId = mediaId.ifBlank { videoId }
@@ -1058,6 +1197,8 @@ class MusicController @Inject constructor(
             playbackErrorHandler.handleError(error, hasNextInQueue, isOnline = isOnline, videoId = videoId.ifBlank { null })
             if (hasNextInQueue) {
                 skipToNext()
+            } else if (autoSkip && shouldAutoLoadMore()) {
+                playbackEventBus.emit(PlaybackEvent.AutoplayRequested)
             } else {
                 playbackStateManager.updatePlayingState(false)
                 playbackStateManager.updateMachineState(PlaybackMachineState.FAILED)
@@ -1073,6 +1214,7 @@ class MusicController @Inject constructor(
         }
         currentRecoveryToken++
         onlineRetryCount.clear()
+        inPlaceRetryCount.clear()
     }
 
     private fun stopAuxiliaryAudioForManualSwitch(pauseActiveController: Boolean = false) {
@@ -1090,15 +1232,60 @@ class MusicController @Inject constructor(
 
     // ── Local Playback ────────────────────────────────────────────────────────
 
+    private fun normalizeQueueForStudio(
+        songs: List<SongEntity>,
+        startIndex: Int
+    ): Pair<List<SongEntity>, Int> {
+        if (songs.isEmpty()) return songs to 0
+        val studio = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
+        var list = songs
+        var idx = startIndex.coerceIn(0, songs.size - 1)
+        val anchorSong = list[idx]
+
+        if (studio.preventDuplicateTracks && list.size > 1) {
+            val seen = HashSet<String>()
+            val deduped = ArrayList<SongEntity>(list.size)
+            val anchorKey = queueKey(anchorSong)
+            var newAnchorIdx = 0
+            list.forEachIndexed { i, item ->
+                val key = queueKey(item)
+                if (i == idx) {
+                    if (seen.add(key)) {
+                        newAnchorIdx = deduped.size
+                        deduped.add(item)
+                    } else {
+                        newAnchorIdx = deduped.indexOfFirst { queueKey(it) == anchorKey }.coerceAtLeast(0)
+                    }
+                } else if (seen.add(key)) {
+                    deduped.add(item)
+                }
+            }
+            list = deduped
+            idx = newAnchorIdx.coerceIn(0, (list.size - 1).coerceAtLeast(0))
+        }
+
+        if (studio.shufflePlaylistFirst && playbackStateManager.isShuffleOn.value && list.size > 1) {
+            val head = list[idx]
+            val tail = list.filterIndexed { i, _ -> i != idx }.shuffled()
+            list = buildList(list.size) {
+                add(head)
+                addAll(tail)
+            }
+            idx = 0
+        }
+        return list to idx
+    }
+
     fun playSongs(songs: List<SongEntity>, startIndex: Int = 0) {
         if (songs.isEmpty()) return
+        playbackErrorHandler.clearPlaybackError()
+        val (normalizedSongs, clampedIndex) = normalizeQueueForStudio(songs, startIndex)
         playbackActionToken.incrementAndGet()
         stopAuxiliaryAudioForManualSwitch()
         cancelActiveRecovery("playSongs")
         isNavigatingHistory = false
         isCurrentTrackAutoplayRecommendation = false
-        val clampedIndex = startIndex.coerceIn(0, songs.size - 1)
-        val selectedSong = songs[clampedIndex]
+        val selectedSong = normalizedSongs[clampedIndex]
 
         if (syncPlaybackInterceptor?.onPlayRequested(selectedSong, clampedIndex) == true) {
             Log.d("MusicController", "[SYNC PLAY INTERCEPT] Intercepted playback request for: ${selectedSong.title}")
@@ -1108,7 +1295,7 @@ class MusicController @Inject constructor(
             } else {
                 selectedSong
             }
-            val updatedSongs = songs.toMutableList()
+            val updatedSongs = normalizedSongs.toMutableList()
             updatedSongs[clampedIndex] = songWithArt
             _songQueue.clear()
             priorityQueuedKeys.clear()
@@ -1118,14 +1305,14 @@ class MusicController @Inject constructor(
             return
         }
 
-        Log.d("MusicController", "[QUEUE_CREATED] size=${songs.size} startIndex=$clampedIndex firstId=${songs.firstOrNull()?.id}")
+        Log.d("MusicController", "[QUEUE_CREATED] size=${normalizedSongs.size} startIndex=$clampedIndex firstId=${normalizedSongs.firstOrNull()?.id}")
         _songQueue.clear()
             priorityQueuedKeys.clear()
-        _songQueue.addAll(songs)
+        _songQueue.addAll(normalizedSongs)
         _playbackQueue.value = _songQueue.toList()
         currentQueueIndex = clampedIndex
 
-        val rawTarget = songs[clampedIndex]
+        val rawTarget = normalizedSongs[clampedIndex]
         val resolvedTargetArt = resolveOfflineArtworkUri(rawTarget)
         val targetSong = if (!resolvedTargetArt.isNullOrBlank() && rawTarget.albumArt != resolvedTargetArt) {
             rawTarget.copy(albumArt = resolvedTargetArt)
@@ -1148,7 +1335,7 @@ class MusicController @Inject constructor(
         playbackStateManager.updateCurrentSong(targetSong)
         playbackStateManager.updatePosition(0L)
 
-        val requests = songs.map { song ->
+        val requests = normalizedSongs.map { song ->
             val isLocalFile = isDefinitelyLocalPath(song.path)
             PlayRequest(
                 songId = song.id,
@@ -1227,6 +1414,7 @@ class MusicController @Inject constructor(
 
     fun playOnlineSongs(songs: List<OnlineSong>, startIndex: Int = 0) {
         if (songs.isEmpty()) return
+        playbackErrorHandler.clearPlaybackError()
         playbackActionToken.incrementAndGet()
         stopAuxiliaryAudioForManualSwitch()
         cancelActiveRecovery("playOnlineSongs")
@@ -1235,7 +1423,7 @@ class MusicController @Inject constructor(
         val clampedIndex = startIndex.coerceIn(0, songs.size - 1)
         val selectedSong = songs[clampedIndex]
 
-        val syntheticSongs = songs.map { s ->
+        val rawSynthetics = songs.map { s ->
             val artUrl = s.thumbnailUrl.ifBlank { "https://img.youtube.com/vi/${s.videoId}/hqdefault.jpg" }
             SongEntity(
                 id = s.videoId,
@@ -1249,9 +1437,10 @@ class MusicController @Inject constructor(
                 videoId = s.videoId
             )
         }
-        val selectedSynthetic = syntheticSongs[clampedIndex]
+        val (syntheticSongs, normalizedStartIdx) = normalizeQueueForStudio(rawSynthetics, clampedIndex)
+        val selectedSynthetic = syntheticSongs[normalizedStartIdx]
 
-        if (syncPlaybackInterceptor?.onPlayRequested(selectedSynthetic, clampedIndex) == true) {
+        if (syncPlaybackInterceptor?.onPlayRequested(selectedSynthetic, normalizedStartIdx) == true) {
             Log.d("MusicController", "[SYNC PLAY INTERCEPT] Intercepted online playback request for: ${selectedSynthetic.title}")
             _songQueue.clear()
             priorityQueuedKeys.clear()
@@ -1267,7 +1456,7 @@ class MusicController @Inject constructor(
         _songQueue.addAll(syntheticSongs)
         _playbackQueue.value = _songQueue.toList()
 
-        playOnlineQueueIndex(clampedIndex)
+        playOnlineQueueIndex(normalizedStartIdx)
     }
 
     /**
@@ -1310,6 +1499,7 @@ class MusicController @Inject constructor(
 
     fun playOnlineQueueIndex(index: Int, fromAutoCrossfade: Boolean = false) {
         if (index !in _songQueue.indices) return
+        playbackErrorHandler.clearPlaybackError()
         if (!fromAutoCrossfade) {
             stopAuxiliaryAudioForManualSwitch()
         }
@@ -1503,6 +1693,7 @@ class MusicController @Inject constructor(
     }
 
     fun skipToNext(fromAutoCrossfade: Boolean = false) {
+        playbackErrorHandler.clearPlaybackError()
         if (!fromAutoCrossfade) {
             stopAuxiliaryAudioForManualSwitch()
         }
@@ -1561,12 +1752,15 @@ class MusicController @Inject constructor(
                 controller.seekTo(0L)
                 controller.play()
             } else {
-                playbackEventBus.emit(PlaybackEvent.SongCompleted(currentMediaId))
+                if (shouldAutoLoadMore()) {
+                    playbackEventBus.emit(PlaybackEvent.SongCompleted(currentMediaId))
+                }
             }
         }
     }
 
     fun skipToPrevious() {
+        playbackErrorHandler.clearPlaybackError()
         stopAuxiliaryAudioForManualSwitch()
         cancelActiveRecovery("skipToPrevious")
         if (syncPlaybackInterceptor?.onTrackSkipRequested(isNext = false) == true) {
@@ -1608,6 +1802,28 @@ class MusicController @Inject constructor(
         }
         runOnApplicationThread { it.seekTo(positionMs) }
         playbackStateManager.updatePosition(positionMs)
+    }
+
+    private fun resolveSeekStepMs(): Long {
+        val s = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
+        val totalSec = (s.seekAmountSeconds + if (s.seekExtraSeconds) 5 else 0).coerceIn(1, 60)
+        return totalSec * 1000L
+    }
+
+    fun seekForward() {
+        val cur = getCurrentPosition()
+        val dur = playbackStateManager.currentDuration.value
+        val target = if (dur > 0L && dur != C.TIME_UNSET) {
+            (cur + resolveSeekStepMs()).coerceAtMost(dur)
+        } else {
+            cur + resolveSeekStepMs()
+        }
+        seekTo(target)
+    }
+
+    fun seekBackward() {
+        val cur = getCurrentPosition()
+        seekTo((cur - resolveSeekStepMs()).coerceAtLeast(0L))
     }
 
     fun getCurrentPosition(): Long {
@@ -1693,6 +1909,7 @@ class MusicController @Inject constructor(
     // ── PlaybackRouterDelegate Implementation ──────────────────────────────────
 
     override fun playMediaItems(mediaItems: List<MediaItem>, startIndex: Int) {
+        playbackErrorHandler.clearPlaybackError()
         playbackActionToken.incrementAndGet()
         runOnApplicationThread { controller ->
             if (startIndex >= 0 && startIndex < mediaItems.size) {
@@ -1927,7 +2144,12 @@ class MusicController @Inject constructor(
             Log.w("MusicController", "[AUTOPLAY_RESOLUTION_FAILED] songId=${request.songId}, advancing to next recommendation. Error: $error")
             scope.launch(Dispatchers.Main) {
                 playbackEventBus.emit(PlaybackEvent.SongError(request.songId, error))
-                playbackEventBus.emit(PlaybackEvent.AutoplayRequested)
+                if (shouldAutoLoadMore()) {
+                    playbackEventBus.emit(PlaybackEvent.AutoplayRequested)
+                } else {
+                    playbackStateManager.updatePlayingState(false)
+                    playbackStateManager.updateMachineState(PlaybackMachineState.FAILED)
+                }
             }
         } else {
             // Preserve currentSong / currentOnlineSong metadata & queue so the NowPlaying screen

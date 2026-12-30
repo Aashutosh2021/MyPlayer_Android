@@ -9,6 +9,7 @@ import com.myplayer.app.data.local.dao.CachedLyricsDao
 import com.myplayer.app.data.local.entity.CachedLyricsEntity
 import com.myplayer.app.data.lyrics.LyricsMatching.optNonBlankString
 import com.myplayer.app.data.online.InnertubeApi
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -49,7 +50,9 @@ data class RichLyricLine(
     val timeMs: Long,
     val text: String,
     val words: List<WordTimestamp> = emptyList(),
-    val sectionTag: String? = null // e.g., "Intro", "Verse 1", "Chorus", "Bridge", "Outro"
+    val sectionTag: String? = null, // e.g., "Intro", "Verse 1", "Chorus", "Bridge", "Outro"
+    val agent: String? = null,      // e.g., "v1", "v2", "v1000" for duet positioning
+    val isBackground: Boolean = false
 )
 
 data class LyricsResult(
@@ -112,10 +115,16 @@ class LyricsRepository @Inject constructor(
 
         private val LRC_LINE_REGEX = Regex("""^\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.*)$""")
         private val WORD_TAG_REGEX = Regex("""<(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?>\s*([^<]+)""")
+        private val AGENT_TAG_REGEX = Regex("""^\{agent:([^}]+)\}\s*""", RegexOption.IGNORE_CASE)
+        private val BG_TAG_REGEX = Regex("""^\{bg\}\s*""", RegexOption.IGNORE_CASE)
+        private val INLINE_AGENT_BG_REGEX = Regex("""\{(?:agent:[^}]+|bg)\}""", RegexOption.IGNORE_CASE)
+        private val EXT_WORD_LINE_REGEX = Regex("""^<([^>]+)>$""")
         private val SECTION_HEADER_REGEX = Regex("""^\[(verse|chorus|pre-chorus|post-chorus|bridge|intro|outro|hook|interlude|refrain|solo|instrumental)[^\]]*\]$""", RegexOption.IGNORE_CASE)
         private val YT_VIDEO_ID_REGEX = Regex("""^[A-Za-z0-9_-]{11}$""")
     }
 
+    private val paxsenixProvider by lazy { PaxsenixLyricsProvider(okHttpClient, USER_AGENT) }
+    private val lyricsPlusEnhancedProvider by lazy { LyricsPlusEnhancedProvider(okHttpClient, USER_AGENT) }
     private val lastGoodLyricsPlusServer = AtomicReference<String?>(null)
     private val betterLyrics401Cache: MutableSet<String> = Collections.synchronizedSet(
         object : LinkedHashMap<String, Boolean>(256, 0.75f, true) {
@@ -165,42 +174,47 @@ class LyricsRepository @Inject constructor(
         // 2. Offline Fallback: Companion .lrc files & Embedded ID3/MP4/FLAC/OGG tags
         readLocalOfflineLyrics(songId, trackName, artistName, localPath)?.let { return@withContext it }
 
-        // 3. Tier 1 Parallel Race (each provider owns its own timeout so slow ones never starve fast ones)
+        // 3. Tier 1 Parallel Race (gated & ordered by StudioRuntimeBridge preferences)
+        fun lyricsTask(key: String, block: suspend () -> LyricsResult?): Pair<String, suspend () -> LyricsResult?> = key to block
+
+        val tier1Tasks: List<Pair<String, suspend () -> LyricsResult?>> = buildList {
+            add(lyricsTask("BiniLyrics") { withTimeoutOrNull(6_000L) { fetchFromBiniAndLrcRed(cleanTrack, cleanArtist, validAlbum, durationMs) } })
+            add(lyricsTask("Paxsenix") { withTimeoutOrNull(8_000L) { fetchFromPaxsenix(cleanTrack, cleanArtist, durationMs, validAlbum) } })
+            add(lyricsTask("BetterLyrics") { withTimeoutOrNull(4_500L) { fetchFromBetterLyrics(cleanTrack, cleanArtist, durationMs) } })
+            if (YT_VIDEO_ID_REGEX.matches(cleanId)) {
+                add(lyricsTask("BetterLyrics") { withTimeoutOrNull(6_000L) { fetchFromBetterLyricsV2(cleanId, cleanTrack, cleanArtist, durationSeconds, validAlbum) } })
+            }
+            add(lyricsTask("LyricsPlus") { withTimeoutOrNull(5_500L) { fetchFromLyricsPlus(cleanTrack, cleanArtist, durationMs, validAlbum) } })
+            add(lyricsTask("LyricsPlus") { withTimeoutOrNull(6_500L) { fetchFromLyricsPlusEnhanced(cleanId, cleanTrack, cleanArtist, durationMs, validAlbum) } })
+            if (YT_VIDEO_ID_REGEX.matches(cleanId)) {
+                add(lyricsTask("Unison") { withTimeoutOrNull(4_500L) { fetchFromUnison(cleanId, cleanTrack, cleanArtist, durationMs) } })
+                add(lyricsTask("SimpMusic") { withTimeoutOrNull(5_000L) { fetchFromSimpMusic(cleanId, cleanTrack, cleanArtist, durationMs) } })
+            }
+            add(lyricsTask("LrcLib") { withTimeoutOrNull(7_000L) { fetchLyricsFromLrcLib(trackName, artistName, cleanTrack, cleanArtist, durationSeconds, validAlbum) } })
+        }
+            .filter { (providerKey, _) -> StudioRuntimeBridge.isProviderEnabled(providerKey) }
+            .sortedBy { (providerKey, _) -> StudioRuntimeBridge.providerOrderScore(providerKey) }
+
         val tier1Candidates = coroutineScope {
-            val jobs = listOf(
-                async { withTimeoutOrNull(6_000L) { fetchFromBiniAndLrcRed(cleanTrack, cleanArtist, validAlbum, durationMs) } },
-                async { withTimeoutOrNull(4_500L) { fetchFromBetterLyrics(cleanTrack, cleanArtist, durationMs) } },
-                async { withTimeoutOrNull(5_500L) { fetchFromLyricsPlus(cleanTrack, cleanArtist, durationMs, validAlbum) } },
-                async {
-                    if (YT_VIDEO_ID_REGEX.matches(cleanId)) {
-                        withTimeoutOrNull(4_500L) { fetchFromUnison(cleanId, cleanTrack, cleanArtist, durationMs) }
-                    } else null
-                },
-                async {
-                    if (YT_VIDEO_ID_REGEX.matches(cleanId)) {
-                        withTimeoutOrNull(5_000L) { fetchFromSimpMusic(cleanId, cleanTrack, cleanArtist, durationMs) }
-                    } else null
-                },
-                async { withTimeoutOrNull(7_000L) { fetchLyricsFromLrcLib(trackName, artistName, cleanTrack, cleanArtist, durationSeconds, validAlbum) } }
-            )
-            jobs.awaitAll()
+            tier1Tasks.map { (_, task) -> async { task() } }.awaitAll()
         }
 
         var bestOnline = pickBestResult(tier1Candidates, durationMs)
 
         // 4. Tier 2 Synced Fallbacks: run if Tier 1 failed or returned only plain lyrics
         if (bestOnline == null || resultTierRank(bestOnline) < 200) {
+            val tier2Tasks: List<Pair<String, suspend () -> LyricsResult?>> = buildList {
+                add(lyricsTask("NetEase") { withTimeoutOrNull(5_500L) { fetchFromNetEase(cleanTrack, cleanArtist, durationMs) } })
+                add(lyricsTask("KuGou") { withTimeoutOrNull(5_500L) { fetchFromKuGou(cleanTrack, cleanArtist, durationMs) } })
+                if (YT_VIDEO_ID_REGEX.matches(cleanId)) {
+                    add(lyricsTask("YouTube") { withTimeoutOrNull(5_500L) { fetchFromYouTubeMusic(cleanId, cleanTrack, cleanArtist, durationMs) } })
+                }
+            }
+                .filter { (providerKey, _) -> StudioRuntimeBridge.isProviderEnabled(providerKey) }
+                .sortedBy { (providerKey, _) -> StudioRuntimeBridge.providerOrderScore(providerKey) }
+
             val tier2Candidates = coroutineScope {
-                val jobs = listOf(
-                    async { withTimeoutOrNull(5_500L) { fetchFromNetEase(cleanTrack, cleanArtist, durationMs) } },
-                    async { withTimeoutOrNull(5_500L) { fetchFromKuGou(cleanTrack, cleanArtist, durationMs) } },
-                    async {
-                        if (YT_VIDEO_ID_REGEX.matches(cleanId)) {
-                            withTimeoutOrNull(5_500L) { fetchFromYouTubeMusic(cleanId, cleanTrack, cleanArtist, durationMs) }
-                        } else null
-                    }
-                )
-                jobs.awaitAll()
+                tier2Tasks.map { (_, task) -> async { task() } }.awaitAll()
             }
             bestOnline = pickBestResult(listOf(bestOnline) + tier2Candidates, durationMs)
         }
@@ -227,9 +241,22 @@ class LyricsRepository @Inject constructor(
         }
     }
 
+    private fun canonicalProviderKey(source: String): String = when {
+        source.contains("Paxsenix", ignoreCase = true) -> "Paxsenix"
+        source.contains("BetterLyrics", ignoreCase = true) -> "BetterLyrics"
+        source.contains("LyricsPlus", ignoreCase = true) -> "LyricsPlus"
+        source.contains("LRCLIB", ignoreCase = true) -> "LrcLib"
+        source.contains("KuGou", ignoreCase = true) -> "KuGou"
+        source.contains("YouTube", ignoreCase = true) -> "YouTube"
+        else -> source
+    }
+
     private fun providerPreferenceBonus(source: String): Int = when {
-        source.contains("lrc.red", ignoreCase = true) || source.contains("Bini", ignoreCase = true) -> 10
+        source.contains("Paxsenix", ignoreCase = true) -> 12
+        source.contains("lrc.red", ignoreCase = true) || source.contains("Bini", ignoreCase = true) -> 11
+        source.contains("BetterLyrics V2", ignoreCase = true) -> 10
         source.contains("BetterLyrics", ignoreCase = true) -> 9
+        source.contains("LyricsPlus (Enhanced", ignoreCase = true) -> 9
         source.contains("LyricsPlus", ignoreCase = true) -> 8
         source.contains("Unison", ignoreCase = true) -> 7
         source.contains("SimpMusic", ignoreCase = true) -> 6
@@ -263,7 +290,90 @@ class LyricsRepository @Inject constructor(
     private fun pickBestResult(candidates: List<LyricsResult?>, durationMs: Long): LyricsResult? {
         return candidates
             .mapNotNull { normalizeAndValidateCandidate(it, durationMs) }
-            .maxByOrNull { resultTierRank(it) * 20 + providerPreferenceBonus(it.sourceProvider) }
+            .maxByOrNull { result ->
+                val tier = resultTierRank(result)
+                val orderScore = StudioRuntimeBridge.providerOrderScore(canonicalProviderKey(result.sourceProvider))
+                val orderBonus = if (orderScore == Int.MAX_VALUE) -500 else (50 - orderScore.coerceIn(0, 15) * 3)
+                tier * 1000 + orderBonus * 20 + providerPreferenceBonus(result.sourceProvider)
+            }
+    }
+
+    private fun wrapExtendedLyrics(
+        raw: String,
+        title: String,
+        artist: String,
+        baseProvider: String
+    ): LyricsResult? {
+        val cleaned = raw.trim()
+        if (cleaned.isBlank() || LyricsMatching.isPlaceholderLyrics(cleaned)) return null
+        val rich = parseRichSyncedLyrics(cleaned)
+        return if (rich.isNotEmpty()) {
+            val hasWords = rich.any { it.words.isNotEmpty() }
+            LyricsResult(
+                plainLyrics = rich.joinToString("\n") { it.text }.takeIf { it.isNotBlank() },
+                syncedLyrics = cleaned,
+                trackName = title,
+                artistName = artist,
+                sourceProvider = if (hasWords) "$baseProvider (Word-Sync)" else baseProvider,
+                richLines = rich
+            )
+        } else {
+            LyricsResult(
+                plainLyrics = cleaned,
+                syncedLyrics = null,
+                trackName = title,
+                artistName = artist,
+                sourceProvider = baseProvider
+            )
+        }
+    }
+
+    private suspend fun fetchFromPaxsenix(
+        title: String,
+        artist: String,
+        durationMs: Long,
+        album: String?
+    ): LyricsResult? {
+        if (title.isBlank()) return null
+        val raw = runCatching { paxsenixProvider.getLyrics(title, artist, durationMs, album).getOrNull() }.getOrNull()
+            ?: return null
+        return wrapExtendedLyrics(raw, title, artist, "Paxsenix")
+    }
+
+    private suspend fun fetchFromLyricsPlusEnhanced(
+        id: String,
+        title: String,
+        artist: String,
+        durationMs: Long,
+        album: String?
+    ): LyricsResult? {
+        if (title.isBlank() && id.isBlank()) return null
+        val raw = runCatching { lyricsPlusEnhancedProvider.getLyrics(id, title, artist, durationMs, album).getOrNull() }.getOrNull()
+            ?: return null
+        return wrapExtendedLyrics(raw, title, artist, "LyricsPlus (Enhanced)")
+    }
+
+    private suspend fun fetchFromBetterLyricsV2(
+        videoId: String,
+        title: String,
+        artist: String,
+        durationSeconds: Int,
+        album: String?
+    ): LyricsResult? {
+        if (videoId.isBlank() || !BetterLyricsV2Client.hasValidJwt(context)) return null
+        val raw = runCatching {
+            BetterLyricsV2Client.getLyrics(
+                context = context,
+                videoId = videoId,
+                title = title,
+                artist = artist,
+                duration = durationSeconds,
+                album = album,
+                okHttpClient = okHttpClient,
+                solveIfMissing = false
+            )
+        }.getOrNull() ?: return null
+        return wrapExtendedLyrics(raw, title, artist, "BetterLyrics V2")
     }
 
     private suspend fun executeCancellableString(request: Request): Pair<Int, String?> {
@@ -1781,6 +1891,20 @@ class LyricsRepository @Inject constructor(
                 continue
             }
 
+            // Extended word-timing line emitted by Paxsenix / LyricsPlusEnhanced / EnhancedTTMLParser:
+            // <word:startSec:endSec|word2:startSec:endSec|...>
+            val extWordMatch = EXT_WORD_LINE_REGEX.matchEntire(trimmed)
+            if (extWordMatch != null && results.isNotEmpty()) {
+                val parsedWords = parseExtendedWordBlock(extWordMatch.groupValues[1])
+                if (parsedWords.isNotEmpty()) {
+                    val prev = results.last()
+                    if (prev.words.isEmpty()) {
+                        results[results.lastIndex] = prev.copy(words = parsedWords)
+                    }
+                    continue
+                }
+            }
+
             val match = LRC_LINE_REGEX.matchEntire(trimmed) ?: continue
             val mins = match.groupValues[1].toLongOrNull() ?: continue
             val secs = match.groupValues[2].toLongOrNull() ?: continue
@@ -1792,7 +1916,26 @@ class LyricsRepository @Inject constructor(
                 else -> 0L
             }
             val lineStartMs = (mins * 60 + secs) * 1000 + fracMs
-            val rawBody = match.groupValues[4].trim()
+            var rawBody = match.groupValues[4].trim()
+
+            // Extract and strip leading {agent:v1}/{agent:v2}/{bg} markers cleanly.
+            var agent: String? = null
+            var isBackground = false
+            while (true) {
+                val agentMatch = AGENT_TAG_REGEX.find(rawBody)
+                if (agentMatch != null) {
+                    agent = agentMatch.groupValues[1].trim().lowercase()
+                    rawBody = rawBody.substring(agentMatch.range.last + 1).trimStart()
+                    continue
+                }
+                val bgMatch = BG_TAG_REGEX.find(rawBody)
+                if (bgMatch != null) {
+                    isBackground = true
+                    rawBody = rawBody.substring(bgMatch.range.last + 1).trimStart()
+                    continue
+                }
+                break
+            }
 
             if (SECTION_HEADER_REGEX.matches(rawBody)) {
                 pendingSection = rawBody.removePrefix("[").removeSuffix("]").trim()
@@ -1830,7 +1973,7 @@ class LyricsRepository @Inject constructor(
                         }
                         (nMin * 60 + nSec) * 1000 + nFrac
                     } else wStart + 450L
-                    val wStr = wm.groupValues[4].trim()
+                    val wStr = INLINE_AGENT_BG_REGEX.replace(wm.groupValues[4], "").trim()
                     if (wStr.isNotEmpty()) {
                         words.add(WordTimestamp(wStr, wStart, wNextStart.coerceAtLeast(wStart + 120L)))
                         if (sb.isNotEmpty()) sb.append(" ")
@@ -1839,7 +1982,7 @@ class LyricsRepository @Inject constructor(
                 }
                 cleanText = sb.toString()
             } else {
-                cleanText = rawBody
+                cleanText = INLINE_AGENT_BG_REGEX.replace(rawBody, "").trim()
             }
 
             results.add(
@@ -1847,11 +1990,33 @@ class LyricsRepository @Inject constructor(
                     timeMs = lineStartMs,
                     text = cleanText,
                     words = words,
-                    sectionTag = pendingSection
+                    sectionTag = pendingSection,
+                    agent = agent,
+                    isBackground = isBackground
                 )
             )
             pendingSection = null
         }
         return results.sortedBy { it.timeMs }
+    }
+
+    private fun parseExtendedWordBlock(inner: String): List<WordTimestamp> {
+        val words = mutableListOf<WordTimestamp>()
+        for (entry in inner.split('|')) {
+            val token = entry.trim()
+            if (token.isEmpty()) continue
+            val lastColon = token.lastIndexOf(':')
+            if (lastColon <= 0) continue
+            val secondLastColon = token.lastIndexOf(':', lastColon - 1)
+            if (secondLastColon <= 0) continue
+            val wordText = INLINE_AGENT_BG_REGEX.replace(token.substring(0, secondLastColon), "").trim()
+            val startSec = token.substring(secondLastColon + 1, lastColon).trim().toDoubleOrNull() ?: continue
+            val endSec = token.substring(lastColon + 1).trim().toDoubleOrNull() ?: continue
+            if (wordText.isEmpty() || startSec < 0.0 || endSec < 0.0) continue
+            val startMs = (startSec * 1000.0).toLong()
+            val endMs = (endSec * 1000.0).toLong().coerceAtLeast(startMs + 80L)
+            words.add(WordTimestamp(wordText, startMs, endMs))
+        }
+        return words
     }
 }

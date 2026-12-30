@@ -8,6 +8,7 @@ import com.myplayer.app.data.local.entity.PlaylistEntity
 import com.myplayer.app.data.local.entity.PlaylistSongCrossReference
 import com.myplayer.app.data.local.entity.SongEntity
 import com.myplayer.app.data.model.toSongEntity
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -256,10 +257,23 @@ class PlaylistRepository @Inject constructor(
                     songDao.insertSongs(listOf(song.entity))
                 }
             }
+            val existing = playlistDao.getAllPlaylistSongsSync()
+                .filter { it.playlistId == playlistId }
+                .sortedBy { it.position }
             val effectivePosition = if (position >= 0) {
                 position
+            } else if (StudioRuntimeBridge.snapshot.addToPlaylistAtTop) {
+                val alreadyPresent = existing.any { it.songId == song.id }
+                if (!alreadyPresent) {
+                    val shifted = existing.mapIndexed { idx, ref ->
+                        ref.copy(position = idx + 1)
+                    }
+                    if (shifted.isNotEmpty()) {
+                        playlistDao.insertPlaylistSongs(shifted)
+                    }
+                }
+                0
             } else {
-                val existing = playlistDao.getAllPlaylistSongsSync().filter { it.playlistId == playlistId }
                 val nextAfterMax = (existing.maxOfOrNull { it.position } ?: -1) + 1
                 maxOf(existing.size, nextAfterMax)
             }

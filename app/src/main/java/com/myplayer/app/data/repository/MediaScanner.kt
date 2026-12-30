@@ -17,6 +17,7 @@ import com.myplayer.app.data.local.dao.FolderDao
 import com.myplayer.app.data.local.dao.SongDao
 import com.myplayer.app.data.local.entity.FolderEntity
 import com.myplayer.app.data.local.entity.SongEntity
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -37,6 +38,40 @@ class MediaScanner @Inject constructor(
     private val folderDao: FolderDao
 ) {
     private val supportedExtensions = setOf("mp3", "m4a", "flac", "wav", "aac", "ogg", "opus", "wma")
+
+    private fun normalizeFolderPrefix(raw: String): String {
+        val decoded = runCatching { Uri.decode(raw) }.getOrDefault(raw)
+        val withoutScheme = if (decoded.startsWith("file://", ignoreCase = true)) {
+            decoded.removePrefix("file://")
+        } else {
+            decoded
+        }
+        return withoutScheme.replace('\\', '/').trim().trimEnd('/').lowercase()
+    }
+
+    private fun matchesConfiguredFolders(pathOrUri: String, configuredFolders: Set<String>): Boolean {
+        if (configuredFolders.isEmpty()) return true
+        val normalizedTarget = normalizeFolderPrefix(pathOrUri)
+        if (normalizedTarget.isBlank()) return false
+        return configuredFolders.any { rawFolder ->
+            val folder = normalizeFolderPrefix(rawFolder)
+            folder.isNotBlank() && (
+                normalizedTarget == folder ||
+                    normalizedTarget.startsWith("$folder/") ||
+                    normalizedTarget.contains(":$folder/") ||
+                    normalizedTarget.endsWith(":$folder")
+                )
+        }
+    }
+
+    private fun passesLocalMediaFilters(durationMs: Long, sizeBytes: Long): Boolean {
+        val snap = StudioRuntimeBridge.snapshot
+        val minDurationMs = snap.localMusicMinDurationSec.coerceAtLeast(0) * 1000L
+        if (minDurationMs > 0L && durationMs < minDurationMs) return false
+        val minSizeBytes = snap.localMusicMinSizeKb.coerceAtLeast(0) * 1024L
+        if (minSizeBytes > 0L && sizeBytes >= 0L && sizeBytes < minSizeBytes) return false
+        return true
+    }
 
     private data class ScannedTrack(
         val song: SongEntity,
@@ -294,6 +329,9 @@ class MediaScanner @Inject constructor(
         }
 
         val pathStr = fileUri.toString()
+        val configuredFolders = StudioRuntimeBridge.snapshot.localMusicFolders
+        if (!matchesConfiguredFolders(pathStr, configuredFolders)) return null
+        if (!passesLocalMediaFilters(durationMs.coerceAtLeast(0L), doc.length())) return null
         val id = "local_${md5Hex(pathStr).take(16)}"
         return SongEntity(
             id = id,
@@ -372,6 +410,8 @@ class MediaScanner @Inject constructor(
             runCatching { retriever.release() }
         }
 
+        if (!matchesConfiguredFolders(file.absolutePath, StudioRuntimeBridge.snapshot.localMusicFolders)) return null
+        if (!passesLocalMediaFilters(durationMs.coerceAtLeast(0L), file.length())) return null
         val keyForHash = file.absolutePath.replace('\\', '/').lowercase()
         val id = "local_${md5Hex(keyForHash).take(16)}"
         val companionArt = File(file.parentFile, "${file.nameWithoutExtension}.jpg")
@@ -406,6 +446,7 @@ class MediaScanner @Inject constructor(
                 MediaStore.Audio.Media.ARTIST,
                 MediaStore.Audio.Media.ALBUM,
                 MediaStore.Audio.Media.DURATION,
+                MediaStore.Audio.Media.SIZE,
                 MediaStore.Audio.Media.DATA,
                 MediaStore.Audio.Media.ALBUM_ID,
                 MediaStore.Audio.Media.DATE_ADDED
@@ -435,6 +476,7 @@ class MediaScanner @Inject constructor(
                 val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
                 val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
                 val durCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+                val sizeCol = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
                 val dataCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
                 val albumIdCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
                 val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
@@ -493,6 +535,10 @@ class MediaScanner @Inject constructor(
                     val rawAlbum = cursor.getString(albumCol)?.trim()
                         ?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Local Music"
                     val durationMs = cursor.getLong(durCol).coerceAtLeast(0L)
+                    val sizeBytes = if (sizeCol >= 0) cursor.getLong(sizeCol).coerceAtLeast(0L) else -1L
+                    if (!passesLocalMediaFilters(durationMs, sizeBytes)) continue
+                    val configuredFolders = StudioRuntimeBridge.snapshot.localMusicFolders
+                    if (configuredFolders.isNotEmpty() && !matchesConfiguredFolders(filePath.ifBlank { displayName }, configuredFolders)) continue
 
                     val contentUri = ContentUris.withAppendedId(
                         MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,

@@ -74,6 +74,8 @@ class PlaybackErrorHandler internal constructor(
     private var consecutiveFailures = 0
     private var retryJob: Job? = null
     private val retryScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    @Volatile private var activeTrackId: String? = null
+    private val retryGeneration = java.util.concurrent.atomic.AtomicLong(0L)
 
     fun isNetworkAvailable(): Boolean {
         networkOverride?.let { return it }
@@ -196,14 +198,25 @@ class PlaybackErrorHandler internal constructor(
             if (errorType == PlaybackErrorType.STREAM_EXPIRED ||
                 errorType == PlaybackErrorType.NETWORK_UNAVAILABLE ||
                 errorType == PlaybackErrorType.STREAM_RESOLUTION_FAILED) {
+                val expectedTrackId = videoId
+                val expectedGen = retryGeneration.incrementAndGet()
+                activeTrackId = videoId
                 retryJob?.cancel()
                 retryJob = retryScope.launch {
                     try {
                         delay(2000L)
+                        if (retryGeneration.get() != expectedGen || activeTrackId != expectedTrackId) {
+                            Log.d("PlaybackErrorHandler", "Auto-retry aborted: active track changed")
+                            return@launch
+                        }
                         val router = playbackRouter?.get()
                         if (router != null) {
                             Log.i("PlaybackErrorHandler", "Auto-retry: Attempting PlaybackRouter resolution after 2s delay (videoId=$videoId)")
                             val success = router.retryCurrentTrack()
+                            if (retryGeneration.get() != expectedGen || activeTrackId != expectedTrackId) {
+                                Log.d("PlaybackErrorHandler", "Auto-retry result ignored: active track changed")
+                                return@launch
+                            }
 
                             if (success) {
                                 Log.i("PlaybackErrorHandler", "Auto-retry via PlaybackRouter succeeded")
@@ -219,7 +232,10 @@ class PlaybackErrorHandler internal constructor(
                             }
                         }
                     } catch (e: Exception) {
-                        if (e !is kotlinx.coroutines.CancellationException) {
+                        if (e !is kotlinx.coroutines.CancellationException &&
+                            retryGeneration.get() == expectedGen &&
+                            activeTrackId == expectedTrackId
+                        ) {
                             Log.e("PlaybackErrorHandler", "Auto-retry failed with exception", e)
                             _playbackError.value = userMessage
                         }
@@ -238,6 +254,8 @@ class PlaybackErrorHandler internal constructor(
     fun clearPlaybackError() {
         _playbackError.value = null
         consecutiveFailures = 0
+        retryGeneration.incrementAndGet()
+        activeTrackId = null
         retryJob?.cancel()
         retryJob = null
     }

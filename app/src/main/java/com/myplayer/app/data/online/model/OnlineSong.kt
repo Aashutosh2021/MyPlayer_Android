@@ -7,5 +7,7 @@ data class OnlineSong(
     val thumbnailUrl: String,
     val durationMs: Long,
     val durationText: String = "",
-    var streamUrl: String? = null
+    var streamUrl: String? = null,
+    val isExplicit: Boolean = false,
+    val isVideo: Boolean = false
 )

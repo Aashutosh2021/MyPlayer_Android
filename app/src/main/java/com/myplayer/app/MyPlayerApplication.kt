@@ -43,6 +43,8 @@ class MyPlayerApplication : Application(), Configuration.Provider, ImageLoaderFa
 
     override fun onCreate() {
         super.onCreate()
+        // Initialize Studio runtime preferences synchronously before telemetry, Coil, or DI reads limits
+        com.myplayer.app.data.preferences.StudioRuntimeBridge.initFromPrefs(this)
         // Initialize self-hosted Vercel + Neon crash & non-fatal telemetry first
         com.myplayer.app.telemetry.MyPlayerTelemetry.init(this)
 
@@ -88,9 +90,11 @@ class MyPlayerApplication : Application(), Configuration.Provider, ImageLoaderFa
                     .build()
             }
             .diskCache {
+                val imageCacheMb = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
+                    .maxImageCacheSizeMb.coerceIn(32, 2048)
                 coil.disk.DiskCache.Builder()
                     .directory(cacheDir.resolve("image_cache"))
-                    .maxSizeBytes(100L * 1024 * 1024) // 100 MB disk cache
+                    .maxSizeBytes(imageCacheMb.toLong() * 1024L * 1024L)
                     .build()
             }
             .allowHardware(true)

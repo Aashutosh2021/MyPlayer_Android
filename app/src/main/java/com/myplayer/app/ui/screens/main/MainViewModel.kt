@@ -256,6 +256,63 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch { settingsDataStore.setSleepTimerStopAfterSong(enabled) }
     }
     fun cancelSleepTimer() = musicController.cancelSleepTimer()
+    fun cycleSleepTimerQuick() {
+        val remaining = sleepTimerRemainingSeconds.value
+        val isEndOfTrack = sleepTimerPauseWhenSongEnd.value
+        when {
+            isEndOfTrack -> cancelSleepTimer()
+            remaining <= 0L -> startSleepTimer(15)
+            remaining <= 15 * 60L -> startSleepTimer(30)
+            remaining <= 30 * 60L -> startSleepTimer(45)
+            remaining <= 45 * 60L -> startSleepTimer(60)
+            else -> startEndOfTrackSleepTimer()
+        }
+    }
+
+    fun startRadioForCurrentSong() {
+        val online = currentOnlineSong.value
+        val local = currentSong.value
+        val seedVideoId = online?.videoId?.takeIf { it.isNotBlank() }
+            ?: local?.videoId?.takeIf { it.isNotBlank() }
+            ?: local?.path?.takeIf { it.startsWith("online://") }?.removePrefix("online://")?.takeIf { it.isNotBlank() }
+            ?: local?.id?.takeIf { youtubeIdRegex.matches(it) }
+        val query = listOfNotNull(
+            online?.title ?: local?.title,
+            online?.artist ?: local?.artist
+        ).joinToString(" ").trim()
+
+        viewModelScope.launch {
+            val radioSongs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val resolvedSeedId = seedVideoId ?: if (query.isNotBlank()) {
+                    runCatching { innertubeApi.search(query, filtered = true).songs.firstOrNull()?.videoId }.getOrNull()
+                } else null
+
+                if (!resolvedSeedId.isNullOrBlank()) {
+                    runCatching { innertubeApi.getNextRadioTracks(resolvedSeedId) }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+            }
+            if (radioSongs.isNotEmpty()) {
+                if (seedVideoId != null) {
+                    musicController.replaceUpcomingOnlineQueue(seedVideoId, radioSongs)
+                } else {
+                    musicController.playOnlineSongs(radioSongs, 0)
+                }
+            } else if (query.isNotBlank()) {
+                val fallback = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { innertubeApi.search("$query radio mix", filtered = false).songs }.getOrDefault(emptyList())
+                }
+                if (fallback.isNotEmpty()) {
+                    if (seedVideoId != null) {
+                        musicController.replaceUpcomingOnlineQueue(seedVideoId, fallback)
+                    } else {
+                        musicController.playOnlineSongs(fallback, 0)
+                    }
+                }
+            }
+        }
+    }
     fun toggleShuffle() = musicController.setShuffleEnabled(!musicController.isShuffleOn.value)
     fun cycleRepeatMode() = musicController.cycleRepeatMode()
 

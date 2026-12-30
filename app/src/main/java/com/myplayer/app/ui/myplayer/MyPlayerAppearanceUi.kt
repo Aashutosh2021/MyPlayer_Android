@@ -877,12 +877,30 @@ fun MyPlayerAtmosphereBlurBox(
     )
 }
 
+@dagger.hilt.EntryPoint
+@dagger.hilt.InstallIn(dagger.hilt.components.SingletonComponent::class)
+interface MyPlayerAppearanceStudioEntryPoint {
+    fun studioSettingsStore(): com.myplayer.app.data.preferences.StudioSettingsStore
+}
+
 @Composable
 fun MyPlayerAppearanceSettingsScreen(
     myplayerState: MyPlayerUiStateHolder,
     onOpenStylesPicker: () -> Unit,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
+    val appContext = context.applicationContext
+    val scope = rememberCoroutineScope()
+    val studioStore = remember(appContext) {
+        runCatching {
+            dagger.hilt.android.EntryPointAccessors.fromApplication(
+                appContext,
+                MyPlayerAppearanceStudioEntryPoint::class.java
+            ).studioSettingsStore()
+        }.getOrNull()
+    }
+    val hasCustomStudioColor = com.myplayer.app.data.preferences.StudioRuntimeBridge.resolveCustomColorArgb() != null
     val isCrimson = ThemeState.isCrimsonTheme
     val isLiquidGlass = ThemeState.isLiquidGlassTheme
     val infinite = rememberInfiniteTransition(label = "appearanceShaderPreview")
@@ -1320,9 +1338,14 @@ fun MyPlayerAppearanceSettingsScreen(
                                 title = "AMOLED Pitch Black",
                                 subtitle = "Pure #000000 OLED background for maximum contrast",
                                 checked = myplayerState.amoledBlack,
-                                onCheckedChange = {
-                                    myplayerState.amoledBlack = it
+                                onCheckedChange = { enabled ->
+                                    myplayerState.amoledBlack = enabled
                                     myplayerState.saveAppearanceToPrefs()
+                                    val bridge = com.myplayer.app.data.preferences.StudioRuntimeBridge
+                                    bridge.applyDarkMode(appContext, bridge.snapshot.darkMode, enabled)
+                                    scope.launch {
+                                        studioStore?.setPureBlack(enabled)
+                                    }
                                 }
                             )
                         }
@@ -1344,7 +1367,7 @@ fun MyPlayerAppearanceSettingsScreen(
                         Text("Accent Color", fontWeight = FontWeight.ExtraBold, color = MyPlayerTextPrimary, fontSize = 15.sp)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             items(MyPlayerAccentOption.entries) { option ->
-                                val selected = myplayerState.accentOption == option
+                                val selected = !hasCustomStudioColor && myplayerState.accentOption == option
                                 Surface(
                                     shape = themeShape(20.dp),
                                     color = when {
@@ -1367,6 +1390,14 @@ fun MyPlayerAppearanceSettingsScreen(
                                         .clickable {
                                             myplayerState.accentOption = option
                                             myplayerState.saveAppearanceToPrefs()
+                                            com.myplayer.app.data.preferences.StudioRuntimeBridge.applyThemeColor(
+                                                appContext,
+                                                argb = 0,
+                                                dynamic = false
+                                            )
+                                            scope.launch {
+                                                studioStore?.setThemeColor(dynamic = false, argb = 0)
+                                            }
                                         }
                                 ) {
                                     Row(

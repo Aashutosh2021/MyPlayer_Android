@@ -85,7 +85,9 @@ class ZeroVolumePlaybackObserver(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val gate = ZeroVolumeGate()
     private var registered = false
-    private val evaluateRunnable = Runnable { evaluateCurrentVolume() }
+    private var consecutiveZeroCount = 0
+    private val evaluateRunnable = Runnable { evaluateCurrentVolume(isBaseline = false) }
+    private val confirmZeroRunnable = Runnable { evaluateCurrentVolume(isBaseline = false) }
 
     private val settingsObserver = object : ContentObserver(mainHandler) {
         override fun onChange(selfChange: Boolean) {
@@ -101,6 +103,7 @@ class ZeroVolumePlaybackObserver(
                 return
             }
             mainHandler.removeCallbacks(evaluateRunnable)
+            mainHandler.removeCallbacks(confirmZeroRunnable)
             mainHandler.postDelayed(evaluateRunnable, 350L)
         }
     }
@@ -111,6 +114,7 @@ class ZeroVolumePlaybackObserver(
             val stream = intent.getIntExtra(EXTRA_STREAM_TYPE, AudioManager.STREAM_MUSIC)
             if (stream != AudioManager.STREAM_MUSIC) return
             mainHandler.removeCallbacks(evaluateRunnable)
+            mainHandler.removeCallbacks(confirmZeroRunnable)
             mainHandler.postDelayed(evaluateRunnable, 350L)
         }
     }
@@ -118,6 +122,7 @@ class ZeroVolumePlaybackObserver(
     fun start() {
         if (registered) return
         registered = true
+        consecutiveZeroCount = 0
         gate.reset()
         runCatching {
             context.contentResolver.registerContentObserver(
@@ -134,30 +139,49 @@ class ZeroVolumePlaybackObserver(
             )
         }
         // Establish initial baseline without triggering pause/resume on startup
-        evaluateCurrentVolume()
+        evaluateCurrentVolume(isBaseline = true)
     }
 
     fun stop() {
         if (!registered) return
         registered = false
+        consecutiveZeroCount = 0
         mainHandler.removeCallbacks(evaluateRunnable)
+        mainHandler.removeCallbacks(confirmZeroRunnable)
         gate.reset()
         runCatching { context.contentResolver.unregisterContentObserver(settingsObserver) }
         runCatching { context.unregisterReceiver(volumeReceiver) }
     }
 
     fun onManualPlaybackAction() {
+        consecutiveZeroCount = 0
+        mainHandler.removeCallbacks(confirmZeroRunnable)
         gate.onManualAction()
     }
 
-    private fun evaluateCurrentVolume() {
+    private fun evaluateCurrentVolume(isBaseline: Boolean) {
         val am = audioManager ?: return
         if (!isEnabled()) {
+            consecutiveZeroCount = 0
+            mainHandler.removeCallbacks(confirmZeroRunnable)
             gate.onManualAction()
             return
         }
         val currentVol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
         val isMuted = runCatching { am.isStreamMute(AudioManager.STREAM_MUSIC) }.getOrDefault(false)
+        val isZeroOrMuted = currentVol <= 0 || isMuted
+        if (!isBaseline && isZeroOrMuted) {
+            consecutiveZeroCount++
+            if (consecutiveZeroCount < 2) {
+                // Require 2 consecutive zero/muted readings ~700ms apart to avoid BT A2DP Absolute Volume sync glitches
+                mainHandler.removeCallbacks(confirmZeroRunnable)
+                mainHandler.postDelayed(confirmZeroRunnable, 700L)
+                return
+            }
+        } else {
+            consecutiveZeroCount = 0
+            mainHandler.removeCallbacks(confirmZeroRunnable)
+        }
         when (gate.onVolumeSample(currentVol, isMuted, isPlaying(), isCasting())) {
             ZeroVolumeGate.Action.PAUSE -> onAutoPause()
             ZeroVolumeGate.Action.RESUME -> {

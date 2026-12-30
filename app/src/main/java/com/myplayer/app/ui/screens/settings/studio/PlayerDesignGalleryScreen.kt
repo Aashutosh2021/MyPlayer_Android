@@ -28,8 +28,17 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.Surface
+import androidx.compose.ui.platform.LocalContext
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
+import com.myplayer.app.ui.myplayer.PlayerStyleMode
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -82,40 +91,84 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.myplayer.app.data.preferences.StudioPlayerDesign
 import com.myplayer.app.data.preferences.StudioSliderStyle
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Full-screen snapping HorizontalPager carousel showcasing MyPlayer's 6 player themes:
- * Classic, Full Art, Record, Cassette, Radio, and Video.
+ * Unified 12-style Player Design Gallery showcasing both:
+ * 1. MyPlayer Signature Styles (6 [PlayerStyleMode]s)
+ * 2. Studio Player Designs (6 [StudioPlayerDesign]s: Classic, Full Art, Record, Cassette, Radio, Video)
  */
+@dagger.hilt.EntryPoint
+@dagger.hilt.InstallIn(dagger.hilt.components.SingletonComponent::class)
+interface PlayerDesignGalleryStudioEntryPoint {
+    fun studioSettingsStore(): com.myplayer.app.data.preferences.StudioSettingsStore
+}
+
 @Composable
 fun PlayerDesignGalleryScreen(
     current: StudioPlayerDesign,
     onApply: (StudioPlayerDesign) -> Unit,
     onBack: () -> Unit,
-    sliderStyle: StudioSliderStyle = StudioSliderStyle.CAPSULE
+    sliderStyle: StudioSliderStyle = StudioSliderStyle.CAPSULE,
+    useStudioPlayerDesign: Boolean = StudioRuntimeBridge.snapshot.useStudioPlayerDesign,
+    activeMyPlayerStyle: PlayerStyleMode = PlayerStyleMode.RADIAL_MYPLAYER,
+    onSelectMyPlayerStyle: ((PlayerStyleMode) -> Unit)? = null
 ) {
     val cs = MaterialTheme.colorScheme
-    val designs = remember { StudioPlayerDesign.entries }
-    val initialIndex = remember(current) { designs.indexOf(current).coerceAtLeast(0) }
-    val pagerState = rememberPagerState(initialPage = initialIndex, pageCount = { designs.size })
+    val context = LocalContext.current
+    val appContext = remember(context) { context.applicationContext }
     val scope = rememberCoroutineScope()
+    val studioStore = remember(appContext) {
+        runCatching {
+            dagger.hilt.android.EntryPointAccessors.fromApplication(
+                appContext,
+                PlayerDesignGalleryStudioEntryPoint::class.java
+            ).studioSettingsStore()
+        }.getOrNull()
+    }
+    val myPlayerStyles = remember { PlayerStyleMode.entries }
+    val studioDesigns = remember { StudioPlayerDesign.entries }
+    val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val safeBottomPadding = StudioRuntimeBridge.resolveSafeBottomPadding(navInset, extra = 28.dp)
 
-    val focusedDesign = designs[pagerState.currentPage]
-    val isApplied = focusedDesign == current
+    val handleSelectMyPlayer: (PlayerStyleMode) -> Unit = { style ->
+        if (onSelectMyPlayerStyle != null) {
+            onSelectMyPlayerStyle(style)
+        } else {
+            runCatching {
+                context.getSharedPreferences("myplayer_ui_prefs", android.content.Context.MODE_PRIVATE)
+                    .edit()
+                    .putString("player_style", style.name)
+                    .apply()
+            }
+            StudioRuntimeBridge.applyUseStudioPlayerDesign(context, false)
+            studioStore?.let { store ->
+                scope.launch {
+                    withContext(NonCancellable) {
+                        runCatching { store.setUseStudioPlayerDesign(false) }
+                    }
+                }
+            }
+            onBack()
+        }
+    }
 
-    val bottomClearance = maxOf(0.dp, com.myplayer.app.data.preferences.StudioRuntimeBridge.bottomBarPadding)
+    val handleSelectStudio: (StudioPlayerDesign) -> Unit = { design ->
+        StudioRuntimeBridge.applyStudioPlayerDesign(context, design)
+        onApply(design)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(cs.background)
             .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(bottom = bottomClearance)
     ) {
         // Top Bar
         Row(
@@ -133,206 +186,365 @@ fun PlayerDesignGalleryScreen(
                 )
             }
             Spacer(modifier = Modifier.width(4.dp))
-            Text(
-                text = "Player theme",
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                color = cs.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Player themes",
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (useStudioPlayerDesign) {
+                        "Active: Studio • ${current.label} (12 styles)"
+                    } else {
+                        "Active: MyPlayer • ${activeMyPlayerStyle.title} (12 styles)"
+                    },
+                    fontSize = 12.sp,
+                    color = cs.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
-        BoxWithConstraints(
+        LazyColumn(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 8.dp,
+                bottom = safeBottomPadding
+            ),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            val sideBySide = maxWidth > maxHeight
-            val mockBaseWidth = 250.dp
-            val mockBaseHeight = mockBaseWidth * 19.3f / 9f
-            val landscapeScale = ((maxHeight - 24.dp) / mockBaseHeight).coerceIn(0.3f, 1f)
+            // Section 1: MyPlayer Signature Styles (6)
+            item(key = "header_myplayer") {
+                GallerySectionHeader(
+                    title = "MyPlayer Signature Styles",
+                    subtitle = "6 original designs"
+                )
+            }
 
-            val carousel: @Composable (Modifier) -> Unit = { carouselModifier ->
-                HorizontalPager(
-                    state = pagerState,
-                    contentPadding = PaddingValues(horizontal = if (sideBySide) 24.dp else 60.dp),
-                    pageSpacing = 16.dp,
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = carouselModifier
-                ) { page ->
-                    val design = designs[page]
-                    val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
-                    val closeness = (1f - abs(pageOffset).coerceIn(0f, 1f))
+            items(
+                items = myPlayerStyles.chunked(2),
+                key = { row -> "mp_${row.joinToString("_") { it.name }}" }
+            ) { rowStyles ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    rowStyles.forEach { style ->
+                        val isActive = !useStudioPlayerDesign && activeMyPlayerStyle == style
+                        GalleryStyleCard(
+                            title = style.title,
+                            subtitle = style.subtitle,
+                            isActive = isActive,
+                            onClick = { handleSelectMyPlayer(style) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            MyPlayerStyleMockPreview(
+                                style = style,
+                                sliderStyle = sliderStyle,
+                                animate = isActive
+                            )
+                        }
+                    }
+                    if (rowStyles.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
 
+            // Section 2: Studio Player Designs (6)
+            item(key = "header_studio") {
+                Spacer(modifier = Modifier.height(6.dp))
+                GallerySectionHeader(
+                    title = "Studio Player Designs",
+                    subtitle = "6 curated themes"
+                )
+            }
+
+            items(
+                items = studioDesigns.chunked(2),
+                key = { row -> "st_${row.joinToString("_") { it.name }}" }
+            ) { rowDesigns ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    rowDesigns.forEach { design ->
+                        val isActive = useStudioPlayerDesign && current == design
+                        GalleryStyleCard(
+                            title = design.label,
+                            subtitle = studioDesignSubtitle(design),
+                            isActive = isActive,
+                            onClick = { handleSelectStudio(design) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            PlayerDesignMockPreview(
+                                design = design,
+                                sliderStyle = sliderStyle,
+                                animate = isActive
+                            )
+                        }
+                    }
+                    if (rowDesigns.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun studioDesignSubtitle(design: StudioPlayerDesign): String = when (design) {
+    StudioPlayerDesign.CLASSIC -> "Centered cover & clean controls"
+    StudioPlayerDesign.FULL_ART -> "Edge-to-edge album artwork"
+    StudioPlayerDesign.RECORD -> "Spinning vinyl & tonearm"
+    StudioPlayerDesign.CASSETTE -> "Dual reels & waveform strip"
+    StudioPlayerDesign.RADIO -> "FM dial & volume knob"
+    StudioPlayerDesign.VIDEO -> "Ken-Burns stage & compact bar"
+}
+
+@Composable
+private fun GallerySectionHeader(
+    title: String,
+    subtitle: String
+) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = title,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            color = cs.onBackground
+        )
+        Text(
+            text = subtitle,
+            fontSize = 12.sp,
+            color = cs.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun GalleryStyleCard(
+    title: String,
+    subtitle: String,
+    isActive: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    previewContent: @Composable () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val cardShape = RoundedCornerShape(20.dp)
+    Surface(
+        onClick = onClick,
+        shape = cardShape,
+        color = if (isActive) cs.primaryContainer.copy(alpha = 0.28f) else cs.surfaceContainerLow,
+        modifier = modifier
+            .border(
+                width = if (isActive) 2.dp else 1.dp,
+                color = if (isActive) cs.primary else cs.outlineVariant.copy(alpha = 0.45f),
+                shape = cardShape
+            )
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 12.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                StudioScaledPhoneMock(
+                    height = 200.dp,
+                    baseWidth = 248.dp
+                ) {
+                    previewContent()
+                }
+                if (isActive) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 4.dp, end = 0.dp)
+                            .clip(CircleShape)
+                            .background(cs.primary)
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "Active",
+                            tint = cs.onPrimary,
+                            modifier = Modifier.size(11.dp)
+                        )
+                        Text(
+                            text = "Active",
+                            color = cs.onPrimary,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = title,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (isActive) cs.primary else cs.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                fontSize = 10.5.sp,
+                color = cs.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun MyPlayerStyleMockPreview(
+    style: PlayerStyleMode,
+    sliderStyle: StudioSliderStyle,
+    animate: Boolean = false
+) {
+    val cs = MaterialTheme.colorScheme
+    val ink = Color.White
+    val darkBg = Brush.verticalGradient(
+        listOf(
+            lerp(cs.primary, Color(0xFF0E131D), 0.70f),
+            Color(0xFF0B0E14)
+        )
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(darkBg)
+    ) {
+        when (style) {
+            PlayerStyleMode.RADIAL_MYPLAYER -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    PreviewHeader(ink = ink)
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(vertical = if (sideBySide) 8.dp else 14.dp),
+                            .size(134.dp)
+                            .clip(CircleShape)
+                            .background(Brush.linearGradient(listOf(cs.primary, cs.tertiary))),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (sideBySide) {
-                            val scale = landscapeScale * (0.86f + 0.14f * closeness)
-                            Box(
-                                modifier = Modifier.size(mockBaseWidth * scale, mockBaseHeight * scale),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .requiredSize(mockBaseWidth, mockBaseHeight)
-                                        .graphicsLayer {
-                                            scaleX = scale
-                                            scaleY = scale
-                                            alpha = 0.72f + 0.28f * closeness
-                                        }
-                                ) {
-                                    StudioPhoneMockFrame(modifier = Modifier.fillMaxSize()) {
-                                        PlayerDesignMockPreview(
-                                            design = design,
-                                            sliderStyle = sliderStyle
-                                        )
-                                    }
-                                }
-                            }
-                        } else {
-                            val heightFraction = 0.84f + 0.12f * closeness
-                            BoxWithConstraints(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                val targetH = maxHeight * heightFraction
-                                val scale = (targetH / mockBaseHeight).coerceIn(0.35f, 1.15f)
-                                Box(
-                                    modifier = Modifier
-                                        .size(mockBaseWidth * scale, mockBaseHeight * scale)
-                                        .graphicsLayer {
-                                            alpha = 0.72f + 0.28f * closeness
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .requiredSize(mockBaseWidth, mockBaseHeight)
-                                            .graphicsLayer {
-                                                scaleX = scale
-                                                scaleY = scale
-                                            }
-                                    ) {
-                                        StudioPhoneMockFrame(modifier = Modifier.fillMaxSize()) {
-                                            PlayerDesignMockPreview(
-                                                design = design,
-                                                sliderStyle = sliderStyle
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                        Icon(Icons.Rounded.MusicNote, null, tint = ink, modifier = Modifier.size(54.dp))
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                        PreviewTitleRow(ink = ink)
+                        Spacer(Modifier.height(10.dp))
+                        Canvas(modifier = Modifier.fillMaxWidth().height(92.dp)) {
+                            val cx = size.width / 2f
+                            val r = size.width * 0.56f
+                            val cy = r + 10.dp.toPx()
+                            drawCircle(Color(0xFF1A2230), radius = r, center = Offset(cx, cy))
+                            drawArc(
+                                color = cs.primary.copy(alpha = 0.25f),
+                                startAngle = 216f,
+                                sweepAngle = 108f,
+                                useCenter = false,
+                                topLeft = Offset(cx - r, cy - r),
+                                size = Size(r * 2f, r * 2f),
+                                style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round)
+                            )
+                            drawArc(
+                                color = cs.primary,
+                                startAngle = 216f,
+                                sweepAngle = 68f,
+                                useCenter = false,
+                                topLeft = Offset(cx - r, cy - r),
+                                size = Size(r * 2f, r * 2f),
+                                style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round)
+                            )
                         }
                     }
                 }
             }
 
-            val metaAndCta: @Composable () -> Unit = {
+            PlayerStyleMode.DEFAULT -> ClassicDesignPreview(sliderStyle = sliderStyle, ink = ink)
+
+            PlayerStyleMode.TURNTABLE -> RecordDesignPreview(sliderStyle = sliderStyle, ink = ink, animate = animate)
+
+            PlayerStyleMode.POSTER -> FullArtDesignPreview(sliderStyle = sliderStyle)
+
+            PlayerStyleMode.TIMELINE -> {
                 Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 22.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = focusedDesign.label,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = cs.onBackground,
-                        modifier = Modifier.padding(top = 12.dp)
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        designs.forEachIndexed { idx, _ ->
-                            val selected = idx == pagerState.currentPage
-                            Box(
-                                modifier = Modifier
-                                    .size(width = if (selected) 20.dp else 7.dp, height = 7.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (selected) cs.primary
-                                        else cs.onSurfaceVariant.copy(alpha = 0.35f)
-                                    )
-                                    .clickable {
-                                        scope.launch { pagerState.animateScrollToPage(idx) }
-                                    }
-                            )
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Brush.linearGradient(listOf(cs.primary, cs.tertiary)))
+                        )
+                        Column {
+                            Text("Midnight Echoes", fontSize = 11.sp, color = ink, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text("Timeline", fontSize = 9.sp, color = ink.copy(alpha = 0.65f))
                         }
                     }
-                    Button(
-                        onClick = { onApply(focusedDesign) },
-                        enabled = !isApplied,
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = cs.primary,
-                            contentColor = cs.onPrimary,
-                            disabledContainerColor = cs.surfaceContainerHighest,
-                            disabledContentColor = cs.onSurfaceVariant
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 18.dp)
-                            .height(52.dp)
-                    ) {
-                        if (isApplied) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Using",
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 16.sp
-                            )
-                        } else {
-                            Text(
-                                text = "Apply",
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 16.sp
-                            )
-                        }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                        Text("01:24", fontSize = 54.sp, fontWeight = FontWeight.Black, color = ink)
+                        Text("03:45", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = ink.copy(alpha = 0.45f))
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PreviewProgressRow(sliderStyle = sliderStyle, progress = 0.42f, ink = ink)
+                        PreviewTransportControls(ink = ink)
                     }
                 }
             }
 
-            if (sideBySide) {
-                Row(modifier = Modifier.fillMaxSize()) {
-                    carousel(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                    )
-                    Column(
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .padding(end = 12.dp)
-                    ) {
-                        metaAndCta()
-                    }
-                }
-            } else {
+            PlayerStyleMode.LYRICS_STAGE -> {
                 Column(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 22.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    carousel(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                    )
-                    metaAndCta()
+                    PreviewHeader(ink = ink)
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text("Every beat", fontSize = 15.sp, color = ink.copy(alpha = 0.40f), fontWeight = FontWeight.SemiBold)
+                        Text("Lights up the", fontSize = 20.sp, color = ink, fontWeight = FontWeight.ExtraBold)
+                        Text("night sky", fontSize = 20.sp, color = cs.primary, fontWeight = FontWeight.ExtraBold)
+                        Text("with pure sound", fontSize = 15.sp, color = ink.copy(alpha = 0.40f), fontWeight = FontWeight.SemiBold)
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PreviewProgressRow(sliderStyle = sliderStyle, progress = 0.56f, ink = ink)
+                        PreviewTransportControls(ink = ink)
+                    }
                 }
             }
         }
@@ -436,13 +648,14 @@ internal fun StudioScaledPhoneMock(
 }
 
 /**
- * Renders any of the 7 player design previews cleanly using MaterialTheme.colorScheme ONLY.
+ * Renders any of the 6 Studio player design previews cleanly using MaterialTheme.colorScheme ONLY.
  */
 @Composable
 internal fun PlayerDesignMockPreview(
     design: StudioPlayerDesign,
     sliderStyle: StudioSliderStyle,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    animate: Boolean = false
 ) {
     val cs = MaterialTheme.colorScheme
     val bgBrush = Brush.verticalGradient(
@@ -468,10 +681,10 @@ internal fun PlayerDesignMockPreview(
         when (design) {
             StudioPlayerDesign.CLASSIC -> ClassicDesignPreview(sliderStyle, ink)
             StudioPlayerDesign.FULL_ART -> FullArtDesignPreview(sliderStyle)
-            StudioPlayerDesign.RECORD -> RecordDesignPreview(sliderStyle, ink)
-            StudioPlayerDesign.CASSETTE -> CassetteDesignPreview(ink)
+            StudioPlayerDesign.RECORD -> RecordDesignPreview(sliderStyle, ink, animate = animate)
+            StudioPlayerDesign.CASSETTE -> CassetteDesignPreview(ink, animate = animate)
             StudioPlayerDesign.RADIO -> RadioDesignPreview(ink)
-            StudioPlayerDesign.VIDEO -> VideoDesignPreview(sliderStyle)
+            StudioPlayerDesign.VIDEO -> VideoDesignPreview(sliderStyle, animate = animate)
         }
     }
 }
@@ -802,18 +1015,41 @@ private fun FullArtDesignPreview(sliderStyle: StudioSliderStyle) {
 /* ─────────────────────────── 4. RECORD ─────────────────────────── */
 
 @Composable
-private fun RecordDesignPreview(sliderStyle: StudioSliderStyle, ink: Color) {
+private fun RecordDesignPreview(
+    sliderStyle: StudioSliderStyle,
+    ink: Color,
+    animate: Boolean = false
+) {
     val cs = MaterialTheme.colorScheme
-    val transition = rememberInfiniteTransition(label = "vinyl_spin")
-    val spinAngle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 12000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "vinyl_angle"
-    )
+    val spinAngleState = if (animate) {
+        val transition = rememberInfiniteTransition(label = "vinyl_spin")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 12000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "vinyl_angle"
+        )
+    } else {
+        null
+    }
+    val grooveFractions = remember { listOf(0.92f, 0.84f, 0.76f, 0.68f, 0.60f, 0.52f) }
+    val labelBrush = remember(cs.primary, cs.tertiary) {
+        Brush.linearGradient(listOf(cs.primary, cs.tertiary))
+    }
+    val sheenColors = remember {
+        listOf(
+            0.0f to Color.Transparent,
+            0.12f to Color.White.copy(alpha = 0.14f),
+            0.24f to Color.Transparent,
+            0.55f to Color.Transparent,
+            0.67f to Color.White.copy(alpha = 0.10f),
+            0.78f to Color.Transparent,
+            1.0f to Color.Transparent
+        ).toTypedArray()
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -842,6 +1078,7 @@ private fun RecordDesignPreview(sliderStyle: StudioSliderStyle, ink: Color) {
                 )
 
                 // Spinning vinyl disc
+                val spinAngle = spinAngleState?.value ?: -18f
                 rotate(degrees = spinAngle, pivot = center) {
                     drawCircle(
                         color = Color(0xFF141519),
@@ -851,13 +1088,7 @@ private fun RecordDesignPreview(sliderStyle: StudioSliderStyle, ink: Color) {
                     // Specular sheen wedge
                     drawArc(
                         brush = Brush.sweepGradient(
-                            0.0f to Color.Transparent,
-                            0.12f to Color.White.copy(alpha = 0.14f),
-                            0.24f to Color.Transparent,
-                            0.55f to Color.Transparent,
-                            0.67f to Color.White.copy(alpha = 0.10f),
-                            0.78f to Color.Transparent,
-                            1.0f to Color.Transparent,
+                            *sheenColors,
                             center = center
                         ),
                         startAngle = 0f,
@@ -867,7 +1098,6 @@ private fun RecordDesignPreview(sliderStyle: StudioSliderStyle, ink: Color) {
                         size = Size(vinylRadius * 2f, vinylRadius * 2f)
                     )
                     // Grooves
-                    val grooveFractions = listOf(0.92f, 0.84f, 0.76f, 0.68f, 0.60f, 0.52f)
                     grooveFractions.forEach { f ->
                         drawCircle(
                             color = Color.White.copy(alpha = 0.08f),
@@ -879,9 +1109,7 @@ private fun RecordDesignPreview(sliderStyle: StudioSliderStyle, ink: Color) {
                     // Center album label
                     val labelRadius = vinylRadius * 0.36f
                     drawCircle(
-                        brush = Brush.linearGradient(
-                            listOf(cs.primary, cs.tertiary)
-                        ),
+                        brush = labelBrush,
                         radius = labelRadius,
                         center = center
                     )
@@ -951,21 +1179,37 @@ private fun RecordDesignPreview(sliderStyle: StudioSliderStyle, ink: Color) {
 /* ─────────────────────────── 5. CASSETTE ─────────────────────────── */
 
 @Composable
-private fun CassetteDesignPreview(ink: Color) {
+private fun CassetteDesignPreview(
+    ink: Color,
+    animate: Boolean = false
+) {
     val cs = MaterialTheme.colorScheme
-    val transition = rememberInfiniteTransition(label = "cassette_reels")
-    val reelAngle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 5200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "reel_angle"
-    )
+    val reelAngleState = if (animate) {
+        val transition = rememberInfiniteTransition(label = "cassette_reels")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 5200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "reel_angle"
+        )
+    } else {
+        null
+    }
     val shellColor = lerp(cs.surfaceContainerHighest, Color.Black, 0.35f)
     val shellBorder = cs.outline.copy(alpha = 0.55f)
     val labelSurface = cs.surfaceContainerHigh
+    val shellBrush = remember(shellColor) {
+        Brush.verticalGradient(listOf(lerp(shellColor, Color.White, 0.08f), shellColor))
+    }
+    val waveformBars = remember {
+        List(28) { i ->
+            val wave = abs(sin(i * 1.6) * 0.55 + sin(i * 0.65 + 1.1) * 0.45)
+            (0.28f + 0.68f * wave.toFloat()).coerceIn(0.2f, 1f)
+        }
+    }
     val progress = 0.42f
 
     Column(
@@ -983,11 +1227,7 @@ private fun CassetteDesignPreview(ink: Color) {
                 .fillMaxWidth(0.95f)
                 .aspectRatio(1.56f)
                 .clip(RoundedCornerShape(14.dp))
-                .background(
-                    Brush.verticalGradient(
-                        listOf(lerp(shellColor, Color.White, 0.08f), shellColor)
-                    )
-                )
+                .background(shellBrush)
                 .border(1.2.dp, shellBorder, RoundedCornerShape(14.dp))
                 .padding(10.dp)
         ) {
@@ -1078,6 +1318,7 @@ private fun CassetteDesignPreview(ink: Color) {
                                 size = Size(size.width * 0.24f, size.height * 0.52f)
                             )
 
+                            val reelAngle = reelAngleState?.value ?: 24f
                             listOf(leftCenter, rightCenter).forEach { c ->
                                 rotate(degrees = reelAngle, pivot = c) {
                                     drawCircle(
@@ -1151,12 +1392,11 @@ private fun CassetteDesignPreview(ink: Color) {
                     .fillMaxWidth()
                     .height(20.dp)
             ) {
-                val count = 28
+                val count = waveformBars.size
                 val gap = size.width / count
                 val barW = gap * 0.55f
                 for (i in 0 until count) {
-                    val wave = abs(sin(i * 1.6) * 0.55 + sin(i * 0.65 + 1.1) * 0.45)
-                    val barH = size.height * (0.28f + 0.68f * wave.toFloat()).coerceIn(0.2f, 1f)
+                    val barH = size.height * waveformBars[i]
                     val filled = (i + 0.5f) / count <= progress
                     drawRoundRect(
                         color = if (filled) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.28f),
@@ -1417,20 +1657,42 @@ private fun RadioDesignPreview(ink: Color) {
 /* ─────────────────────────── 7. VIDEO ─────────────────────────── */
 
 @Composable
-private fun VideoDesignPreview(sliderStyle: StudioSliderStyle) {
+private fun VideoDesignPreview(
+    sliderStyle: StudioSliderStyle,
+    animate: Boolean = false
+) {
     val cs = MaterialTheme.colorScheme
     val page = cs.background
     val ink = cs.onBackground
-    val transition = rememberInfiniteTransition(label = "video_stage_glow")
-    val drift by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4200, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "video_drift"
-    )
+    val drift = if (animate) {
+        val transition = rememberInfiniteTransition(label = "video_stage_glow")
+        val d by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 4200, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "video_drift"
+        )
+        d
+    } else {
+        0.35f
+    }
+    val stageBgBrush = remember(cs.primary, cs.tertiary, drift) {
+        Brush.linearGradient(
+            listOf(
+                lerp(cs.primary, Color.Black, 0.25f + drift * 0.15f),
+                lerp(cs.tertiary, Color.Black, 0.45f - drift * 0.1f),
+                Color(0xFF0A0B0F)
+            )
+        )
+    }
+    val fadeBrush = remember(page) {
+        Brush.verticalGradient(
+            listOf(Color.Transparent, page.copy(alpha = 0.72f), page)
+        )
+    }
 
     Box(
         modifier = Modifier
@@ -1442,15 +1704,7 @@ private fun VideoDesignPreview(sliderStyle: StudioSliderStyle) {
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.60f)
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            lerp(cs.primary, Color.Black, 0.25f + drift * 0.15f),
-                            lerp(cs.tertiary, Color.Black, 0.45f - drift * 0.1f),
-                            Color(0xFF0A0B0F)
-                        )
-                    )
-                )
+                .background(stageBgBrush)
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 drawCircle(
@@ -1484,11 +1738,7 @@ private fun VideoDesignPreview(sliderStyle: StudioSliderStyle) {
                     .fillMaxWidth()
                     .fillMaxHeight(0.42f)
                     .align(Alignment.BottomCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Transparent, page.copy(alpha = 0.72f), page)
-                        )
-                    )
+                    .background(fadeBrush)
             )
 
             // Video badge pill

@@ -379,13 +379,22 @@ class BitPerfectUsbController @Inject constructor(
         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
         .build()
 
+    private fun isUsbAudioDeviceType(device: AudioDeviceInfo): Boolean = when (device.type) {
+        AudioDeviceInfo.TYPE_USB_DEVICE,
+        AudioDeviceInfo.TYPE_USB_HEADSET,
+        AudioDeviceInfo.TYPE_USB_ACCESSORY -> true
+        else -> false
+    }
+
     private val deviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+            if (addedDevices.none(::isUsbAudioDeviceType)) return
             failedTransportKeys.clear()
             handleDeviceTopologyChanged()
         }
 
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+            if (removedDevices.none(::isUsbAudioDeviceType)) return
             failedTransportKeys.clear()
             promptedUsbDeviceKey = null
             handleDeviceTopologyChanged()

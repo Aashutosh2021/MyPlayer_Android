@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.myplayer.app.data.local.entity.PlayedSongHistoryEntity
 import com.myplayer.app.data.local.entity.PlaylistEntity
 import com.myplayer.app.data.local.entity.SongEntity
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
 import com.myplayer.app.data.repository.PlayableSong
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.Brush
@@ -80,18 +81,97 @@ fun LibraryScreen(
     bottomPadding: Dp = 100.dp,
     viewModel: LibraryViewModel = hiltViewModel()
 ) {
+    val studioSnap = StudioRuntimeBridge.snapshot
+    val topLimit = studioSnap.topSize.coerceIn(10, 500)
+    val hiddenSongIds = studioSnap.hiddenSongIds
+    val blockedArtists = studioSnap.blockedArtists
+    val hideExplicit = studioSnap.hideExplicit
+    val hideVideoSongs = studioSnap.hideVideoSongs
+    val hideYoutubeShorts = studioSnap.hideYoutubeShorts
+
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val playlistStats by viewModel.playlistStats.collectAsStateWithLifecycle()
     val playlistBatchStatus by viewModel.playlistBatchStatus.collectAsStateWithLifecycle()
-    val downloadedSongs by viewModel.downloadedSongs.collectAsStateWithLifecycle()
-    val localSongs by viewModel.localSongs.collectAsStateWithLifecycle()
+    val rawDownloadedSongs by viewModel.downloadedSongs.collectAsStateWithLifecycle()
+    val rawLocalSongs by viewModel.localSongs.collectAsStateWithLifecycle()
     val isScanningLocal by viewModel.isScanningLocal.collectAsStateWithLifecycle()
-    val favoriteSongs by viewModel.favoriteSongs.collectAsStateWithLifecycle()
+    val rawFavoriteSongs by viewModel.favoriteSongs.collectAsStateWithLifecycle()
     val userName by viewModel.userName.collectAsStateWithLifecycle()
-    val recentHistory by viewModel.recentHistory.collectAsStateWithLifecycle()
-    val mostPlayedEntities by viewModel.mostPlayedEntities.collectAsStateWithLifecycle()
-    val likedSongEntities by viewModel.likedSongEntities.collectAsStateWithLifecycle()
-    val downloadedSongEntities by viewModel.downloadedSongEntities.collectAsStateWithLifecycle()
+    val rawRecentHistory by viewModel.recentHistory.collectAsStateWithLifecycle()
+    val rawMostPlayedEntities by viewModel.mostPlayedEntities.collectAsStateWithLifecycle()
+    val rawLikedSongEntities by viewModel.likedSongEntities.collectAsStateWithLifecycle()
+    val rawDownloadedSongEntities by viewModel.downloadedSongEntities.collectAsStateWithLifecycle()
+
+    val downloadedSongs = remember(rawDownloadedSongs, hiddenSongIds, blockedArtists, hideExplicit, hideVideoSongs, hideYoutubeShorts) {
+        rawDownloadedSongs.filter { s ->
+            !StudioRuntimeBridge.isTrackBlocked(
+                id = s.id,
+                artist = s.artist,
+                durationSec = if (s.durationMs > 0L) (s.durationMs / 1000L).toInt() else null,
+                state = studioSnap
+            )
+        }
+    }
+    val localSongs = remember(rawLocalSongs, hiddenSongIds, blockedArtists, hideExplicit, hideVideoSongs, hideYoutubeShorts) {
+        rawLocalSongs.filter { s ->
+            !StudioRuntimeBridge.isTrackBlocked(
+                id = s.id,
+                artist = s.artist,
+                durationSec = if (s.durationMs > 0L) (s.durationMs / 1000L).toInt() else null,
+                state = studioSnap
+            )
+        }
+    }
+    val favoriteSongs = remember(rawFavoriteSongs, hiddenSongIds, blockedArtists, hideExplicit, hideVideoSongs, hideYoutubeShorts) {
+        rawFavoriteSongs.filter { s ->
+            !StudioRuntimeBridge.isTrackBlocked(
+                id = s.id,
+                artist = s.artist,
+                durationSec = if (s.durationMs > 0L) (s.durationMs / 1000L).toInt() else null,
+                state = studioSnap
+            )
+        }
+    }
+    val recentHistory = remember(rawRecentHistory, hiddenSongIds, blockedArtists, hideExplicit, hideVideoSongs, hideYoutubeShorts) {
+        rawRecentHistory.filter { h ->
+            !StudioRuntimeBridge.isTrackBlocked(
+                id = h.id,
+                artist = h.artist,
+                durationSec = if (h.durationMs > 0L) (h.durationMs / 1000L).toInt() else null,
+                state = studioSnap
+            )
+        }
+    }
+    val mostPlayedEntities = remember(rawMostPlayedEntities, hiddenSongIds, blockedArtists, hideExplicit, hideVideoSongs, hideYoutubeShorts, topLimit) {
+        rawMostPlayedEntities.filter { s ->
+            !StudioRuntimeBridge.isTrackBlocked(
+                id = s.videoId ?: s.id,
+                artist = s.artist,
+                durationSec = if (s.duration > 0L) (s.duration / 1000L).toInt() else null,
+                state = studioSnap
+            )
+        }.take(topLimit)
+    }
+    val likedSongEntities = remember(rawLikedSongEntities, hiddenSongIds, blockedArtists, hideExplicit, hideVideoSongs, hideYoutubeShorts) {
+        rawLikedSongEntities.filter { s ->
+            !StudioRuntimeBridge.isTrackBlocked(
+                id = s.videoId ?: s.id,
+                artist = s.artist,
+                durationSec = if (s.duration > 0L) (s.duration / 1000L).toInt() else null,
+                state = studioSnap
+            )
+        }
+    }
+    val downloadedSongEntities = remember(rawDownloadedSongEntities, hiddenSongIds, blockedArtists, hideExplicit, hideVideoSongs, hideYoutubeShorts) {
+        rawDownloadedSongEntities.filter { s ->
+            !StudioRuntimeBridge.isTrackBlocked(
+                id = s.videoId ?: s.id,
+                artist = s.artist,
+                durationSec = if (s.duration > 0L) (s.duration / 1000L).toInt() else null,
+                state = studioSnap
+            )
+        }
+    }
     val isSpotifyConnected by viewModel.spotifyManager.isLoggedIn.collectAsStateWithLifecycle()
     val isYouTubeConnected by viewModel.youtubeManager.isLoggedIn.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -683,19 +763,21 @@ fun LibraryScreen(
             }
         }
 
-        // ── OpenTune "YOUR LISTENING EXPERIENCE" Horizontal Cards ───────────
-        item(key = "opentune_replay_cards") {
-            OpenTuneLibraryExperienceCards(
-                userName = userName,
-                recentHistory = recentHistory,
-                mostPlayed = mostPlayedEntities,
-                favoriteSongs = likedSongEntities,
-                onClick = { showReplayDialog = true },
-                modifier = Modifier.padding(vertical = 6.dp)
-            )
+        // ── "YOUR LISTENING EXPERIENCE" Horizontal Cards ────────────────────
+        if (studioSnap.showMostStatsPlaylists) {
+            item(key = "opentune_replay_cards") {
+                OpenTuneLibraryExperienceCards(
+                    userName = userName,
+                    recentHistory = recentHistory,
+                    mostPlayed = mostPlayedEntities,
+                    favoriteSongs = likedSongEntities,
+                    onClick = { showReplayDialog = true },
+                    modifier = Modifier.padding(vertical = 6.dp)
+                )
+            }
         }
 
-        // ── OpenTune 2-Column Shortcut Pill Grid + Spotify Row ──────────────
+        // ── 2-Column Shortcut Pill Grid + Spotify Row ───────────────────────
         item(key = "opentune_shortcuts_grid") {
             Column(
                 modifier = Modifier
@@ -712,117 +794,81 @@ fun LibraryScreen(
                 val s5 = if (isCrimson) com.myplayer.app.ui.theme.crimsonPosterBlock(5) else null
                 val s6 = if (isCrimson) com.myplayer.app.ui.theme.crimsonPosterBlock(6) else null
 
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OpenTuneLibraryShortcut(
-                        icon = Icons.Filled.Favorite,
-                        title = "Liked",
-                        subtitle = "${favoriteSongs.size} songs",
-                        badgeColor = s0?.badgeBg ?: badgeContainerColor,
-                        badgeTint = s0?.badgeFg ?: badgeIconTint,
-                        cardColor = s0?.bg ?: tileSurfaceColor,
-                        titleColor = s0?.fg ?: MaterialTheme.colorScheme.onSurface,
-                        subtitleColor = s0?.mutedFg ?: MaterialTheme.colorScheme.onSurfaceVariant,
-                        borderColor = s0?.border,
-                        onClick = { selectedSection = LibrarySubPage.LIKED },
-                        modifier = Modifier.weight(1f)
-                    )
-                    OpenTuneLibraryShortcut(
-                        icon = Icons.Filled.Download,
-                        title = "Downloads",
-                        subtitle = if (downloadedSongs.isEmpty()) "Offline songs" else "${downloadedSongs.size} songs",
-                        badgeColor = s1?.badgeBg ?: badgeContainerColor,
-                        badgeTint = s1?.badgeFg ?: badgeIconTint,
-                        cardColor = s1?.bg ?: tileSurfaceColor,
-                        titleColor = s1?.fg ?: MaterialTheme.colorScheme.onSurface,
-                        subtitleColor = s1?.mutedFg ?: MaterialTheme.colorScheme.onSurfaceVariant,
-                        borderColor = s1?.border,
-                        onClick = { selectedSection = LibrarySubPage.DOWNLOADS },
-                        modifier = Modifier.weight(1f)
-                    )
+                data class ShortcutSpec(
+                    val icon: ImageVector,
+                    val title: String,
+                    val subtitle: String,
+                    val block: com.myplayer.app.ui.theme.PosterBlockPalette?,
+                    val onClick: () -> Unit
+                )
+
+                val cachedCount = remember(recentHistory) {
+                    recentHistory.count { it.isOnline }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OpenTuneLibraryShortcut(
-                        icon = Icons.Filled.LibraryMusic,
-                        title = "On this phone",
-                        subtitle = if (localSongs.isEmpty()) "Local files" else "${localSongs.size} files",
-                        badgeColor = s2?.badgeBg ?: badgeContainerColor,
-                        badgeTint = s2?.badgeFg ?: badgeIconTint,
-                        cardColor = s2?.bg ?: tileSurfaceColor,
-                        titleColor = s2?.fg ?: MaterialTheme.colorScheme.onSurface,
-                        subtitleColor = s2?.mutedFg ?: MaterialTheme.colorScheme.onSurfaceVariant,
-                        borderColor = s2?.border,
-                        onClick = { selectedSection = LibrarySubPage.LOCAL },
-                        modifier = Modifier.weight(1f)
-                    )
-                    OpenTuneLibraryShortcut(
-                        icon = Icons.Filled.History,
-                        title = "Replay",
-                        subtitle = "Your top songs",
-                        badgeColor = s3?.badgeBg ?: badgeContainerColor,
-                        badgeTint = s3?.badgeFg ?: badgeIconTint,
-                        cardColor = s3?.bg ?: tileSurfaceColor,
-                        titleColor = s3?.fg ?: MaterialTheme.colorScheme.onSurface,
-                        subtitleColor = s3?.mutedFg ?: MaterialTheme.colorScheme.onSurfaceVariant,
-                        borderColor = s3?.border,
-                        onClick = { showReplayDialog = true },
-                        modifier = Modifier.weight(1f)
-                    )
+                val visibleShortcuts = remember(
+                    studioSnap.showLikedPlaylist,
+                    studioSnap.showDownloadedPlaylist,
+                    studioSnap.showUploadedPlaylist,
+                    studioSnap.showTopPlaylist,
+                    studioSnap.showCachedPlaylist,
+                    studioSnap.showMostStatsPlaylists,
+                    favoriteSongs.size,
+                    downloadedSongs.size,
+                    localSongs.size,
+                    topLimit,
+                    cachedCount,
+                    recentHistory.size,
+                    s0, s1, s2, s3, s4, s5, s6,
+                    onNavigateToDualBud,
+                    onOpenAudioLab,
+                    onNavigateToSyncPlay
+                ) {
+                    buildList {
+                        if (studioSnap.showLikedPlaylist) {
+                            add(ShortcutSpec(Icons.Filled.Favorite, "Liked", "${favoriteSongs.size} songs", s0) { selectedSection = LibrarySubPage.LIKED })
+                        }
+                        if (studioSnap.showDownloadedPlaylist) {
+                            add(ShortcutSpec(Icons.Filled.Download, "Downloads", if (downloadedSongs.isEmpty()) "Offline songs" else "${downloadedSongs.size} songs", s1) { selectedSection = LibrarySubPage.DOWNLOADS })
+                        }
+                        if (studioSnap.showUploadedPlaylist) {
+                            add(ShortcutSpec(Icons.Filled.LibraryMusic, "On this phone", if (localSongs.isEmpty()) "Local files" else "${localSongs.size} files", s2) { selectedSection = LibrarySubPage.LOCAL })
+                        }
+                        if (studioSnap.showTopPlaylist) {
+                            add(ShortcutSpec(Icons.Filled.History, "Replay", "Top $topLimit songs", s3) { showReplayDialog = true })
+                        }
+                        if (studioSnap.showCachedPlaylist) {
+                            add(ShortcutSpec(Icons.Filled.CloudDone, "Cached", if (cachedCount == 0) "Stream history" else "$cachedCount cached", s4) { selectedSection = LibrarySubPage.HISTORY })
+                        }
+                        add(ShortcutSpec(Icons.Filled.Headphones, "DualBud", "Split L/R audio", s4, onNavigateToDualBud))
+                        add(ShortcutSpec(Icons.Filled.Tune, "Audio Lab", "15-band EQ & FX", s5, onOpenAudioLab))
+                        add(ShortcutSpec(Icons.Filled.Groups, "Listen together", "Rooms with friends, in sync", s6, onNavigateToSyncPlay))
+                        if (studioSnap.showMostStatsPlaylists) {
+                            add(ShortcutSpec(Icons.Filled.Schedule, "History", if (recentHistory.isEmpty()) "Recently played" else "${recentHistory.size} played", s3) { selectedSection = LibrarySubPage.HISTORY })
+                        }
+                    }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OpenTuneLibraryShortcut(
-                        icon = Icons.Filled.Headphones,
-                        title = "DualBud",
-                        subtitle = "Split L/R audio",
-                        badgeColor = s4?.badgeBg ?: badgeContainerColor,
-                        badgeTint = s4?.badgeFg ?: badgeIconTint,
-                        cardColor = s4?.bg ?: tileSurfaceColor,
-                        titleColor = s4?.fg ?: MaterialTheme.colorScheme.onSurface,
-                        subtitleColor = s4?.mutedFg ?: MaterialTheme.colorScheme.onSurfaceVariant,
-                        borderColor = s4?.border,
-                        onClick = onNavigateToDualBud,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OpenTuneLibraryShortcut(
-                        icon = Icons.Filled.Tune,
-                        title = "Audio Lab",
-                        subtitle = "15-band EQ & FX",
-                        badgeColor = s5?.badgeBg ?: badgeContainerColor,
-                        badgeTint = s5?.badgeFg ?: badgeIconTint,
-                        cardColor = s5?.bg ?: tileSurfaceColor,
-                        titleColor = s5?.fg ?: MaterialTheme.colorScheme.onSurface,
-                        subtitleColor = s5?.mutedFg ?: MaterialTheme.colorScheme.onSurfaceVariant,
-                        borderColor = s5?.border,
-                        onClick = onOpenAudioLab,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OpenTuneLibraryShortcut(
-                        icon = Icons.Filled.Groups,
-                        title = "Listen together",
-                        subtitle = "Rooms with friends, in sync",
-                        badgeColor = s6?.badgeBg ?: badgeContainerColor,
-                        badgeTint = s6?.badgeFg ?: badgeIconTint,
-                        cardColor = s6?.bg ?: tileSurfaceColor,
-                        titleColor = s6?.fg ?: MaterialTheme.colorScheme.onSurface,
-                        subtitleColor = s6?.mutedFg ?: MaterialTheme.colorScheme.onSurfaceVariant,
-                        borderColor = s6?.border,
-                        onClick = onNavigateToSyncPlay,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OpenTuneLibraryShortcut(
-                        icon = Icons.Filled.Schedule,
-                        title = "History",
-                        subtitle = if (recentHistory.isEmpty()) "Recently played" else "${recentHistory.size} played",
-                        badgeColor = s3?.badgeBg ?: badgeContainerColor,
-                        badgeTint = s3?.badgeFg ?: badgeIconTint,
-                        cardColor = s3?.bg ?: tileSurfaceColor,
-                        titleColor = s3?.fg ?: MaterialTheme.colorScheme.onSurface,
-                        subtitleColor = s3?.mutedFg ?: MaterialTheme.colorScheme.onSurfaceVariant,
-                        borderColor = s3?.border,
-                        onClick = { selectedSection = LibrarySubPage.HISTORY },
-                        modifier = Modifier.weight(1f)
-                    )
+
+                visibleShortcuts.chunked(2).forEach { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        pair.forEach { spec ->
+                            OpenTuneLibraryShortcut(
+                                icon = spec.icon,
+                                title = spec.title,
+                                subtitle = spec.subtitle,
+                                badgeColor = spec.block?.badgeBg ?: badgeContainerColor,
+                                badgeTint = spec.block?.badgeFg ?: badgeIconTint,
+                                cardColor = spec.block?.bg ?: tileSurfaceColor,
+                                titleColor = spec.block?.fg ?: MaterialTheme.colorScheme.onSurface,
+                                subtitleColor = spec.block?.mutedFg ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                                borderColor = spec.block?.border,
+                                onClick = spec.onClick,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (pair.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
                 }
 
                 // Spotify Row
@@ -945,20 +991,22 @@ fun LibraryScreen(
                         )
                     }
                 }
-                item(key = "tile_liked") {
-                    OpenTunePlaylistTile(
-                        title = "Liked Music",
-                        subtitle = "Auto playlist · ${favoriteSongs.size} songs",
-                        background = Brush.verticalGradient(listOf(Color(0xFF8C6AF0), Color(0xFFF95AAE))),
-                        cardColor = tileSurfaceColor,
-                        onClick = { selectedSection = LibrarySubPage.LIKED }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Favorite,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(64.dp)
-                        )
+                if (studioSnap.showLikedPlaylist) {
+                    item(key = "tile_liked") {
+                        OpenTunePlaylistTile(
+                            title = "Liked Music",
+                            subtitle = "Auto playlist · ${favoriteSongs.size} songs",
+                            background = Brush.verticalGradient(listOf(Color(0xFF8C6AF0), Color(0xFFF95AAE))),
+                            cardColor = tileSurfaceColor,
+                            onClick = { selectedSection = LibrarySubPage.LIKED }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Favorite,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(64.dp)
+                            )
+                        }
                     }
                 }
                 items(normalPlaylists, key = { "pl_normal_${it.id}" }) { playlist ->

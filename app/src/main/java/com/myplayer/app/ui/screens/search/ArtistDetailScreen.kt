@@ -71,6 +71,7 @@ import coil.compose.AsyncImage
 import com.myplayer.app.data.artist.ArtistSearchRepository
 import com.myplayer.app.data.online.InnertubeApi
 import com.myplayer.app.data.online.model.OnlineSong
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
 import com.myplayer.app.ui.theme.ClayPrimary
 import com.myplayer.app.ui.theme.ThemeState
 import com.myplayer.app.ui.theme.clayConcave
@@ -271,18 +272,32 @@ fun ArtistDetailScreen(
         }
     }
 
-    val soloCount = remember(artistSongs, cleanArtistName) {
-        artistSongs.count { isSoloTrackByArtist(it, cleanArtistName) }
-    }
-    val collabCount = remember(artistSongs, soloCount) {
-        (artistSongs.size - soloCount).coerceAtLeast(0)
+    val studioSnap = StudioRuntimeBridge.snapshot
+    val blockedFilteredSongs = remember(artistSongs, studioSnap) {
+        artistSongs.filter { song ->
+            !StudioRuntimeBridge.isTrackBlocked(
+                id = song.videoId,
+                artist = song.artist,
+                isExplicit = song.isExplicit,
+                isVideo = song.isVideo,
+                durationSec = if (song.durationMs > 0L) (song.durationMs / 1000L).toInt() else null,
+                state = studioSnap
+            )
+        }
     }
 
-    val displayedSongs = remember(artistSongs, activeTab, sortMode, filterQuery, cleanArtistName) {
+    val soloCount = remember(blockedFilteredSongs, cleanArtistName) {
+        blockedFilteredSongs.count { isSoloTrackByArtist(it, cleanArtistName) }
+    }
+    val collabCount = remember(blockedFilteredSongs, soloCount) {
+        (blockedFilteredSongs.size - soloCount).coerceAtLeast(0)
+    }
+
+    val displayedSongs = remember(blockedFilteredSongs, activeTab, sortMode, filterQuery, cleanArtistName) {
         val byTab = when (activeTab) {
-            ArtistFilterTab.ALL -> artistSongs
-            ArtistFilterTab.SOLO -> artistSongs.filter { isSoloTrackByArtist(it, cleanArtistName) }
-            ArtistFilterTab.COLLABS -> artistSongs.filterNot { isSoloTrackByArtist(it, cleanArtistName) }
+            ArtistFilterTab.ALL -> blockedFilteredSongs
+            ArtistFilterTab.SOLO -> blockedFilteredSongs.filter { isSoloTrackByArtist(it, cleanArtistName) }
+            ArtistFilterTab.COLLABS -> blockedFilteredSongs.filterNot { isSoloTrackByArtist(it, cleanArtistName) }
         }
         val q = filterQuery.trim().lowercase()
         val byQuery = if (q.isBlank()) {
@@ -462,16 +477,54 @@ fun ArtistDetailScreen(
 
                         Spacer(Modifier.height(4.dp))
 
-                        Text(
-                            text = if (isLoading) {
-                                "Loading $cleanArtistName's songs..."
-                            } else {
-                                "Only $cleanArtistName • ${artistSongs.size} tracks ($soloCount solo, $collabCount collabs)"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
+                        if (studioSnap.showArtistDescription) {
+                            Text(
+                                text = if (isLoading) {
+                                    "Loading $cleanArtistName's songs..."
+                                } else {
+                                    "Only $cleanArtistName • ${blockedFilteredSongs.size} tracks ($soloCount solo, $collabCount collabs)"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+
+                        if (!isLoading && (studioSnap.showArtistSubscriberCount || studioSnap.showMonthlyListeners)) {
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (studioSnap.showArtistSubscriberCount) {
+                                    Surface(
+                                        shape = themeShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                    ) {
+                                        Text(
+                                            text = "${blockedFilteredSongs.size} Artist Tracks",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                                if (studioSnap.showMonthlyListeners) {
+                                    Surface(
+                                        shape = themeShape(12.dp),
+                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                    ) {
+                                        Text(
+                                            text = "$soloCount Solo · $collabCount Collabs",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
 
                         Spacer(Modifier.height(14.dp))
 
@@ -520,7 +573,7 @@ fun ArtistDetailScreen(
                     ArtistFilterTab.entries.forEach { tab ->
                         val selected = tab == activeTab
                         val count = when (tab) {
-                            ArtistFilterTab.ALL -> artistSongs.size
+                            ArtistFilterTab.ALL -> blockedFilteredSongs.size
                             ArtistFilterTab.SOLO -> soloCount
                             ArtistFilterTab.COLLABS -> collabCount
                         }

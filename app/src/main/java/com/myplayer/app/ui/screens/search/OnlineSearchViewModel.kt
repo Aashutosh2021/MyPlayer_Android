@@ -11,6 +11,7 @@ import com.myplayer.app.data.local.dao.PlayedSongHistoryDao
 import com.myplayer.app.data.local.entity.PlayedSongHistoryEntity
 import com.myplayer.app.data.online.InnertubeApi
 import com.myplayer.app.data.online.model.OnlineSong
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
 import com.myplayer.app.data.repository.DownloadRepository
 import com.myplayer.app.data.repository.MusicRepository
 import com.myplayer.app.data.repository.OnlineSearchRepository
@@ -131,7 +132,9 @@ class OnlineSearchViewModel @Inject constructor(
                 .distinctUntilChanged()
                 .filter { it.length >= 2 }
                 .collect { settled ->
-                    runCatching { searchRepository.saveSearch(settled) }
+                    if (!StudioRuntimeBridge.snapshot.pauseSearchHistory) {
+                        runCatching { searchRepository.saveSearch(settled) }
+                    }
                 }
         }
     }
@@ -141,6 +144,7 @@ class OnlineSearchViewModel @Inject constructor(
     }
 
     private fun persistCurrentQueryIfNeeded(explicitQuery: String? = null) {
+        if (StudioRuntimeBridge.snapshot.pauseSearchHistory) return
         val q = (explicitQuery ?: _query.value).trim()
         if (q.length < 2) return
         viewModelScope.launch(Dispatchers.IO) {

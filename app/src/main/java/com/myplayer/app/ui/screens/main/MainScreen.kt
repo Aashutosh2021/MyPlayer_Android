@@ -3,8 +3,17 @@ package com.myplayer.app.ui.screens.main
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.*
 import androidx.compose.runtime.collectAsState
@@ -63,7 +72,14 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
     var showStylePicker by remember { mutableStateOf(false) }
     var showWhatsNew by remember { mutableStateOf(false) }
     var showSeparateSoundDialog by remember { mutableStateOf(false) }
+    var showMiniAddToPlaylist by remember { mutableStateOf(false) }
     var showDualUiTour by remember { mutableStateOf(DualUiTourPrefs.shouldShow(context)) }
+    val miniArtistPrefs = remember(context) {
+        context.applicationContext.getSharedPreferences("studio_mini_artist_prefs", android.content.Context.MODE_PRIVATE)
+    }
+    var subscribedArtists by remember {
+        mutableStateOf(miniArtistPrefs.getStringSet("subscribed_artists", emptySet())?.toSet().orEmpty())
+    }
     val savedUserEmail by com.myplayer.app.telemetry.MyPlayerTelemetry.userEmail.collectAsStateWithLifecycle()
     val accountDisplayName by homeViewModel.userName.collectAsStateWithLifecycle()
     var missingEmailInput by rememberSaveable { mutableStateOf("") }
@@ -334,10 +350,99 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
     // Content draws behind the transparent miniplayer + navbar; screens get the bar height as list padding.
     val density = androidx.compose.ui.platform.LocalDensity.current
     var barHeight by remember { mutableStateOf(0.dp) }
-    LaunchedEffect(barHeight) {
-        com.myplayer.app.data.preferences.StudioRuntimeBridge.bottomBarPadding = barHeight
-    }
     val chromeScroll = rememberChromeScroll()
+
+    val currentArtistName = displayArtist?.trim().orEmpty()
+    val isCurrentArtistSubscribed = currentArtistName.isNotBlank() &&
+        subscribedArtists.any { it.equals(currentArtistName, ignoreCase = true) }
+
+    if (showMiniAddToPlaylist) {
+        val libraryVm: com.myplayer.app.ui.screens.library.LibraryViewModel = hiltViewModel()
+        val playlists by libraryVm.playlists.collectAsStateWithLifecycle()
+        AlertDialog(
+            onDismissRequest = { showMiniAddToPlaylist = false },
+            title = { Text("Add to Playlist") },
+            text = {
+                if (playlists.isEmpty()) {
+                    Text(
+                        text = "No playlists yet. Open Library to create your first playlist.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 280.dp)
+                    ) {
+                        items(playlists, key = { it.id }) { playlist ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        val local = currentSong
+                                        val online = currentOnlineSong
+                                        val isLocalDeviceFile = local != null && (
+                                            local.path.startsWith("/") ||
+                                                local.path.startsWith("content://") ||
+                                                local.path.startsWith("file://")
+                                            )
+                                        val playable = when {
+                                            isLocalDeviceFile && local != null ->
+                                                com.myplayer.app.data.repository.PlayableSong.Local(local)
+                                            online != null && online.videoId.isNotBlank() ->
+                                                com.myplayer.app.data.repository.PlayableSong.Online(
+                                                    id = online.videoId,
+                                                    title = online.title.ifBlank { local?.title ?: "Unknown Title" },
+                                                    artist = online.artist.ifBlank { local?.artist ?: "Unknown Artist" },
+                                                    durationMs = online.durationMs.takeIf { it > 0L } ?: (local?.duration ?: 0L),
+                                                    thumbnailUrl = online.thumbnailUrl.ifBlank { local?.albumArt }
+                                                )
+                                            local != null ->
+                                                com.myplayer.app.data.repository.PlayableSong.Local(local)
+                                            else -> null
+                                        }
+                                        if (playable != null) {
+                                            libraryVm.addSongToPlaylist(playlist.id, playable)
+                                            Toast.makeText(context, "Added to ${playlist.name}", Toast.LENGTH_SHORT).show()
+                                        }
+                                        showMiniAddToPlaylist = false
+                                    }
+                                    .padding(vertical = 12.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = playlist.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (playlists.isEmpty()) {
+                    TextButton(onClick = {
+                        showMiniAddToPlaylist = false
+                        navigateToBottomTab(Screen.Library.route)
+                    }) {
+                        Text("Open Library")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMiniAddToPlaylist = false }) {
+                    Text("Close")
+                }
+            }
+        )
+    }
 
     // Expand the dock automatically and update active screen for telemetry on route changes
     LaunchedEffect(currentRoute) {
@@ -388,7 +493,13 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                     hasMiniPlayer = hasAnySong,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .onGloballyPositioned { barHeight = with(density) { it.size.height.toDp() } },
+                        .onGloballyPositioned {
+                            val measured = with(density) { it.size.height.toDp() }
+                            if (barHeight != measured) {
+                                barHeight = measured
+                                com.myplayer.app.data.preferences.StudioRuntimeBridge.bottomBarPadding = measured
+                            }
+                        },
                     miniPlayerContent = { collapseProgress, miniModifier ->
                         MiniPlayer(
                             song = miniSong,
@@ -396,6 +507,40 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                             onPlayPauseClick = remember(viewModel) { { viewModel.playPause() } },
                             onNextClick = remember(viewModel) { { viewModel.skipToNext() } },
                             onPreviousClick = remember(viewModel) { { viewModel.skipToPrevious() } },
+                            onStartRadio = remember(viewModel) { { viewModel.startRadioForCurrentSong() } },
+                            onDownload = remember(viewModel) { { viewModel.downloadCurrentSong() } },
+                            onSleepTimer = remember(viewModel) { { viewModel.cycleSleepTimerQuick() } },
+                            onToggleShuffle = remember(viewModel) { { viewModel.toggleShuffle() } },
+                            onCycleRepeat = remember(viewModel) { { viewModel.cycleRepeatMode() } },
+                            onAddToPlaylist = {
+                                if (hasAnySong) {
+                                    showMiniAddToPlaylist = true
+                                }
+                            },
+                            onSubscribeArtist = {
+                                if (currentArtistName.isBlank()) {
+                                    Toast.makeText(context, "No artist info for current track", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    val updated = subscribedArtists.toMutableSet()
+                                    val existing = updated.firstOrNull { it.equals(currentArtistName, ignoreCase = true) }
+                                    if (existing != null) {
+                                        updated.remove(existing)
+                                        Toast.makeText(context, "Unsubscribed from $currentArtistName", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        updated.add(currentArtistName)
+                                        Toast.makeText(context, "Subscribed to $currentArtistName", Toast.LENGTH_SHORT).show()
+                                    }
+                                    subscribedArtists = updated
+                                    miniArtistPrefs.edit().putStringSet("subscribed_artists", updated).apply()
+                                }
+                            },
+                            onViewArtist = {
+                                if (currentArtistName.isNotBlank()) {
+                                    Toast.makeText(context, "Search \"$currentArtistName\" for artist page", Toast.LENGTH_SHORT).show()
+                                }
+                                navigateToBottomTab(Screen.Search.route)
+                            },
+                            isArtistSubscribed = isCurrentArtistSubscribed,
                             collapseProgress = collapseProgress,
                             modifier = miniModifier,
                             mainViewModel = viewModel,
@@ -410,7 +555,7 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
             }
         }
     ) { innerPadding ->
-        val startRoute = remember {
+        val startRoute = rememberSaveable {
             com.myplayer.app.data.preferences.StudioRuntimeBridge.resolveDefaultTabRoute()
         }
         NavHost(

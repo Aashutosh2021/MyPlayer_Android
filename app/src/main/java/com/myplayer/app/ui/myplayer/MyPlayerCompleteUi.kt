@@ -453,8 +453,14 @@ val MyPlayerTextSecondary: Color get() = when {
 val MyPlayerAccentGreen: Color get() = when {
     ThemeState.isCrimsonTheme -> CrimsonHeroRed
     ThemeState.isLiquidGlassTheme -> ThemeState.liquidGlassBackdrop.primaryAccent
-    !ThemeState.isDarkMode && MyPlayerAppearanceThemeBridge.accentOption == MyPlayerAccentOption.PURE_EDITORIAL -> Color(0xFF17171C)
-    else -> MyPlayerAppearanceThemeBridge.accentOption.color
+    else -> {
+        val customArgb = com.myplayer.app.data.preferences.StudioRuntimeBridge.resolveCustomColorArgb()
+        when {
+            customArgb != null -> Color(customArgb)
+            !ThemeState.isDarkMode && MyPlayerAppearanceThemeBridge.accentOption == MyPlayerAccentOption.PURE_EDITORIAL -> Color(0xFF17171C)
+            else -> MyPlayerAppearanceThemeBridge.accentOption.color
+        }
+    }
 }
 val MyPlayerAccentPurple = Color(0xFF8B5CF6)
 

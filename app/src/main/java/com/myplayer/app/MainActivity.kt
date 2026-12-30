@@ -1,11 +1,17 @@
 package com.myplayer.app
 
 import android.Manifest
+import android.app.LocaleManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.content.res.Resources
 import android.os.Build
 import android.os.Bundle
+import android.os.LocaleList
 import android.util.Log
+import android.view.WindowManager
+import java.util.Locale
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -16,11 +22,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,8 +43,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.myplayer.app.data.preferences.StudioDarkMode
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
 import kotlinx.coroutines.delay
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -78,12 +90,15 @@ class MainActivity : ComponentActivity() {
     private var launchUpdateAvailable by mutableStateOf<UpdateInfo?>(null)
     private var showWhatsNew by mutableStateOf(false)
     private var showStartupSplash by mutableStateOf(true)
+    private var lastAppliedAppLanguage: String? = null
 
     private val requestNotificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
             if (isGranted) {
                 com.myplayer.app.ui.myplayer.MyPlayerRemoteNotificationManager.onNotificationPermissionGranted(this)
-                checkForUpdatesOnLaunch(forceShowEvenIfSnoozed = false)
+                if (StudioRuntimeBridge.snapshot.autoCheckUpdates) {
+                    checkForUpdatesOnLaunch(forceShowEvenIfSnoozed = false)
+                }
             }
         }
 
@@ -109,9 +124,20 @@ class MainActivity : ComponentActivity() {
         ThemeState.crimsonPalette = CrimsonCustomPalette.deserialize(initialPaletteRaw)
         ThemeState.liquidGlassBackdrop = initialLiquidBackdrop
         com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.initFromPrefs(this)
-        com.myplayer.app.data.preferences.StudioRuntimeBridge.initFromPrefs(this)
-        if (com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.disableScreenshot) {
-            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        StudioRuntimeBridge.initFromPrefs(this)
+        val initialStudioSnap = StudioRuntimeBridge.snapshot
+        if (initialStudioSnap.disableScreenshot) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        if (initialStudioSnap.keepScreenOn) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        applyRefreshRate(initialStudioSnap.enableHighRefreshRate)
+        val initialLang = initialStudioSnap.appLanguage.trim().ifEmpty { "system" }
+        if (initialLang.equals("system", ignoreCase = true)) {
+            lastAppliedAppLanguage = "system"
+        } else {
+            applyAppLanguage(initialLang)
         }
 
         enableEdgeToEdge()
@@ -120,7 +146,9 @@ class MainActivity : ComponentActivity() {
         handleNotificationIntent(intent)
 
         requestNotificationPermissionIfNeeded()
-        checkForUpdatesOnLaunch(forceShowEvenIfSnoozed = openedFromUpdateNotif)
+        if (openedFromUpdateNotif || initialStudioSnap.autoCheckUpdates) {
+            checkForUpdatesOnLaunch(forceShowEvenIfSnoozed = openedFromUpdateNotif)
+        }
 
         // Fresh users get What's New right after onboarding (MainScreen shows it),
         // so skip the launch-time dialog until onboarding is done.
@@ -132,9 +160,6 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val scope = rememberCoroutineScope()
-            val dataStoreDark by settingsDataStore.isDarkMode.collectAsStateWithLifecycle(
-                initialValue = initialDark
-            )
             val dataStoreUiThemeKey by settingsDataStore.uiThemeKey.collectAsStateWithLifecycle(
                 initialValue = initialUiThemeKey
             )
@@ -145,30 +170,56 @@ class MainActivity : ComponentActivity() {
                 initialValue = ""
             )
             val studioSnap by studioSettingsStore.settingsFlow.collectAsStateWithLifecycle(
-                initialValue = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
+                initialValue = StudioRuntimeBridge.snapshot
             )
+            val systemDark = isSystemInDarkTheme()
 
             // Sync Studio customization settings live into runtime bridge + window flags
             LaunchedEffect(studioSnap) {
-                com.myplayer.app.data.preferences.StudioRuntimeBridge.syncSnapshot(this@MainActivity, studioSnap)
+                StudioRuntimeBridge.syncSnapshot(this@MainActivity, studioSnap)
                 if (studioSnap.disableScreenshot) {
-                    window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 } else {
-                    window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 }
+                if (studioSnap.keepScreenOn) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+                applyRefreshRate(studioSnap.enableHighRefreshRate)
+                applyAppLanguage(studioSnap.appLanguage)
                 if (studioSnap.pureBlack != com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.amoledBlack) {
                     com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.amoledBlack = studioSnap.pureBlack
+                    getSharedPreferences("myplayer_ui_prefs", MODE_PRIVATE)
+                        .edit()
+                        .putBoolean("amoled_black", studioSnap.pureBlack)
+                        .apply()
                 }
             }
 
             // 2. When DataStore emits values, keep ThemeState & SharedPreferences synced (no launcher alias toggle so app never restarts)
-            LaunchedEffect(dataStoreDark, dataStoreUiThemeKey) {
+            LaunchedEffect(dataStoreUiThemeKey) {
                 val resolvedTheme = AppUiTheme.fromKey(dataStoreUiThemeKey)
-                val effectiveDark = if (resolvedTheme == AppUiTheme.CRIMSON_POSTER) false else dataStoreDark
                 ThemeState.uiTheme = resolvedTheme
-                ThemeState.isDarkMode = effectiveDark
                 prefs.edit()
                     .putString("app_ui_theme", resolvedTheme.key)
+                    .apply()
+            }
+            LaunchedEffect(studioSnap.darkMode, systemDark, ThemeState.uiTheme) {
+                val effectiveDark = when (ThemeState.uiTheme) {
+                    AppUiTheme.CRIMSON_POSTER -> false
+                    AppUiTheme.LIQUID_GLASS -> true
+                    AppUiTheme.ORIGINAL -> when (studioSnap.darkMode) {
+                        StudioDarkMode.AUTO -> systemDark
+                        StudioDarkMode.ON -> true
+                        StudioDarkMode.OFF -> false
+                    }
+                }
+                if (ThemeState.isDarkMode != effectiveDark) {
+                    ThemeState.isDarkMode = effectiveDark
+                }
+                prefs.edit()
                     .putBoolean("dark_mode_enabled", effectiveDark)
                     .apply()
             }
@@ -184,6 +235,17 @@ class MainActivity : ComponentActivity() {
                     prefs.edit().putBoolean("dark_mode_enabled", enabled).apply()
                     scope.launch {
                         settingsDataStore.setDarkMode(enabled)
+                    }
+                    if (!ThemeState.isCrimsonTheme && !ThemeState.isLiquidGlassTheme) {
+                        val nextMode = if (enabled) StudioDarkMode.ON else StudioDarkMode.OFF
+                        StudioRuntimeBridge.applyDarkMode(
+                            this@MainActivity,
+                            nextMode,
+                            StudioRuntimeBridge.snapshot.pureBlack
+                        )
+                        scope.launch {
+                            studioSettingsStore.setDarkMode(nextMode)
+                        }
                     }
                 }
                 ThemeState.onUiThemeChanged = { selectedTheme ->
@@ -210,44 +272,53 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            MyPlayerTheme(
-                darkTheme = ThemeState.isDarkMode,
-                uiTheme = ThemeState.uiTheme
-            ) {
-                if (isTelevisionDevice(this@MainActivity)) {
-                    TvMainScreen()
-                } else {
-                    MainScreen()
-                }
+            val baseDensity = LocalDensity.current
+            val scaledDensity = remember(baseDensity, studioSnap.densityScale) {
+                Density(
+                    density = baseDensity.density * studioSnap.densityScale.scale,
+                    fontScale = baseDensity.fontScale
+                )
+            }
+            CompositionLocalProvider(LocalDensity provides scaledDensity) {
+                MyPlayerTheme(
+                    darkTheme = ThemeState.isDarkMode,
+                    uiTheme = ThemeState.uiTheme
+                ) {
+                    if (isTelevisionDevice(this@MainActivity)) {
+                        TvMainScreen()
+                    } else {
+                        MainScreen()
+                    }
 
-                launchUpdateAvailable?.let { update ->
-                    MyPlayerInAppUpdateSheet(
-                        updateInfo = update,
-                        inAppUpdateManager = inAppUpdateManager,
-                        userName = savedUserName,
-                        onSnooze24h = {
-                            updateChecker.snoozeUpdateFor24Hours(update.updateKey)
-                            launchUpdateAvailable = null
-                        },
-                        onDismiss = {
-                            launchUpdateAvailable = null
-                        }
-                    )
-                }
+                    launchUpdateAvailable?.let { update ->
+                        MyPlayerInAppUpdateSheet(
+                            updateInfo = update,
+                            inAppUpdateManager = inAppUpdateManager,
+                            userName = savedUserName,
+                            onSnooze24h = {
+                                updateChecker.snoozeUpdateFor24Hours(update.updateKey)
+                                launchUpdateAvailable = null
+                            },
+                            onDismiss = {
+                                launchUpdateAvailable = null
+                            }
+                        )
+                    }
 
-                if (launchUpdateAvailable == null && showWhatsNew) {
-                    WhatsNewDialog(
-                        onDismiss = {
-                            showWhatsNew = false
-                            WhatsNewRepository.markSeen(this@MainActivity)
-                        }
-                    )
-                }
+                    if (launchUpdateAvailable == null && showWhatsNew) {
+                        WhatsNewDialog(
+                            onDismiss = {
+                                showWhatsNew = false
+                                WhatsNewRepository.markSeen(this@MainActivity)
+                            }
+                        )
+                    }
 
-                if (showStartupSplash) {
-                    MyPlayerStartupSplash(
-                        onFinished = { showStartupSplash = false }
-                    )
+                    if (showStartupSplash) {
+                        MyPlayerStartupSplash(
+                            onFinished = { showStartupSplash = false }
+                        )
+                    }
                 }
             }
         }
@@ -323,6 +394,76 @@ class MainActivity : ComponentActivity() {
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.size(54.dp)
                 )
+            }
+        }
+    }
+
+    private fun applyRefreshRate(enabled: Boolean) {
+        runCatching {
+            val lp = window.attributes
+            val targetModeId: Int
+            val targetRate: Float
+            if (enabled) {
+                val currentDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    display
+                } else {
+                    @Suppress("DEPRECATION")
+                    windowManager.defaultDisplay
+                }
+                val modes = currentDisplay?.supportedModes
+                val activeMode = currentDisplay?.mode
+                val sameResModes = if (activeMode != null) {
+                    modes?.filter {
+                        it.physicalWidth == activeMode.physicalWidth &&
+                            it.physicalHeight == activeMode.physicalHeight
+                    }?.ifEmpty { modes.toList() }
+                } else {
+                    modes?.toList()
+                }
+                val bestMode = sameResModes?.maxByOrNull { it.refreshRate }
+                targetModeId = bestMode?.modeId ?: 0
+                targetRate = bestMode?.refreshRate ?: 0f
+            } else {
+                targetModeId = 0
+                targetRate = 0f
+            }
+            if (lp.preferredDisplayModeId != targetModeId || lp.preferredRefreshRate != targetRate) {
+                lp.preferredDisplayModeId = targetModeId
+                lp.preferredRefreshRate = targetRate
+                window.attributes = lp
+            }
+        }
+    }
+
+    private fun applyAppLanguage(langTag: String) {
+        val normalized = langTag.trim().ifEmpty { "system" }
+        if (lastAppliedAppLanguage == normalized) return
+        lastAppliedAppLanguage = normalized
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching {
+                val lm = getSystemService(LocaleManager::class.java)
+                val target = if (normalized.equals("system", ignoreCase = true)) {
+                    LocaleList.getEmptyLocaleList()
+                } else {
+                    LocaleList.forLanguageTags(normalized)
+                }
+                if (lm != null && lm.applicationLocales != target) {
+                    lm.applicationLocales = target
+                }
+            }
+        } else {
+            runCatching {
+                val locale = if (normalized.equals("system", ignoreCase = true)) {
+                    val sysList = Resources.getSystem().configuration.locales
+                    if (!sysList.isEmpty) sysList[0] else Locale.getDefault()
+                } else {
+                    Locale.forLanguageTag(normalized)
+                }
+                Locale.setDefault(locale)
+                val config = Configuration(resources.configuration)
+                config.setLocale(locale)
+                @Suppress("DEPRECATION")
+                resources.updateConfiguration(config, resources.displayMetrics)
             }
         }
     }

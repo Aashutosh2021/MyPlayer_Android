@@ -5,6 +5,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -216,8 +217,24 @@ fun MorphingBottomChrome(
     }
     val searchSelected = currentRoute == Screen.Search.route
 
+    val isCrimson = ThemeState.isCrimsonTheme
     val studioSnap = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
-    val tabBarHeight = if (studioSnap.slimNavBar) 54.dp else CHROME_TAB_HEIGHT
+    val isSlim = studioSnap.slimNavBar
+    val tabBarHeight by animateDpAsState(
+        targetValue = if (isSlim) 54.dp else CHROME_TAB_HEIGHT,
+        animationSpec = tween(220),
+        label = "chromeTabBarHeight"
+    )
+    val foldedRowHeight by animateDpAsState(
+        targetValue = if (isSlim) 54.dp else MINI_ROW_HEIGHT,
+        animationSpec = tween(220),
+        label = "chromeFoldedRowHeight"
+    )
+    val miniExpandedHeight by animateDpAsState(
+        targetValue = if (!isCrimson && studioSnap.useStudioMiniPlayer) 68.dp else CHROME_MINI_EXPANDED_HEIGHT,
+        animationSpec = tween(220),
+        label = "chromeMiniExpandedHeight"
+    )
 
     BoxWithConstraints(
         modifier = modifier
@@ -228,31 +245,31 @@ fun MorphingBottomChrome(
         val totalWidth = maxWidth
         val fullDockWidth = totalWidth - tabBarHeight - SEARCH_GAP
         val openTotalHeight = if (hasMiniPlayer) {
-            CHROME_MINI_EXPANDED_HEIGHT + CARD_GAP + tabBarHeight
+            miniExpandedHeight + CARD_GAP + tabBarHeight
         } else {
             tabBarHeight
         }
-        val foldedTotalHeight = MINI_ROW_HEIGHT
+        val foldedTotalHeight = foldedRowHeight
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .chromeHeight(progressProvider, openTotalHeight, foldedTotalHeight)
         ) {
-            val rowHeight = { t: Float -> lerp(tabBarHeight, MINI_ROW_HEIGHT, t) }
+            val rowHeight = { t: Float -> lerp(tabBarHeight, foldedRowHeight, t) }
 
             // 1. MyPlayer MiniPlayer (Morphs from full-width top row -> center docked slot between orbs!)
             if (hasMiniPlayer) {
-                val currentT = progressState.value
-                miniPlayerContent(
-                    currentT,
-                    Modifier.placed(
+                MiniPlayerSlot(
+                    progressProvider = progressProvider,
+                    modifier = Modifier.placed(
                         progress = progressProvider,
-                        x = { t -> lerp(0.dp, MINI_ROW_HEIGHT + SEARCH_GAP, t) },
+                        x = { t -> lerp(0.dp, foldedRowHeight + SEARCH_GAP, t) },
                         bottom = { t -> lerp(tabBarHeight + CARD_GAP, 0.dp, t) },
-                        w = { t -> lerp(totalWidth, totalWidth - (MINI_ROW_HEIGHT + SEARCH_GAP) * 2, t) },
-                        h = { t -> lerp(CHROME_MINI_EXPANDED_HEIGHT, MINI_ROW_HEIGHT, t) }
-                    )
+                        w = { t -> lerp(totalWidth, totalWidth - (foldedRowHeight + SEARCH_GAP) * 2, t) },
+                        h = { t -> lerp(miniExpandedHeight, foldedRowHeight, t) }
+                    ),
+                    content = miniPlayerContent
                 )
             }
 
@@ -263,14 +280,15 @@ fun MorphingBottomChrome(
                 fullWidth = fullDockWidth,
                 folded = collapsed,
                 foldProgress = progressProvider,
-                anchor = MINI_ROW_HEIGHT / 2,
+                anchor = foldedRowHeight / 2,
+                slim = isSlim,
                 onSelectTab = { idx -> onNavigate(dockTabItems[idx].route) },
                 onExpand = onExpand,
                 modifier = Modifier.placed(
                     progress = progressProvider,
                     x = { 0.dp },
                     bottom = { 0.dp },
-                    w = { t -> lerp(fullDockWidth, MINI_ROW_HEIGHT, t) },
+                    w = { t -> lerp(fullDockWidth, foldedRowHeight, t) },
                     h = rowHeight
                 )
             )
@@ -278,6 +296,7 @@ fun MorphingBottomChrome(
             // 3. Right Circular SearchOrb
             SearchOrb(
                 selected = searchSelected,
+                slim = isSlim,
                 onClick = {
                     if (collapsed) {
                         onExpand()
@@ -297,6 +316,15 @@ fun MorphingBottomChrome(
 }
 
 @Composable
+private fun MiniPlayerSlot(
+    progressProvider: () -> Float,
+    modifier: Modifier,
+    content: @Composable (collapseProgress: Float, modifier: Modifier) -> Unit
+) {
+    content(progressProvider(), modifier)
+}
+
+@Composable
 private fun DockPill(
     tabs: List<NavItem>,
     selectedIndex: Int?,
@@ -304,6 +332,7 @@ private fun DockPill(
     folded: Boolean,
     foldProgress: () -> Float,
     anchor: Dp,
+    slim: Boolean,
     onSelectTab: (Int) -> Unit,
     onExpand: () -> Unit,
     modifier: Modifier = Modifier
@@ -313,7 +342,8 @@ private fun DockPill(
     val isLiquidGlass = ThemeState.isLiquidGlassTheme
     val pillShape = if (isCrimson) RectangleShape else RoundedCornerShape(percent = 50)
     val lensShape = if (isCrimson) RectangleShape else LENS_SHAPE
-    val slotWidth = (fullWidth - DOCK_INSET * 2) / tabs.size
+    val dockInset = if (slim) 4.dp else DOCK_INSET
+    val slotWidth = (fullWidth - dockInset * 2) / tabs.size
 
     var restingIndex by remember { mutableIntStateOf(selectedIndex ?: 0) }
     if (selectedIndex != null) restingIndex = selectedIndex
@@ -324,20 +354,24 @@ private fun DockPill(
     var dragCentre by remember { mutableStateOf<Dp?>(null) }
     val currentShown by rememberUpdatedState(selectedIndex)
 
-    val glassGradient = Brush.verticalGradient(
-        colors = when {
-            isCrimson -> listOf(CrimsonNavBarBg, CrimsonNavBarBg)
-            isDark -> listOf(Color(0xEE1F1F2E), Color(0xF512121C))
-            else -> listOf(Color(0xF2F7F7FC), Color(0xF8EAEAF2))
-        }
-    )
-    val borderBrush = Brush.verticalGradient(
-        colors = when {
-            isCrimson -> listOf(CrimsonDayInk, CrimsonDayInk)
-            isDark -> listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.06f))
-            else -> listOf(Color.White.copy(alpha = 0.75f), Color.Black.copy(alpha = 0.10f))
-        }
-    )
+    val glassGradient = remember(isCrimson, isDark) {
+        Brush.verticalGradient(
+            colors = when {
+                isCrimson -> listOf(CrimsonNavBarBg, CrimsonNavBarBg)
+                isDark -> listOf(Color(0xEE1F1F2E), Color(0xF512121C))
+                else -> listOf(Color(0xF2F7F7FC), Color(0xF8EAEAF2))
+            }
+        )
+    }
+    val borderBrush = remember(isCrimson, isDark) {
+        Brush.verticalGradient(
+            colors = when {
+                isCrimson -> listOf(CrimsonDayInk, CrimsonDayInk)
+                isDark -> listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.06f))
+                else -> listOf(Color.White.copy(alpha = 0.75f), Color.Black.copy(alpha = 0.10f))
+            }
+        )
+    }
 
     Box(
         modifier = modifier
@@ -359,7 +393,7 @@ private fun DockPill(
                     Modifier.liquidGlassSurface(
                         borderRadius = 32.dp,
                         shape = pillShape,
-                        tintColor = Color(0x4D0C1710),
+                        tintColor = Color(0xC20B1310),
                         refractionStrength = 1.15f,
                         dispersionStrength = 1.15f,
                         elevation = 18.dp
@@ -374,7 +408,7 @@ private fun DockPill(
             .pointerInput(tabs.size, folded, slotWidth) {
                 if (!folded) {
                     val slotPx = slotWidth.toPx()
-                    val insetPx = DOCK_INSET.toPx()
+                    val insetPx = dockInset.toPx()
                     val strayPx = 48.dp.toPx()
                     fun slotAt(x: Float): Int =
                         ((x - insetPx) / slotPx).toInt().coerceIn(0, tabs.size - 1)
@@ -449,11 +483,11 @@ private fun DockPill(
         // Inner sliding track: keeps full dock layout width while sliding active tab to [anchor] as fold -> 1f
         Box(
             modifier = Modifier.layout { measurable, constraints ->
-                val inset = DOCK_INSET.roundToPx()
-                val w = (fullWidth - DOCK_INSET * 2).roundToPx()
+                val inset = dockInset.roundToPx()
+                val w = (fullWidth - dockInset * 2).roundToPx()
                 val h = (constraints.maxHeight - inset * 2).coerceAtLeast(0)
                 val placeable = measurable.measure(Constraints.fixed(w, h))
-                val slidePx = (anchor - DOCK_INSET - slotWidth * (restingIndex + 0.5f)).toPx() * foldProgress()
+                val slidePx = (anchor - dockInset - slotWidth * (restingIndex + 0.5f)).toPx() * foldProgress()
                 layout(constraints.maxWidth, constraints.maxHeight) {
                     placeable.place(inset + slidePx.roundToInt(), inset)
                 }
@@ -525,6 +559,7 @@ private fun DockPill(
                         item = item,
                         selected = idx == selectedIndex,
                         isDark = isDark,
+                        slim = slim,
                         collapse = foldProgress,
                         modifier = Modifier
                             .width(slotWidth)
@@ -567,6 +602,7 @@ private fun DockTabCell(
     item: NavItem,
     selected: Boolean,
     isDark: Boolean,
+    slim: Boolean,
     collapse: () -> Float,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
@@ -583,6 +619,7 @@ private fun DockTabCell(
         label = "dockTabScale"
     )
     val isCrimson = ThemeState.isCrimsonTheme
+    val navStyle = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.navBarStyle
     val fgColor by animateColorAsState(
         targetValue = when {
             selected && isCrimson -> contrastInkFor(CrimsonNavBarActiveBg)
@@ -594,6 +631,11 @@ private fun DockTabCell(
         animationSpec = tween(260, easing = FastOutSlowInEasing),
         label = "dockTabFg"
     )
+
+    val iconSize = if (slim) 20.dp else 24.dp
+    val labelSize = if (slim) 10.sp else 11.sp
+    val labelTopPad = if (slim) 1.dp else 2.dp
+    val foldDropDp = if (slim) 6.dp else 9.dp
 
     Column(
         modifier = modifier
@@ -620,39 +662,41 @@ private fun DockTabCell(
                 contentDescription = item.label,
                 tint = fgColor,
                 modifier = Modifier
-                    .size(24.dp)
+                    .size(iconSize)
                     .graphicsLayer {
                         val c = collapse()
                         val s = scale * (1f + 0.05f * c)
                         scaleX = s
                         scaleY = s
-                        // Drops 9.dp to vertical center as the text label folds away
-                        translationY = 9.dp.toPx() * c
+                        translationY = foldDropDp.toPx() * c
                     }
             )
         }
         Text(
             text = item.label,
-            fontSize = 11.sp,
+            fontSize = labelSize,
+            lineHeight = if (slim) 11.sp else 13.sp,
             fontWeight = FontWeight.SemiBold,
             color = fgColor,
             maxLines = 1,
             modifier = Modifier
-                .padding(top = 2.dp)
+                .padding(top = labelTopPad)
                 .graphicsLayer {
                     val c = collapse()
                     alpha = (1f - c * 2.5f).coerceIn(0f, 1f)
-                    translationY = 6.dp.toPx() * c
+                    translationY = (if (slim) 4.dp else 6.dp).toPx() * c
                 }
         )
         if (selected && !isCrimson &&
-            com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.navBarStyle ==
-            com.myplayer.app.data.preferences.StudioNavBarStyle.UNDERLINE
+            navStyle == com.myplayer.app.data.preferences.StudioNavBarStyle.UNDERLINE
         ) {
             Box(
                 modifier = Modifier
-                    .padding(top = 2.dp)
-                    .size(width = 20.dp, height = 2.5.dp)
+                    .padding(top = if (slim) 1.dp else 2.dp)
+                    .graphicsLayer {
+                        alpha = (1f - collapse() * 2.5f).coerceIn(0f, 1f)
+                    }
+                    .size(width = if (slim) 16.dp else 20.dp, height = 2.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary)
             )
@@ -663,12 +707,14 @@ private fun DockTabCell(
 @Composable
 private fun SearchOrb(
     selected: Boolean,
+    slim: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isDark = ThemeState.effectiveDarkMode
     val isCrimson = ThemeState.isCrimsonTheme
     val isLiquidGlass = ThemeState.isLiquidGlassTheme
+    val navStyle = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.navBarStyle
     val orbShape = if (isCrimson) RectangleShape else CircleShape
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -677,24 +723,33 @@ private fun SearchOrb(
         animationSpec = spring(dampingRatio = 0.5f, stiffness = 600f),
         label = "searchOrbScale"
     )
-    val glassGradient = Brush.verticalGradient(
-        colors = when {
-            isCrimson -> listOf(CrimsonGold, CrimsonGold)
-            isDark -> listOf(Color(0xEE1F1F2E), Color(0xF512121C))
-            else -> listOf(Color(0xF2F7F7FC), Color(0xF8EAEAF2))
-        }
-    )
-    val borderBrush = Brush.verticalGradient(
-        colors = when {
-            isCrimson -> listOf(CrimsonDayInk, CrimsonDayInk)
-            isDark -> listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.06f))
-            else -> listOf(Color.White.copy(alpha = 0.75f), Color.Black.copy(alpha = 0.10f))
-        }
-    )
+    val glassGradient = remember(isCrimson, isDark) {
+        Brush.verticalGradient(
+            colors = when {
+                isCrimson -> listOf(CrimsonGold, CrimsonGold)
+                isDark -> listOf(Color(0xEE1F1F2E), Color(0xF512121C))
+                else -> listOf(Color(0xF2F7F7FC), Color(0xF8EAEAF2))
+            }
+        )
+    }
+    val borderBrush = remember(isCrimson, isDark) {
+        Brush.verticalGradient(
+            colors = when {
+                isCrimson -> listOf(CrimsonDayInk, CrimsonDayInk)
+                isDark -> listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.06f))
+                else -> listOf(Color.White.copy(alpha = 0.75f), Color.Black.copy(alpha = 0.10f))
+            }
+        )
+    }
+    val primaryColor = MaterialTheme.colorScheme.primary
     val innerFill by animateColorAsState(
         targetValue = when {
             selected && isCrimson -> CrimsonNavBarActiveBg
-            selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+            selected && navStyle == com.myplayer.app.data.preferences.StudioNavBarStyle.OUTLINED ->
+                primaryColor.copy(alpha = 0.10f)
+            selected && navStyle == com.myplayer.app.data.preferences.StudioNavBarStyle.UNDERLINE ->
+                Color.Transparent
+            selected -> primaryColor.copy(alpha = 0.28f)
             else -> Color.Transparent
         },
         animationSpec = spring(stiffness = 500f),
@@ -703,17 +758,19 @@ private fun SearchOrb(
     val iconTint by animateColorAsState(
         targetValue = when {
             selected && isCrimson -> contrastInkFor(CrimsonNavBarActiveBg)
-            selected -> if (isDark) Color.White else MaterialTheme.colorScheme.primary
+            selected -> if (isDark) Color.White else primaryColor
             isCrimson -> contrastInkFor(CrimsonGold)
             isDark -> Color.White.copy(alpha = 0.88f)
             else -> Color(0xFF4A4A56)
         },
         label = "searchOrbFg"
     )
+    val orbInset = if (slim) 4.dp else DOCK_INSET
+    val orbMax = if (slim) 54.dp else CHROME_TAB_HEIGHT
 
     Box(
         modifier = modifier
-            .sizeIn(maxWidth = CHROME_TAB_HEIGHT, maxHeight = CHROME_TAB_HEIGHT)
+            .sizeIn(maxWidth = orbMax, maxHeight = orbMax)
             .aspectRatio(1f)
             .graphicsLayer {
                 scaleX = scale
@@ -741,7 +798,7 @@ private fun SearchOrb(
                     Modifier.liquidGlassSurface(
                         borderRadius = 29.dp,
                         shape = orbShape,
-                        tintColor = Color(0x4D0C1710),
+                        tintColor = Color(0xC20B1310),
                         refractionStrength = 1.2f,
                         dispersionStrength = 1.2f,
                         elevation = 18.dp
@@ -753,9 +810,29 @@ private fun SearchOrb(
                         .border(BorderStroke(if (isCrimson) 2.5.dp else 1.dp, borderBrush), orbShape)
                 }
             )
-            .padding(DOCK_INSET)
+            .padding(orbInset)
             .clip(orbShape)
-            .background(innerFill)
+            .then(
+                if (selected && !isCrimson && navStyle == com.myplayer.app.data.preferences.StudioNavBarStyle.GRADIENT) {
+                    Modifier.background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                primaryColor.copy(alpha = 0.45f),
+                                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.30f)
+                            )
+                        )
+                    )
+                } else {
+                    Modifier.background(innerFill)
+                }
+            )
+            .then(
+                if (selected && !isCrimson && navStyle == com.myplayer.app.data.preferences.StudioNavBarStyle.OUTLINED) {
+                    Modifier.border(1.5.dp, primaryColor.copy(alpha = 0.85f), orbShape)
+                } else {
+                    Modifier
+                }
+            )
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -767,8 +844,18 @@ private fun SearchOrb(
             imageVector = Icons.Rounded.Search,
             contentDescription = "Search",
             tint = iconTint,
-            modifier = Modifier.size(25.dp)
+            modifier = Modifier.size(if (slim) 22.dp else 25.dp)
         )
+        if (selected && !isCrimson && navStyle == com.myplayer.app.data.preferences.StudioNavBarStyle.UNDERLINE) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 5.dp)
+                    .size(width = 14.dp, height = 2.dp)
+                    .clip(CircleShape)
+                    .background(primaryColor)
+            )
+        }
     }
 }
 
@@ -789,13 +876,13 @@ internal fun rememberStretchingLens(
     var stretchValue by remember { mutableFloatStateOf(1f) }
     var stretchVel by remember { mutableFloatStateOf(0f) }
 
-    val trackSpring = spring<Float>(dampingRatio = 1f, stiffness = 2800f)
-    val rubberLead = spring<Float>(dampingRatio = 0.55f, stiffness = 380f)
-    val rubberTrail = spring<Float>(dampingRatio = 0.45f, stiffness = 240f)
-    val stretchLead = spring<Float>(dampingRatio = 1f, stiffness = 520f)
-    val stretchFollow = spring<Float>(dampingRatio = 1f, stiffness = 170f)
-    val stretchTrack = spring<Float>(dampingRatio = 0.5f, stiffness = 520f)
-    val stretchReturn = spring<Float>(dampingRatio = 0.4f, stiffness = 300f)
+    val trackSpring = remember { spring<Float>(dampingRatio = 1f, stiffness = 2800f) }
+    val rubberLead = remember { spring<Float>(dampingRatio = 0.55f, stiffness = 380f) }
+    val rubberTrail = remember { spring<Float>(dampingRatio = 0.45f, stiffness = 240f) }
+    val stretchLead = remember { spring<Float>(dampingRatio = 1f, stiffness = 520f) }
+    val stretchFollow = remember { spring<Float>(dampingRatio = 1f, stiffness = 170f) }
+    val stretchTrack = remember { spring<Float>(dampingRatio = 0.5f, stiffness = 520f) }
+    val stretchReturn = remember { spring<Float>(dampingRatio = 0.4f, stiffness = 300f) }
 
     LaunchedEffect(Unit) {
         var lastFrame = 0L

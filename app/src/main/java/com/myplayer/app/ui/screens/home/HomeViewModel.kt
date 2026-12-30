@@ -8,6 +8,7 @@ import com.myplayer.app.data.local.datastore.SettingsDataStore
 import com.myplayer.app.data.local.entity.SongEntity
 import com.myplayer.app.data.online.InnertubeApi
 import com.myplayer.app.data.online.model.OnlineSong
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
 import com.myplayer.app.data.recognize.ShazamRecognizer
 import com.myplayer.app.data.recommendation.RecommendationCoordinator
 import com.myplayer.app.data.recommendation.ai.OnDeviceMusicAiModel
@@ -109,10 +110,19 @@ class HomeViewModel @Inject constructor(
         _categoryRecommendations,
         recommendationCoordinator.queueState
     ) { category, aiList, catMap, liveQueue ->
-        if (category == "All") {
+        val raw = if (category == "All") {
             aiList.ifEmpty { liveQueue }
         } else {
             catMap[category] ?: emptyList()
+        }
+        raw.filter { reco ->
+            !StudioRuntimeBridge.isTrackBlocked(
+                id = reco.videoId,
+                artist = reco.artist,
+                isExplicit = reco.metadata["isExplicit"] == "true",
+                isVideo = reco.metadata["isVideo"] == "true",
+                durationSec = if (reco.durationMs > 0L) (reco.durationMs / 1000L).toInt() else null
+            )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -176,27 +186,85 @@ class HomeViewModel @Inject constructor(
                 videoId = if (h.isOnline) h.id else local?.videoId
             )
         }
-        (playedEntities + downloaded).distinctBy { it.id }
+        (playedEntities + downloaded)
+            .distinctBy { it.id }
+            .filter { s ->
+                !StudioRuntimeBridge.isTrackBlocked(
+                    id = s.videoId ?: s.id,
+                    artist = s.artist,
+                    durationSec = if (s.duration > 0L) (s.duration / 1000L).toInt() else null
+                )
+            }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val mostPlayed: StateFlow<List<SongEntity>> = repository.getMostPlayedSongs()
+        .map { list ->
+            val topLimit = StudioRuntimeBridge.snapshot.topSize.coerceIn(10, 500)
+            list.filter { s ->
+                !StudioRuntimeBridge.isTrackBlocked(
+                    id = s.videoId ?: s.id,
+                    artist = s.artist,
+                    durationSec = if (s.duration > 0L) (s.duration / 1000L).toInt() else null
+                )
+            }.take(topLimit)
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val favoriteSongs: StateFlow<List<SongEntity>> = repository.getFavoriteSongs()
+        .map { list ->
+            list.filter { s ->
+                !StudioRuntimeBridge.isTrackBlocked(
+                    id = s.videoId ?: s.id,
+                    artist = s.artist,
+                    durationSec = if (s.duration > 0L) (s.duration / 1000L).toInt() else null
+                )
+            }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val allSongs: StateFlow<List<SongEntity>> = downloadedEntities
+        .map { list ->
+            list.filter { s ->
+                !StudioRuntimeBridge.isTrackBlocked(
+                    id = s.videoId ?: s.id,
+                    artist = s.artist,
+                    durationSec = if (s.duration > 0L) (s.duration / 1000L).toInt() else null
+                )
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val deviceLocalSongs: StateFlow<List<SongEntity>> = repository.getAllSongs()
+        .map { list ->
+            list.filter { song ->
+                !song.path.startsWith("online://") &&
+                    !song.id.startsWith("spotify:") &&
+                    (song.id.startsWith("local_") || song.videoId.isNullOrBlank()) &&
+                    !StudioRuntimeBridge.isTrackBlocked(
+                        id = song.videoId ?: song.id,
+                        artist = song.artist,
+                        durationSec = if (song.duration > 0L) (song.duration / 1000L).toInt() else null
+                    )
+            }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val displayedDownloadedSongs: StateFlow<List<SongEntity>> = combine(
         selectedCategory,
         downloadedEntities
     ) { category, songs ->
+        val allowed = songs.filter { s ->
+            !StudioRuntimeBridge.isTrackBlocked(
+                id = s.videoId ?: s.id,
+                artist = s.artist,
+                durationSec = if (s.duration > 0L) (s.duration / 1000L).toInt() else null
+            )
+        }
         if (category == "All") {
-            songs
+            allowed
         } else {
             val keywords = getGenreKeywords(category)
-            songs.filter { song ->
+            allowed.filter { song ->
                 val text = "${song.title} ${song.artist} ${song.album}".lowercase()
                 keywords.any { kw -> text.contains(kw) }
             }
@@ -372,7 +440,17 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             _isLoadingHotlist.value = true
             try {
-                val worldTrending = aiModel.generateWorldTrendingHotlist(limit = 50)
+                val topLimit = StudioRuntimeBridge.snapshot.topSize.coerceIn(10, 500)
+                val worldTrending = aiModel.generateWorldTrendingHotlist(limit = topLimit)
+                    .filter { reco ->
+                        !StudioRuntimeBridge.isTrackBlocked(
+                            id = reco.videoId,
+                            artist = reco.artist,
+                            isExplicit = reco.metadata["isExplicit"] == "true",
+                            isVideo = reco.metadata["isVideo"] == "true",
+                            durationSec = if (reco.durationMs > 0L) (reco.durationMs / 1000L).toInt() else null
+                        )
+                    }
                 if (worldTrending.isNotEmpty()) {
                     _hotlistSongs.value = worldTrending
                     innertubeApi.prefetchVisibleStreams(worldTrending.take(2).map { it.videoId })
@@ -424,7 +502,17 @@ class HomeViewModel @Inject constructor(
                 val hotlistJob = launch {
                     _isLoadingHotlist.value = true
                     try {
-                        val worldTrending = aiModel.generateWorldTrendingHotlist(limit = 50)
+                        val topLimit = StudioRuntimeBridge.snapshot.topSize.coerceIn(10, 500)
+                        val worldTrending = aiModel.generateWorldTrendingHotlist(limit = topLimit)
+                            .filter { reco ->
+                                !StudioRuntimeBridge.isTrackBlocked(
+                                    id = reco.videoId,
+                                    artist = reco.artist,
+                                    isExplicit = reco.metadata["isExplicit"] == "true",
+                                    isVideo = reco.metadata["isVideo"] == "true",
+                                    durationSec = if (reco.durationMs > 0L) (reco.durationMs / 1000L).toInt() else null
+                                )
+                            }
                         if (worldTrending.isNotEmpty()) {
                             _hotlistSongs.value = worldTrending
                             innertubeApi.prefetchVisibleStreams(worldTrending.take(2).map { it.videoId })

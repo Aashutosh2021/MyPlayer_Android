@@ -58,6 +58,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,6 +68,7 @@ import com.myplayer.app.data.preferences.StudioDensityScale
 import com.myplayer.app.data.preferences.StudioPlayerBgStyle
 import com.myplayer.app.data.preferences.StudioPlayerButtonsStyle
 import com.myplayer.app.data.preferences.StudioQuickPicksMode
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
 import com.myplayer.app.data.preferences.StudioSettingsSnapshot
 import com.myplayer.app.data.preferences.StudioSettingsStore
 import com.myplayer.app.ui.theme.ThemeState
@@ -586,6 +588,7 @@ fun StudioAppearanceSubScreen(
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     var showPlayerBgDialog by remember { mutableStateOf(false) }
     var showButtonsStyleDialog by remember { mutableStateOf(false) }
@@ -630,7 +633,11 @@ fun StudioAppearanceSubScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.dynamicTheme,
-                                onCheckedChange = { scope.launch { store.setDynamicTheme(it) } }
+                                onCheckedChange = { enabled ->
+                                    val argb = if (enabled) 0 else StudioRuntimeBridge.snapshot.selectedThemeColorArgb
+                                    StudioRuntimeBridge.applyThemeColor(context, argb, dynamic = enabled)
+                                    scope.launch { store.setThemeColor(dynamic = enabled, argb = argb) }
+                                }
                             )
                         }
                     ),

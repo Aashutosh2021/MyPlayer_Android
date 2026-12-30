@@ -2,6 +2,7 @@ package com.myplayer.app.data.integrations
 
 import android.content.Context
 import android.util.Log
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -147,7 +148,7 @@ class ScrobbleManager @Inject constructor(
         if (activeTrackScrobbled || activeTrackKey == null) return
         if (!_lastFmEnabled.value && !_listenBrainzEnabled.value) return
         val dur = activeTrackDurationMs
-        val thresholdMs = if (dur > 60_000L) minOf(dur / 2L, 240_000L) else 30_000L
+        val thresholdMs = StudioRuntimeBridge.computeScrobbleThresholdMs(dur) ?: return
         if (positionMs >= thresholdMs) {
             activeTrackScrobbled = true
             val scrobble = PendingScrobble(
@@ -155,11 +156,35 @@ class ScrobbleManager @Inject constructor(
                 artist = activeTrackArtist,
                 album = "",
                 timestampSec = activeTrackStartedSec,
-                durationSec = (dur / 1000L).toInt().coerceAtLeast(30)
+                durationSec = (dur / 1000L).toInt().coerceAtLeast(1)
             )
             scope.launch {
                 val ok = submitScrobble(scrobble)
                 if (!ok) enqueueOffline(scrobble)
+            }
+        }
+    }
+
+    fun loveTrack(title: String, artist: String, unlove: Boolean = false) {
+        if (title.isBlank()) return
+        if (!_lastFmEnabled.value || !StudioRuntimeBridge.snapshot.lastfmUseSendLikes) return
+        val sk = prefs.getString(KEY_LFM_SESSION, null)
+        val key = prefs.getString(KEY_LFM_API_KEY, null)
+        val secret = prefs.getString(KEY_LFM_API_SECRET, null)
+        if (sk.isNullOrBlank() || key.isNullOrBlank() || secret.isNullOrBlank()) return
+        val cleanArtist = artist.ifBlank { "Unknown Artist" }
+        scope.launch {
+            runCatching {
+                val params = mapOf(
+                    "method" to if (unlove) "track.unlove" else "track.love",
+                    "artist" to cleanArtist,
+                    "track" to title,
+                    "api_key" to key,
+                    "sk" to sk
+                )
+                postLastFmSigned(params, secret)
+            }.onFailure {
+                Log.w(TAG, "Last.fm loveTrack failed: ${it.message}")
             }
         }
     }
@@ -205,7 +230,7 @@ class ScrobbleManager @Inject constructor(
                 runCatching { postListenBrainz(token, "playing_now", title, artist, null, durationSec) }
             }
         }
-        if (_lastFmEnabled.value) {
+        if (_lastFmEnabled.value && StudioRuntimeBridge.snapshot.lastfmUseNowPlaying) {
             val sk = prefs.getString(KEY_LFM_SESSION, null)
             val key = prefs.getString(KEY_LFM_API_KEY, null)
             val secret = prefs.getString(KEY_LFM_API_SECRET, null)
@@ -236,7 +261,7 @@ class ScrobbleManager @Inject constructor(
                 if (!ok) allOk = false
             }
         }
-        if (_lastFmEnabled.value) {
+        if (_lastFmEnabled.value && StudioRuntimeBridge.snapshot.lastfmUseNowPlaying) {
             val sk = prefs.getString(KEY_LFM_SESSION, null)
             val key = prefs.getString(KEY_LFM_API_KEY, null)
             val secret = prefs.getString(KEY_LFM_API_SECRET, null)

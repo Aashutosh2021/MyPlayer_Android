@@ -252,10 +252,29 @@ fun NowPlayingScreen(
     }
 
     val keepAwakeLyrics by lyricsViewModel.keepScreenAwakeLyrics.collectAsStateWithLifecycle()
+    val studioSnapshot = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
     val localView = androidx.compose.ui.platform.LocalView.current
-    DisposableEffect(keepAwakeLyrics) {
-        localView.keepScreenOn = keepAwakeLyrics
+    val localContext = androidx.compose.ui.platform.LocalContext.current
+    val shouldKeepScreenOn = keepAwakeLyrics || studioSnapshot.keepScreenOn
+    DisposableEffect(shouldKeepScreenOn) {
+        localView.keepScreenOn = shouldKeepScreenOn
         onDispose { localView.keepScreenOn = false }
+    }
+    DisposableEffect(studioSnapshot.hideStatusBarOnFullscreen) {
+        val activity = generateSequence(localContext) { (it as? android.content.ContextWrapper)?.baseContext }
+            .firstOrNull { it is android.app.Activity } as? android.app.Activity
+        val window = activity?.window
+        val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, localView) }
+        if (studioSnapshot.hideStatusBarOnFullscreen && controller != null) {
+            controller.systemBarsBehavior =
+                androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+        }
+        onDispose {
+            if (studioSnapshot.hideStatusBarOnFullscreen && controller != null) {
+                controller.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+            }
+        }
     }
 
     if (showCustomLyricsDialog) {
@@ -275,9 +294,38 @@ fun NowPlayingScreen(
         )
     }
 
-    val showTabletRadial = isTabletLayout && myplayerState.playerStyle == PlayerStyleMode.RADIAL_MYPLAYER
+    val showTabletRadial = !studioSnapshot.useStudioPlayerDesign &&
+        isTabletLayout && myplayerState.playerStyle == PlayerStyleMode.RADIAL_MYPLAYER
     Box(modifier = Modifier.fillMaxSize()) {
-        if (showTabletRadial) {
+        if (studioSnapshot.useStudioPlayerDesign) {
+            com.myplayer.app.ui.screens.nowplaying.studio.StudioNowPlayingScreen(
+                title = title,
+                artist = artist,
+                artUri = artUri,
+                durationMs = duration,
+                positionMs = positionMs,
+                isPlaying = isPlaying,
+                isFavorite = isFavorite,
+                isShuffleOn = isShuffleOn,
+                repeatMode = repeatMode,
+                onPlayPauseClick = onPlayPauseClick,
+                onNextClick = onNextClick,
+                onPreviousClick = onPreviousClick,
+                onSeek = onSeek,
+                onBackClick = onBackClick,
+                onToggleFavorite = onToggleFavorite,
+                onToggleShuffle = onToggleShuffle,
+                onCycleRepeatMode = onCycleRepeatMode,
+                onOptionsClick = { showMoreSheet = true },
+                onOpenQueue = { overlayMode = NowPlayingOverlayMode.QUEUE },
+                onOpenLyrics = { overlayMode = NowPlayingOverlayMode.LYRICS },
+                audioQuality = effectiveAudioQuality,
+                onQualityBadgeClick = { showQualityDetails = true },
+                studioSnapshot = studioSnapshot,
+                showInternalDockButtons = false,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (showTabletRadial) {
             TabletPlayerScreen(
                 title = title,
                 artist = artist,

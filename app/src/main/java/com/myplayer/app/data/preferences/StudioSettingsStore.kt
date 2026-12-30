@@ -416,8 +416,10 @@ data class StudioSettingsSnapshot(
     val pureBlackMiniPlayer: Boolean = false,
     val selectedThemeColorArgb: Int = 0,
     val playerDesign: StudioPlayerDesign = StudioPlayerDesign.CLASSIC,
+    val useStudioPlayerDesign: Boolean = false,
     val sliderStyle: StudioSliderStyle = StudioSliderStyle.CAPSULE,
     val miniPlayerDesign: StudioMiniPlayerDesign = StudioMiniPlayerDesign.FLAT,
+    val useStudioMiniPlayer: Boolean = true,
     val miniPlayerButtons: Map<StudioMiniPlayerDesign, List<StudioMiniPlayerAction>> = StudioCatalogs.DefaultMiniPlayerButtons,
     val miniPlayerBgStyle: StudioMiniPlayerBgStyle = StudioMiniPlayerBgStyle.DEFAULT,
     val lyricsPosition: StudioLyricsPosition = StudioLyricsPosition.CENTER,
@@ -459,7 +461,7 @@ data class StudioSettingsSnapshot(
     val audioOffload: Boolean = false,
     val ignoreAudioFocus: Boolean = false,
     val varispeed: Boolean = false,
-    val audioTrackPlaybackParams: Boolean = true,
+    val audioTrackPlaybackParams: Boolean = false,
     val seekAmountSeconds: Int = 10,
     val seekExtraSeconds: Boolean = false,
     val persistentQueue: Boolean = true,
@@ -593,8 +595,10 @@ class StudioSettingsStore @Inject constructor(
         val PURE_BLACK_MINI_PLAYER = booleanPreferencesKey("pure_black_mini_player")
         val SELECTED_THEME_COLOR_ARGB = intPreferencesKey("selected_theme_color_argb")
         val PLAYER_DESIGN = stringPreferencesKey("player_design")
+        val USE_STUDIO_PLAYER_DESIGN = booleanPreferencesKey("use_studio_player_design")
         val SLIDER_STYLE = stringPreferencesKey("slider_style")
         val MINI_PLAYER_DESIGN = stringPreferencesKey("mini_player_design")
+        val USE_STUDIO_MINI_PLAYER = booleanPreferencesKey("use_studio_mini_player")
         val MINI_PLAYER_BG_STYLE = stringPreferencesKey("mini_player_bg_style")
         val LYRICS_POSITION = stringPreferencesKey("lyrics_position")
         val DEFAULT_TAB = stringPreferencesKey("default_tab")
@@ -765,8 +769,10 @@ class StudioSettingsStore @Inject constructor(
         pureBlackMiniPlayer = this[Keys.PURE_BLACK_MINI_PLAYER] ?: false,
         selectedThemeColorArgb = this[Keys.SELECTED_THEME_COLOR_ARGB] ?: 0,
         playerDesign = parseEnum(this[Keys.PLAYER_DESIGN], StudioPlayerDesign.CLASSIC),
+        useStudioPlayerDesign = this[Keys.USE_STUDIO_PLAYER_DESIGN] ?: false,
         sliderStyle = parseEnum(this[Keys.SLIDER_STYLE], StudioSliderStyle.CAPSULE),
         miniPlayerDesign = parseEnum(this[Keys.MINI_PLAYER_DESIGN], StudioMiniPlayerDesign.FLAT),
+        useStudioMiniPlayer = this[Keys.USE_STUDIO_MINI_PLAYER] ?: true,
         miniPlayerButtons = decodeAllMiniPlayerButtons(this),
         miniPlayerBgStyle = parseEnum(this[Keys.MINI_PLAYER_BG_STYLE], StudioMiniPlayerBgStyle.DEFAULT),
         lyricsPosition = parseEnum(this[Keys.LYRICS_POSITION], StudioLyricsPosition.CENTER),
@@ -808,7 +814,7 @@ class StudioSettingsStore @Inject constructor(
         audioOffload = this[Keys.AUDIO_OFFLOAD] ?: false,
         ignoreAudioFocus = this[Keys.IGNORE_AUDIO_FOCUS] ?: false,
         varispeed = this[Keys.VARISPEED] ?: false,
-        audioTrackPlaybackParams = this[Keys.AUDIO_TRACK_PLAYBACK_PARAMS] ?: true,
+        audioTrackPlaybackParams = this[Keys.AUDIO_TRACK_PLAYBACK_PARAMS] ?: false,
         seekAmountSeconds = (this[Keys.SEEK_AMOUNT_SECONDS] ?: 10).coerceIn(1, 60),
         seekExtraSeconds = this[Keys.SEEK_EXTRA_SECONDS] ?: false,
         persistentQueue = this[Keys.PERSISTENT_QUEUE] ?: true,
@@ -937,13 +943,27 @@ class StudioSettingsStore @Inject constructor(
     // ─── Theme / Look & Feel ──────────────────────────────────────────────────
 
     suspend fun setDarkMode(value: StudioDarkMode) = editPrefs { it[Keys.DARK_MODE] = value.name }
+    suspend fun setDarkModeAndPureBlack(mode: StudioDarkMode, pureBlack: Boolean) = editPrefs {
+        it[Keys.DARK_MODE] = mode.name
+        it[Keys.PURE_BLACK] = pureBlack
+    }
     suspend fun setDynamicTheme(value: Boolean) = editPrefs { it[Keys.DYNAMIC_THEME] = value }
     suspend fun setPureBlack(value: Boolean) = editPrefs { it[Keys.PURE_BLACK] = value }
     suspend fun setPureBlackMiniPlayer(value: Boolean) = editPrefs { it[Keys.PURE_BLACK_MINI_PLAYER] = value }
     suspend fun setSelectedThemeColorArgb(value: Int) = editPrefs { it[Keys.SELECTED_THEME_COLOR_ARGB] = value }
+    suspend fun setThemeColor(dynamic: Boolean, argb: Int) = editPrefs {
+        it[Keys.DYNAMIC_THEME] = dynamic
+        it[Keys.SELECTED_THEME_COLOR_ARGB] = if (dynamic) 0 else argb
+    }
     suspend fun setPlayerDesign(value: StudioPlayerDesign) = editPrefs { it[Keys.PLAYER_DESIGN] = value.name }
+    suspend fun setUseStudioPlayerDesign(value: Boolean) = editPrefs { it[Keys.USE_STUDIO_PLAYER_DESIGN] = value }
+    suspend fun selectStudioPlayerDesign(value: StudioPlayerDesign) = editPrefs {
+        it[Keys.PLAYER_DESIGN] = value.name
+        it[Keys.USE_STUDIO_PLAYER_DESIGN] = true
+    }
     suspend fun setSliderStyle(value: StudioSliderStyle) = editPrefs { it[Keys.SLIDER_STYLE] = value.name }
     suspend fun setMiniPlayerDesign(value: StudioMiniPlayerDesign) = editPrefs { it[Keys.MINI_PLAYER_DESIGN] = value.name }
+    suspend fun setUseStudioMiniPlayer(value: Boolean) = editPrefs { it[Keys.USE_STUDIO_MINI_PLAYER] = value }
     suspend fun setMiniPlayerBgStyle(value: StudioMiniPlayerBgStyle) = editPrefs { it[Keys.MINI_PLAYER_BG_STYLE] = value.name }
     suspend fun setLyricsPosition(value: StudioLyricsPosition) = editPrefs { it[Keys.LYRICS_POSITION] = value.name }
     suspend fun setDefaultTab(value: StudioDefaultTab) = editPrefs { it[Keys.DEFAULT_TAB] = value.name }

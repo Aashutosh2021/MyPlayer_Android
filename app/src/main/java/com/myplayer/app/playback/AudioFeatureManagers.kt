@@ -341,6 +341,9 @@ class AudioFeatureManagers @Inject constructor(
                             onlineInterceptTimeoutJob = scope.launch(Dispatchers.Main) {
                                 delay(8_000L)
                                 awaitingOnlineCrossfadeNext = false
+                                if (host.activePlayer.playbackState == Player.STATE_ENDED) {
+                                    host.requestNextTrackFromController()
+                                }
                             }
                             host.requestNextTrackFromController()
                         }

@@ -389,14 +389,19 @@ val Primary: Color
         ThemeState.isCrimsonTheme -> CrimsonHeroRed
         ThemeState.isLiquidGlassTheme -> ThemeState.liquidGlassBackdrop.primaryAccent
         else -> {
-            val chosen = com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.accentOption
-            if (ThemeState.isDarkMode) {
-                chosen.color
+            val customArgb = com.myplayer.app.data.preferences.StudioRuntimeBridge.resolveCustomColorArgb()
+            if (customArgb != null) {
+                Color(customArgb)
             } else {
-                if (chosen == com.myplayer.app.ui.myplayer.MyPlayerAccentOption.PURE_EDITORIAL) {
-                    MyPlayerDayTextPrimary
-                } else {
+                val chosen = com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.accentOption
+                if (ThemeState.isDarkMode) {
                     chosen.color
+                } else {
+                    if (chosen == com.myplayer.app.ui.myplayer.MyPlayerAccentOption.PURE_EDITORIAL) {
+                        MyPlayerDayTextPrimary
+                    } else {
+                        chosen.color
+                    }
                 }
             }
         }
@@ -413,7 +418,19 @@ val PrimaryContainer: Color
     get() = when {
         ThemeState.isCrimsonTheme -> Color(0xFFFCE2E0)
         ThemeState.isLiquidGlassTheme -> ThemeState.liquidGlassBackdrop.primaryAccent.copy(alpha = 0.28f)
-        else -> if (ThemeState.isDarkMode) Color(0xFF3A3A42) else Color(0xFFEDEDEF)
+        else -> {
+            val customArgb = com.myplayer.app.data.preferences.StudioRuntimeBridge.resolveCustomColorArgb()
+            if (customArgb != null) {
+                val seed = Color(customArgb)
+                if (ThemeState.isDarkMode) {
+                    androidx.compose.ui.graphics.lerp(seed, PureBlack, 0.62f)
+                } else {
+                    androidx.compose.ui.graphics.lerp(seed, PureWhite, 0.82f)
+                }
+            } else {
+                if (ThemeState.isDarkMode) Color(0xFF3A3A42) else Color(0xFFEDEDEF)
+            }
+        }
     }
 
 val OnPrimaryContainer: Color
@@ -455,14 +472,26 @@ val Tertiary: Color
     get() = when {
         ThemeState.isCrimsonTheme -> CrimsonRoyalBlue
         ThemeState.isLiquidGlassTheme -> Color(0xFFA8F568)
-        else -> Color(0xFF8B5CF6)
+        else -> {
+            val customArgb = com.myplayer.app.data.preferences.StudioRuntimeBridge.resolveCustomColorArgb()
+            if (customArgb != null) {
+                val seed = Color(customArgb)
+                if (ThemeState.isDarkMode) {
+                    androidx.compose.ui.graphics.lerp(seed, Color(0xFF22D3EE), 0.35f)
+                } else {
+                    androidx.compose.ui.graphics.lerp(seed, Color(0xFF0E7490), 0.35f)
+                }
+            } else {
+                Color(0xFF8B5CF6)
+            }
+        }
     }
 
 val OnTertiary: Color
     get() = when {
         ThemeState.isCrimsonTheme -> contrastInkFor(CrimsonRoyalBlue)
         ThemeState.isLiquidGlassTheme -> Color(0xFF0A140E)
-        else -> PureWhite
+        else -> contrastInkFor(Tertiary)
     }
 
 val TertiaryContainer: Color
@@ -475,14 +504,20 @@ val TertiaryContainer: Color
 val OnTertiaryContainer: Color
     get() = when {
         ThemeState.isCrimsonTheme -> CrimsonDayInk
-        else -> PureWhite
+        ThemeState.isLiquidGlassTheme -> PureWhite
+        else -> if (ThemeState.isDarkMode) PureWhite else MyPlayerDayTextPrimary
     }
+
+private val isAmoledDark: Boolean
+    get() = ThemeState.isDarkMode &&
+        (com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.amoledBlack ||
+            com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.pureBlack)
 
 val Background: Color
     get() = when {
         ThemeState.isCrimsonTheme -> CrimsonDayBg
         ThemeState.isLiquidGlassTheme -> Color.Transparent
-        else -> if (ThemeState.isDarkMode) MyPlayerBlack else MyPlayerDayBackground
+        else -> if (ThemeState.isDarkMode) (if (isAmoledDark) PureBlack else MyPlayerBlack) else MyPlayerDayBackground
     }
 
 val OnBackground: Color
@@ -496,7 +531,7 @@ val Surface: Color
     get() = when {
         ThemeState.isCrimsonTheme -> CrimsonDaySurface
         ThemeState.isLiquidGlassTheme -> Color(0x660E1712)
-        else -> if (ThemeState.isDarkMode) MyPlayerSurface else MyPlayerDaySurface
+        else -> if (ThemeState.isDarkMode) (if (isAmoledDark) PureBlack else MyPlayerSurface) else MyPlayerDaySurface
     }
 
 val SurfaceVariant: Color
@@ -536,7 +571,7 @@ val SurfaceContainerLowest: Color
     get() = when {
         ThemeState.isCrimsonTheme -> CrimsonDaySurface
         ThemeState.isLiquidGlassTheme -> Color(0x400A100C)
-        else -> if (ThemeState.isDarkMode) MyPlayerBlack else MyPlayerDayBackground
+        else -> if (ThemeState.isDarkMode) (if (isAmoledDark) PureBlack else MyPlayerBlack) else MyPlayerDayBackground
     }
 val SurfaceContainerLow: Color
     get() = when {

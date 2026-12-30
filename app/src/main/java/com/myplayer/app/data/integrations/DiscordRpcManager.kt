@@ -2,6 +2,7 @@ package com.myplayer.app.data.integrations
 
 import android.content.Context
 import android.util.Log
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -82,23 +83,74 @@ class DiscordRpcManager @Inject constructor(
         title: String,
         artist: String,
         durationMs: Long,
-        positionMs: Long = 0L
+        positionMs: Long = 0L,
+        album: String = "",
+        songId: String = ""
     ) {
         if (!_enabled.value || !_hasToken.value || title.isBlank()) return
+        val s = StudioRuntimeBridge.snapshot
         val now = System.currentTimeMillis()
         val startTs = (now - positionMs.coerceAtLeast(0L)).coerceAtLeast(0L)
         val endTs = if (durationMs > 0L) startTs + durationMs else null
 
+        val safeArtist = artist.ifBlank { "Unknown Artist" }
+        val safeAlbum = album.ifBlank { safeArtist }
+        val activityName = if (s.discordAdvancedMode) {
+            s.discordActivityName.trim().ifBlank { "MyPlayer" }
+        } else {
+            "MyPlayer"
+        }
+        val activityType = if (s.discordAdvancedMode) {
+            s.discordActivityType.trim().toIntOrNull()?.coerceIn(0, 5) ?: 2
+        } else {
+            2
+        }
+        val details = if (s.discordAdvancedMode) {
+            applyTemplate(s.discordDetailsTemplate.ifBlank { "{song.name}" }, title, safeArtist, safeAlbum, songId)
+        } else {
+            title
+        }
+        val state = if (s.discordAdvancedMode) {
+            applyTemplate(s.discordStateTemplate.ifBlank { "{artist.name}" }, title, safeArtist, safeAlbum, songId)
+        } else {
+            "by $safeArtist"
+        }
+        val userStatus = resolveUserStatus(s.discordUserStatus)
+
         val activity = JSONObject().apply {
-            put("name", "MyPlayer")
-            put("type", 2) // LISTENING
-            put("details", title.take(128))
-            put("state", "by ${artist.ifBlank { "Unknown Artist" }}".take(128))
+            put("name", activityName.take(128))
+            put("type", activityType)
+            put("details", details.take(128))
+            put("state", state.take(128))
             if (endTs != null) {
                 put("timestamps", JSONObject().apply {
                     put("start", startTs)
                     put("end", endTs)
                 })
+            }
+            if (s.discordAdvancedMode) {
+                val labels = JSONArray()
+                val urls = JSONArray()
+                if (s.discordButton1Enabled) {
+                    val label = applyTemplate(s.discordButton1Label, title, safeArtist, safeAlbum, songId).trim()
+                    val url = applyTemplate(s.discordButton1Url, title, safeArtist, safeAlbum, songId).trim()
+                    if (label.isNotEmpty() && isValidHttpUrl(url)) {
+                        labels.put(label.take(32))
+                        urls.put(url)
+                    }
+                }
+                if (s.discordButton2Enabled) {
+                    val label = applyTemplate(s.discordButton2Label, title, safeArtist, safeAlbum, songId).trim()
+                    val url = applyTemplate(s.discordButton2Url, title, safeArtist, safeAlbum, songId).trim()
+                    if (label.isNotEmpty() && isValidHttpUrl(url)) {
+                        labels.put(label.take(32))
+                        urls.put(url)
+                    }
+                }
+                if (labels.length() > 0) {
+                    put("buttons", labels)
+                    put("metadata", JSONObject().put("button_urls", urls))
+                }
             }
         }
         val payload = JSONObject().apply {
@@ -106,7 +158,7 @@ class DiscordRpcManager @Inject constructor(
             put("d", JSONObject().apply {
                 put("since", JSONObject.NULL)
                 put("activities", JSONArray().put(activity))
-                put("status", "online")
+                put("status", userStatus)
                 put("afk", false)
             })
         }.toString()
@@ -129,12 +181,32 @@ class DiscordRpcManager @Inject constructor(
             put("d", JSONObject().apply {
                 put("since", JSONObject.NULL)
                 put("activities", JSONArray())
-                put("status", "online")
+                put("status", resolveUserStatus(StudioRuntimeBridge.snapshot.discordUserStatus))
                 put("afk", false)
             })
         }.toString()
         runCatching { ws.send(clearPayload) }
     }
+
+    private fun applyTemplate(
+        template: String,
+        title: String,
+        artist: String,
+        album: String,
+        songId: String
+    ): String = template
+        .replace("{song.name}", title)
+        .replace("{artist.name}", artist)
+        .replace("{album.name}", album)
+        .replace("{song.id}", songId)
+
+    private fun resolveUserStatus(raw: String): String {
+        val normalized = raw.trim().lowercase()
+        return if (normalized in VALID_STATUSES) normalized else "online"
+    }
+
+    private fun isValidHttpUrl(url: String): Boolean =
+        url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)
 
     private fun ensureConnected() {
         val token = prefs.getString(KEY_TOKEN, null)?.takeIf { it.isNotBlank() } ?: return
@@ -221,5 +293,6 @@ class DiscordRpcManager @Inject constructor(
         private const val KEY_ENABLED = "discord_rpc_enabled"
         private const val KEY_TOKEN = "discord_rpc_token"
         private const val GATEWAY_URL = "wss://gateway.discord.gg/?v=10&encoding=json"
+        private val VALID_STATUSES = setOf("online", "idle", "dnd", "invisible")
     }
 }

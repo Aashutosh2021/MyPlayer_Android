@@ -34,6 +34,7 @@ class RenewingDataSource(
     @Volatile private var currentDataSpec: DataSpec? = null
     @Volatile private var bytesReadInCurrentOpen: Long = 0L
     @Volatile private var midStreamRenewAttempts: Int = 0
+    @Volatile private var sameUrlReadAttempts: Int = 0
 
     override fun addTransferListener(transferListener: TransferListener) {
         upstream.addTransferListener(transferListener)
@@ -43,6 +44,7 @@ class RenewingDataSource(
         currentDataSpec = dataSpec
         bytesReadInCurrentOpen = 0L
         midStreamRenewAttempts = 0
+        sameUrlReadAttempts = 0
         var waits = 0
         var staleSocketRetries = 0
         while (true) {
@@ -110,6 +112,7 @@ class RenewingDataSource(
             val read = upstream.read(buffer, offset, length)
             if (read > 0) {
                 bytesReadInCurrentOpen += read
+                sameUrlReadAttempts = 0
             }
             return read
         } catch (e: java.io.IOException) {
@@ -121,19 +124,66 @@ class RenewingDataSource(
             }
             val spec = currentDataSpec ?: throw e
             if (midStreamRenewAttempts >= 3) throw e
-            midStreamRenewAttempts++
             val resumePosition = spec.position + bytesReadInCurrentOpen
-            val url = (activeUri ?: spec.uri).toString()
-            Log.w(TAG, "Mid-stream read drop at byte $resumePosition (attempt $midStreamRenewAttempts). Reopening seamlessly...")
-            runCatching { upstream.close() }
-            val freshUrl = runCatching { renewStreamUrl(url) }.getOrNull()
-            val targetUri = if (!freshUrl.isNullOrBlank()) Uri.parse(freshUrl) else (activeUri ?: spec.uri)
-            activeUri = targetUri
+            val originalUri = activeUri ?: spec.uri
+            val url = originalUri.toString()
             val remainingLength = if (spec.length != androidx.media3.common.C.LENGTH_UNSET.toLong()) {
                 (spec.length - bytesReadInCurrentOpen).coerceAtLeast(0L)
             } else {
                 androidx.media3.common.C.LENGTH_UNSET.toLong()
             }
+
+            // First attempt: reopen the SAME activeUri at resumePosition without excluding clients or renewing URL.
+            var shouldRenew = (e as? HttpDataSource.InvalidResponseCodeException)?.responseCode in setOf(403, 410)
+            if (!shouldRenew && sameUrlReadAttempts < 1) {
+                sameUrlReadAttempts++
+                Log.w(TAG, "Mid-stream read drop at byte $resumePosition. Reopening same URL first...")
+                runCatching { upstream.close() }
+                val sameUrlSpec = spec.buildUpon()
+                    .setUri(originalUri)
+                    .setPosition(resumePosition)
+                    .setLength(remainingLength)
+                    .build()
+                try {
+                    upstream.open(sameUrlSpec)
+                    val retryRead = upstream.read(buffer, offset, length)
+                    if (retryRead > 0) {
+                        bytesReadInCurrentOpen += retryRead
+                    }
+                    return retryRead
+                } catch (reopenError: java.io.IOException) {
+                    if (reopenError is HttpDataSource.CleartextNotPermittedException ||
+                        reopenError is InterruptedIOException ||
+                        reopenError.cause is InterruptedIOException
+                    ) {
+                        throw reopenError
+                    }
+                    Log.w(TAG, "Same-URL reopen failed at byte $resumePosition (${reopenError.message}); escalating to URL renewal")
+                    shouldRenew = true
+                }
+            }
+
+            midStreamRenewAttempts++
+            Log.w(TAG, "Mid-stream read drop at byte $resumePosition (renewal attempt $midStreamRenewAttempts). Renewing URL...")
+            runCatching { upstream.close() }
+            val freshUrl = runCatching { renewStreamUrl(url) }.getOrNull()
+            if (freshUrl.isNullOrBlank()) {
+                throw e
+            }
+            if (com.myplayer.app.data.preferences.StudioRuntimeBridge.hasStreamItagChanged(url, freshUrl)) {
+                Log.w(TAG, "Renewed stream itag changed mid-stream; aborting byte splice for clean MediaItem switch")
+                throw HttpDataSource.InvalidResponseCodeException(
+                    403,
+                    "Stream itag changed during renewal",
+                    null,
+                    emptyMap(),
+                    spec,
+                    ByteArray(0)
+                )
+            }
+            val targetUri = Uri.parse(freshUrl)
+            activeUri = targetUri
+            sameUrlReadAttempts = 0
             val resumedSpec = spec.buildUpon()
                 .setUri(targetUri)
                 .setPosition(resumePosition)

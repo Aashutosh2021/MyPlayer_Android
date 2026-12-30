@@ -371,7 +371,11 @@ class AudioOutputRouterManager @Inject constructor(
         }
 
     val shouldHandleStandardAudioFocus: Boolean
-        get() = if (!MULTI_OUTPUT_ENABLED) true else !_state.value.ignoreAudioFocus
+        get() = when {
+            com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.ignoreAudioFocus -> false
+            !MULTI_OUTPUT_ENABLED -> true
+            else -> !_state.value.ignoreAudioFocus
+        }
 
     private val debouncedCallbackRefreshRunnable = Runnable {
         refreshConnectedDevicesAndApplyRouting(forceReapply = false, attemptSystemTransfer = true, userInitiated = false)
@@ -837,7 +841,9 @@ class AudioOutputRouterManager @Inject constructor(
         )
         runOnMainImmediate {
             runCatching {
-                auxPlayer.setHandleAudioBecomingNoisy(!current.ignoreAudioFocus)
+                val effectiveIgnoreFocus = current.ignoreAudioFocus ||
+                    com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.ignoreAudioFocus
+                auxPlayer.setHandleAudioBecomingNoisy(!effectiveIgnoreFocus)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                     if (resolvedRawInfo != null || !BitPerfectUsbController.isDirectUsbRoutingActive) {
                         auxPlayer.setPreferredAudioDevice(resolvedRawInfo)
@@ -1372,19 +1378,21 @@ class AudioOutputRouterManager @Inject constructor(
         runOnMainImmediate {
             val player = attachedPlayer
             if (player != null) {
+                val effectiveIgnoreFocus = current.ignoreAudioFocus ||
+                    com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.ignoreAudioFocus
                 val playerChanged = (lastAppliedPlayer !== player)
-                val focusChanged = (lastAppliedIgnoreFocus != current.ignoreAudioFocus)
+                val focusChanged = (lastAppliedIgnoreFocus != effectiveIgnoreFocus)
                 val deviceChanged = (lastAppliedDeviceId != targetDeviceId)
 
                 if (playerChanged || focusChanged) {
                     runCatching {
-                        player.setAudioAttributes(baseAudioAttributes, /* handleAudioFocus = */ !current.ignoreAudioFocus)
-                        player.setHandleAudioBecomingNoisy(!current.ignoreAudioFocus)
+                        player.setAudioAttributes(baseAudioAttributes, /* handleAudioFocus = */ !effectiveIgnoreFocus)
+                        player.setHandleAudioBecomingNoisy(!effectiveIgnoreFocus)
                         for (aux in auxiliaryPlayers) {
-                            runCatching { aux.setHandleAudioBecomingNoisy(!current.ignoreAudioFocus) }
+                            runCatching { aux.setHandleAudioBecomingNoisy(!effectiveIgnoreFocus) }
                         }
-                        lastAppliedIgnoreFocus = current.ignoreAudioFocus
-                        Log.d(TAG, "Applied handleAudioFocus=${!current.ignoreAudioFocus}")
+                        lastAppliedIgnoreFocus = effectiveIgnoreFocus
+                        Log.d(TAG, "Applied handleAudioFocus=${!effectiveIgnoreFocus}")
                     }.onFailure { e ->
                         Log.w(TAG, "Error updating AudioAttributes: ${e.message}")
                     }

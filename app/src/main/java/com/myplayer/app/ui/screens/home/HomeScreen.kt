@@ -61,6 +61,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.LocalFireDepartment
@@ -72,6 +73,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -117,7 +119,11 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.myplayer.app.R
 import com.myplayer.app.data.local.entity.SongEntity
+import com.myplayer.app.data.preferences.StudioGridSize
+import com.myplayer.app.data.preferences.StudioQuickPicksMode
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
 import com.myplayer.app.data.recommendation.model.RecommendationSong
+import com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter
 import com.myplayer.app.ui.common.AlbumArtImage
 import com.myplayer.app.ui.opentune.OpenTuneDaylistHeroCard
 import com.myplayer.app.ui.opentune.OpenTuneMadeForYouMixesShelf
@@ -156,19 +162,125 @@ fun HomeScreen(
         OpenTuneUiPrefs.load(context)
     }
 
-    val recentSongs by viewModel.recentSongs.collectAsStateWithLifecycle()
-    val mostPlayed by viewModel.mostPlayed.collectAsStateWithLifecycle()
-    val favoriteSongs by viewModel.favoriteSongs.collectAsStateWithLifecycle()
-    val allSongs by viewModel.allSongs.collectAsStateWithLifecycle()
+    val studioSnap = StudioRuntimeBridge.snapshot
+    val topLimit = studioSnap.topSize.coerceIn(10, 500)
+    val isSmallGrid = studioSnap.gridSize == StudioGridSize.SMALL
+    val hiddenSongIds = studioSnap.hiddenSongIds
+    val blockedArtists = studioSnap.blockedArtists
+    val hideExplicit = studioSnap.hideExplicit
+    val hideVideoSongs = studioSnap.hideVideoSongs
+    val hideYoutubeShorts = studioSnap.hideYoutubeShorts
+
+    val rawRecentSongs by viewModel.recentSongs.collectAsStateWithLifecycle()
+    val rawMostPlayed by viewModel.mostPlayed.collectAsStateWithLifecycle()
+    val rawFavoriteSongs by viewModel.favoriteSongs.collectAsStateWithLifecycle()
+    val rawAllSongs by viewModel.allSongs.collectAsStateWithLifecycle()
+    val rawDeviceLocalSongs by viewModel.deviceLocalSongs.collectAsStateWithLifecycle()
     val currentSong by viewModel.currentSong.collectAsStateWithLifecycle()
     val userName by viewModel.userName.collectAsStateWithLifecycle()
-    val recommendations by viewModel.recommendations.collectAsStateWithLifecycle()
-    val hotlistSongs by viewModel.hotlistSongs.collectAsStateWithLifecycle()
+    val rawRecommendations by viewModel.recommendations.collectAsStateWithLifecycle()
+    val rawHotlistSongs by viewModel.hotlistSongs.collectAsStateWithLifecycle()
     val isLoadingRecommendations by viewModel.isLoadingRecommendations.collectAsStateWithLifecycle()
     val feedGeneration by viewModel.feedGeneration.collectAsStateWithLifecycle()
 
-    val popularPool = remember(mostPlayed, recentSongs, allSongs) {
-        (mostPlayed.ifEmpty { recentSongs.ifEmpty { allSongs } }).take(8)
+    val recentSongs = remember(rawRecentSongs, hiddenSongIds, blockedArtists, hideExplicit, hideVideoSongs, hideYoutubeShorts) {
+        rawRecentSongs.filter { s ->
+            !StudioRuntimeBridge.isTrackBlocked(
+                id = s.videoId ?: s.id,
+                artist = s.artist,
+                durationSec = if (s.duration > 0L) (s.duration / 1000L).toInt() else null,
+                state = studioSnap
+            )
+        }
+    }
+    val mostPlayed = remember(rawMostPlayed, hiddenSongIds, blockedArtists, hideExplicit, hideVideoSongs, hideYoutubeShorts, topLimit) {
+        rawMostPlayed.filter { s ->
+            !StudioRuntimeBridge.isTrackBlocked(
+                id = s.videoId ?: s.id,
+                artist = s.artist,
+                durationSec = if (s.duration > 0L) (s.duration / 1000L).toInt() else null,
+                state = studioSnap
+            )
+        }.take(topLimit)
+    }
+    val favoriteSongs = remember(rawFavoriteSongs, hiddenSongIds, blockedArtists, hideExplicit, hideVideoSongs, hideYoutubeShorts) {
+        rawFavoriteSongs.filter { s ->
+            !StudioRuntimeBridge.isTrackBlocked(
+                id = s.videoId ?: s.id,
+                artist = s.artist,
+                durationSec = if (s.duration > 0L) (s.duration / 1000L).toInt() else null,
+                state = studioSnap
+            )
+        }
+    }
+    val allSongs = remember(rawAllSongs, hiddenSongIds, blockedArtists, hideExplicit, hideVideoSongs, hideYoutubeShorts) {
+        rawAllSongs.filter { s ->
+            !StudioRuntimeBridge.isTrackBlocked(
+                id = s.videoId ?: s.id,
+                artist = s.artist,
+                durationSec = if (s.duration > 0L) (s.duration / 1000L).toInt() else null,
+                state = studioSnap
+            )
+        }
+    }
+    val deviceLocalSongs = remember(rawDeviceLocalSongs, hiddenSongIds, blockedArtists, hideExplicit, hideVideoSongs, hideYoutubeShorts) {
+        rawDeviceLocalSongs.filter { s ->
+            !StudioRuntimeBridge.isTrackBlocked(
+                id = s.videoId ?: s.id,
+                artist = s.artist,
+                durationSec = if (s.duration > 0L) (s.duration / 1000L).toInt() else null,
+                state = studioSnap
+            )
+        }
+    }
+    val recommendations = remember(rawRecommendations, hiddenSongIds, blockedArtists, hideExplicit, hideVideoSongs, hideYoutubeShorts, topLimit) {
+        rawRecommendations.filter { r ->
+            !StudioRuntimeBridge.isTrackBlocked(
+                id = r.videoId,
+                artist = r.artist,
+                isExplicit = r.metadata["isExplicit"] == "true",
+                isVideo = r.metadata["isVideo"] == "true",
+                durationSec = if (r.durationMs > 0L) (r.durationMs / 1000L).toInt() else null,
+                state = studioSnap
+            )
+        }.take(topLimit)
+    }
+    val hotlistSongs = remember(rawHotlistSongs, hiddenSongIds, blockedArtists, hideExplicit, hideVideoSongs, hideYoutubeShorts, topLimit) {
+        rawHotlistSongs.filter { r ->
+            !StudioRuntimeBridge.isTrackBlocked(
+                id = r.videoId,
+                artist = r.artist,
+                isExplicit = r.metadata["isExplicit"] == "true",
+                isVideo = r.metadata["isVideo"] == "true",
+                durationSec = if (r.durationMs > 0L) (r.durationMs / 1000L).toInt() else null,
+                state = studioSnap
+            )
+        }.take(topLimit)
+    }
+
+    val offlineHomePool = remember(
+        recentSongs,
+        allSongs,
+        deviceLocalSongs,
+        studioSnap.offlineHomeCached,
+        studioSnap.offlineHomeDownloaded,
+        studioSnap.offlineHomeDevice
+    ) {
+        buildList {
+            if (studioSnap.offlineHomeCached) {
+                addAll(recentSongs.filter { it.path.startsWith("online://") || it.album.equals("Online", ignoreCase = true) })
+            }
+            if (studioSnap.offlineHomeDownloaded) {
+                addAll(allSongs)
+            }
+            if (studioSnap.offlineHomeDevice) {
+                addAll(deviceLocalSongs)
+            }
+        }.distinctBy { it.id }
+    }
+
+    val popularPool = remember(mostPlayed, recentSongs, offlineHomePool) {
+        (mostPlayed.ifEmpty { recentSongs.ifEmpty { offlineHomePool } }).take(8)
     }
 
     val showTasteOnboarding by viewModel.showTasteOnboarding.collectAsStateWithLifecycle()
@@ -210,7 +322,17 @@ fun HomeScreen(
     BackHandler(enabled = selectedCategory != "All") {
         viewModel.selectCategory("All")
     }
-    val displayedDownloadedSongs by viewModel.displayedDownloadedSongs.collectAsStateWithLifecycle()
+    val rawDisplayedDownloadedSongs by viewModel.displayedDownloadedSongs.collectAsStateWithLifecycle()
+    val displayedDownloadedSongs = remember(rawDisplayedDownloadedSongs, hiddenSongIds, blockedArtists, hideExplicit, hideVideoSongs, hideYoutubeShorts) {
+        rawDisplayedDownloadedSongs.filter { s ->
+            !StudioRuntimeBridge.isTrackBlocked(
+                id = s.videoId ?: s.id,
+                artist = s.artist,
+                durationSec = if (s.duration > 0L) (s.duration / 1000L).toInt() else null,
+                state = studioSnap
+            )
+        }
+    }
     val categories = remember {
         listOf(
             "All",
@@ -412,8 +534,38 @@ fun HomeScreen(
         )
     }
 
-    val jumpBackInSongs = remember(popularPool, recentSongs, allSongs) {
-        (recentSongs.ifEmpty { popularPool.ifEmpty { allSongs } }).take(8)
+    val jumpBackInSongs = remember(offlineHomePool, popularPool, studioSnap.offlineHomeCached, studioSnap.offlineHomeDownloaded, studioSnap.offlineHomeDevice) {
+        if (!studioSnap.offlineHomeCached && !studioSnap.offlineHomeDownloaded && !studioSnap.offlineHomeDevice) {
+            emptyList()
+        } else {
+            (offlineHomePool.ifEmpty { popularPool }).take(8)
+        }
+    }
+
+    val useLastListen = studioSnap.quickPicksMode == StudioQuickPicksMode.LAST_LISTEN && recentSongs.isNotEmpty()
+    val quickPicksSource = remember(useLastListen, recentSongs, recommendations) {
+        if (useLastListen) {
+            recentSongs.take(20).map { s ->
+                RecommendationSong(
+                    videoId = s.videoId ?: s.id,
+                    title = s.title,
+                    artist = s.artist,
+                    album = s.album,
+                    durationMs = s.duration,
+                    thumbnailUrl = s.albumArt.orEmpty()
+                )
+            }
+        } else {
+            recommendations
+        }
+    }
+    val orderedSectionIds = remember(studioSnap.randomizeHomeOrder, feedGeneration) {
+        val base = listOf("speed_dial", "daylist", "dev_playlist", "quick_picks", "mixes", "jump_back_in")
+        if (studioSnap.randomizeHomeOrder) {
+            base.shuffled(kotlin.random.Random(feedGeneration.toLong() + 17L))
+        } else {
+            base
+        }
     }
 
     PullToRefreshBox(
@@ -456,12 +608,25 @@ fun HomeScreen(
                         modifier = Modifier.size(42.dp)
                     )
                     Column {
-                        if (com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.showHomeGreeting) {
-                            Text(
-                                text = greeting,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                        if (studioSnap.showHomeGreeting) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text(
+                                    text = greeting,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                if (studioSnap.festivalTouches) {
+                                    Icon(
+                                        imageVector = Icons.Filled.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = Color(0xFFF59E0B),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
                         }
                         Text(
                             text = userName.ifBlank { "MyPlayer" },
@@ -473,12 +638,44 @@ fun HomeScreen(
                     }
                 }
 
-                // Right Action Glass Buttons: Shazam Recognize | Theme | Settings
+                // Right Action Glass Buttons: Listen Together | Shazam Recognize | Refresh | Theme
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val isLiquidGlassTop = ThemeState.isLiquidGlassTheme
+                    if (studioSnap.listenTogetherInTopBar) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .then(
+                                    if (isLiquidGlassTop) {
+                                        Modifier.liquidGlassSurface(
+                                            borderRadius = 20.dp,
+                                            shape = CircleShape,
+                                            tintColor = Color(0x4D0C1710),
+                                            refractionStrength = 1.25f,
+                                            dispersionStrength = 1.20f,
+                                            elevation = 12.dp
+                                        )
+                                    } else {
+                                        Modifier
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                            .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
+                                    }
+                                )
+                                .clickable { MyPlayerDeepLinkRouter.dispatch("myplayer://syncplay") },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Groups,
+                                contentDescription = "Listen together",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
                     // 1. Shazam Recognize ("What's this song?") - debug only
                     if (com.myplayer.app.BuildConfig.DEBUG) {
                         Box(
@@ -586,6 +783,44 @@ fun HomeScreen(
                             )
                         }
                     }                    
+                }
+            }
+        }
+
+        // ── Studio Home Search Bar ───────────────────────────────────────────
+        if (studioSnap.showHomeSearchBar) {
+            item(key = "home_search_bar") {
+                val searchShape = themeShape(24.dp)
+                val isLiquidGlassSearch = ThemeState.isLiquidGlassTheme
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 4.dp)
+                        .liquidGlassIfActive(borderRadius = 24.dp, shape = searchShape)
+                        .clip(searchShape)
+                        .background(if (isLiquidGlassSearch) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .then(
+                            if (isLiquidGlassSearch) Modifier
+                            else Modifier.border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), searchShape)
+                        )
+                        .clickable { MyPlayerDeepLinkRouter.dispatch("myplayer://search") }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Search,
+                        contentDescription = "Search",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = "Search songs, artists, albums...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -770,131 +1005,200 @@ fun HomeScreen(
         }
 
         if (selectedCategory == "All") {
-            // ── 1. OpenTune Speed Dial (3x3 Paged Square Grid) ───────────────
-            if (OpenTuneUiPrefs.showSpeedDialOnHome && speedDialItems.isNotEmpty()) {
-                item(key = "opentune_speed_dial") {
-                    OpenTuneSpeedDialSection(
-                        items = speedDialItems,
-                        userName = userName,
-                        onOpenAll = { showSpeedDialAll = true },
-                        isRefreshing = isLoadingRecommendations,
-                        onRefresh = { viewModel.refreshHomeFeed() }
-                    )
-                }
-            }
-
-            // ── 2. OpenTune Daylist Hero Banner ──────────────────────────────
-            if (OpenTuneUiPrefs.showDaylistOnHome && recommendations.isNotEmpty()) {
-                item(key = "opentune_daylist_hero") {
-                    OpenTuneDaylistHeroCard(
-                        songs = recommendations,
-                        onPlayMix = {
-                            viewModel.playRecommendedSongs(recommendations, 0)
-                            onNavigateToNowPlaying()
-                        }
-                    )
-                }
-            }
-
-            // ── 2.5. Live Developer's Playlist (Vercel /api/developer-playlist) ──
-            if (devPlaylist != null || isDevPlaylistLoading) {
-                item(key = "developer_playlist_section") {
-                    DeveloperPlaylistHomeSection(
-                        playlist = devPlaylist,
-                        isLoading = isDevPlaylistLoading,
-                        onPlayTrack = { songs, idx ->
-                            viewModel.playDeveloperPlaylist(songs, idx)
-                            onNavigateToNowPlaying()
-                        },
-                        onOpenAll = { showDevPlaylistSheet = true },
-                        onRefresh = { MyPlayerDeveloperPlaylistManager.fetchIfNeeded(context, force = true) }
-                    )
-                }
-            }
-
-            // ── 3. OpenTune Quick Picks (4-Row Horizontal Pager) ─────────────
-            if (OpenTuneUiPrefs.showQuickPicksOnHome && recommendations.isNotEmpty()) {
-                item(key = "opentune_quick_picks") {
-                    OpenTuneQuickPicksSection(
-                        songs = recommendations,
-                        currentPlayingId = currentSong?.videoId ?: currentSong?.id,
-                        onPlaySongAt = { index ->
-                            viewModel.playRecommendedSongs(recommendations, index)
-                            onNavigateToNowPlaying()
-                        },
-                        onOpenRecents = { showRecentsSheet = true },
-                        onPlayAll = {
-                            viewModel.playRecommendedSongs(recommendations, 0)
-                            onNavigateToNowPlaying()
-                        }
-                    )
-                }
-            }
-
-            // ── 4. OpenTune "Made For You Today" Mixes Shelf ─────────────────
-            if (OpenTuneUiPrefs.showMixesOnHome && (recommendations.isNotEmpty() || hotlistSongs.isNotEmpty())) {
-                item(key = "opentune_made_for_you_mixes") {
-                    OpenTuneMadeForYouMixesShelf(
-                        recommendations = recommendations,
-                        hotlistSongs = hotlistSongs,
-                        onPlayMix = { mixSongs ->
-                            viewModel.playRecommendedSongs(mixSongs, 0)
-                            onNavigateToNowPlaying()
-                        }
-                    )
-                }
-            }
-
-            // ── 5. MyPlayer Preserved: Jump Back In (Horizontal Scroll) ──────
-            if (jumpBackInSongs.isNotEmpty()) {
-                item(key = "jump_back_in_header") {
-                    val isCrimsonJbi = ThemeState.isCrimsonTheme
+            if (studioSnap.showWrappedCard) {
+                item(key = "studio_wrapped_card") {
+                    val cardShape = themeShape(22.dp)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .crimsonPosterBand(4, topBorder = true, bottomBorder = false)
-                            .padding(horizontal = 20.dp, vertical = if (isCrimsonJbi) 12.dp else 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 20.dp, vertical = 8.dp)
+                            .clip(cardShape)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(Color(0xFF5E1C5C), Color(0xFF15558A))
+                                )
+                            )
+                            .clickable { MyPlayerDeepLinkRouter.dispatch("myplayer://library/replay") }
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = "Jump Back In",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = if (isCrimsonJbi) FontWeight.ExtraBold else FontWeight.Bold
-                            ),
-                            color = if (isCrimsonJbi) Color.White else MaterialTheme.colorScheme.onSurface
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "YOUR REPLAY & WRAPPED",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.2.sp
+                                ),
+                                color = Color.White.copy(alpha = 0.82f)
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = "See your top tracks & listening stats",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = Color.White
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Filled.AutoAwesome,
+                            contentDescription = null,
+                            tint = Color(0xFFF59E0B),
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                 }
+            }
 
-                item(key = "jump_back_in_row") {
-                    val isCrimsonJbi = ThemeState.isCrimsonTheme
-                    val jumpBackInListState = rememberLazyListState()
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .crimsonPosterBand(4, topBorder = false, bottomBorder = true)
-                    ) {
-                        LazyRow(
-                            state = jumpBackInListState,
-                            contentPadding = PaddingValues(horizontal = 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            modifier = Modifier.padding(vertical = if (isCrimsonJbi) 12.dp else 8.dp)
-                        ) {
-                            itemsIndexed(jumpBackInSongs, key = { index, song -> "jbi_${song.id}_$index" }) { index, song ->
-                                JumpBackInCard(
-                                    song = song,
-                                    isPlaying = currentSong?.id == song.id,
-                                    posterBlockIndex = index,
-                                    modifier = Modifier.carouselSlidePop(jumpBackInListState, index),
-                                    onClick = {
-                                        viewModel.playSong(jumpBackInSongs, index)
+            for (sectionId in orderedSectionIds) {
+                when (sectionId) {
+                    "speed_dial" -> {
+                        // ── 1. Speed Dial (3x3 Paged Square Grid) ───────────────
+                        if (OpenTuneUiPrefs.showSpeedDialOnHome && speedDialItems.isNotEmpty()) {
+                            item(key = "opentune_speed_dial") {
+                                OpenTuneSpeedDialSection(
+                                    items = speedDialItems,
+                                    userName = userName,
+                                    onOpenAll = { showSpeedDialAll = true },
+                                    isRefreshing = isLoadingRecommendations,
+                                    onRefresh = { viewModel.refreshHomeFeed() }
+                                )
+                            }
+                        }
+                    }
+
+                    "daylist" -> {
+                        // ── 2. Daylist Hero Banner ──────────────────────────────
+                        if (OpenTuneUiPrefs.showDaylistOnHome && recommendations.isNotEmpty()) {
+                            item(key = "opentune_daylist_hero") {
+                                OpenTuneDaylistHeroCard(
+                                    songs = recommendations,
+                                    onPlayMix = {
+                                        viewModel.playRecommendedSongs(recommendations, 0)
                                         onNavigateToNowPlaying()
                                     }
                                 )
                             }
                         }
-                        Spacer(Modifier.height(10.dp))
+                    }
+
+                    "dev_playlist" -> {
+                        // ── 2.5. Live Developer's Playlist (Vercel /api/developer-playlist) ──
+                        if (devPlaylist != null || isDevPlaylistLoading) {
+                            item(key = "developer_playlist_section") {
+                                DeveloperPlaylistHomeSection(
+                                    playlist = devPlaylist,
+                                    isLoading = isDevPlaylistLoading,
+                                    onPlayTrack = { songs, idx ->
+                                        viewModel.playDeveloperPlaylist(songs, idx)
+                                        onNavigateToNowPlaying()
+                                    },
+                                    onOpenAll = { showDevPlaylistSheet = true },
+                                    onRefresh = { MyPlayerDeveloperPlaylistManager.fetchIfNeeded(context, force = true) }
+                                )
+                            }
+                        }
+                    }
+
+                    "quick_picks" -> {
+                        // ── 3. Quick Picks / Last Listen (4-Row Horizontal Pager) ──
+                        if (OpenTuneUiPrefs.showQuickPicksOnHome && quickPicksSource.isNotEmpty()) {
+                            item(key = "opentune_quick_picks") {
+                                OpenTuneQuickPicksSection(
+                                    songs = quickPicksSource,
+                                    currentPlayingId = currentSong?.videoId ?: currentSong?.id,
+                                    onPlaySongAt = { index ->
+                                        if (useLastListen) {
+                                            viewModel.playSong(recentSongs.take(20), index)
+                                        } else {
+                                            viewModel.playRecommendedSongs(recommendations, index)
+                                        }
+                                        onNavigateToNowPlaying()
+                                    },
+                                    onOpenRecents = { showRecentsSheet = true },
+                                    onPlayAll = {
+                                        if (useLastListen) {
+                                            viewModel.playSong(recentSongs.take(20), 0)
+                                        } else {
+                                            viewModel.playRecommendedSongs(recommendations, 0)
+                                        }
+                                        onNavigateToNowPlaying()
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    "mixes" -> {
+                        // ── 4. "Made For You Today" Mixes Shelf ─────────────────
+                        if (OpenTuneUiPrefs.showMixesOnHome && (recommendations.isNotEmpty() || hotlistSongs.isNotEmpty())) {
+                            item(key = "opentune_made_for_you_mixes") {
+                                OpenTuneMadeForYouMixesShelf(
+                                    recommendations = recommendations,
+                                    hotlistSongs = hotlistSongs,
+                                    onPlayMix = { mixSongs ->
+                                        viewModel.playRecommendedSongs(mixSongs, 0)
+                                        onNavigateToNowPlaying()
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    "jump_back_in" -> {
+                        // ── 5. MyPlayer Preserved: Jump Back In (Horizontal Scroll) ──────
+                        if (jumpBackInSongs.isNotEmpty()) {
+                            item(key = "jump_back_in_header") {
+                                val isCrimsonJbi = ThemeState.isCrimsonTheme
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .crimsonPosterBand(4, topBorder = true, bottomBorder = false)
+                                        .padding(horizontal = 20.dp, vertical = if (isCrimsonJbi) 12.dp else 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Jump Back In",
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontWeight = if (isCrimsonJbi) FontWeight.ExtraBold else FontWeight.Bold
+                                        ),
+                                        color = if (isCrimsonJbi) Color.White else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+
+                            item(key = "jump_back_in_row") {
+                                val isCrimsonJbi = ThemeState.isCrimsonTheme
+                                val jumpBackInListState = rememberLazyListState()
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .crimsonPosterBand(4, topBorder = false, bottomBorder = true)
+                                ) {
+                                    LazyRow(
+                                        state = jumpBackInListState,
+                                        contentPadding = PaddingValues(horizontal = 20.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(if (isSmallGrid) 12.dp else 16.dp),
+                                        modifier = Modifier.padding(vertical = if (isCrimsonJbi) 12.dp else 8.dp)
+                                    ) {
+                                        itemsIndexed(jumpBackInSongs, key = { index, song -> "jbi_${song.id}_$index" }) { index, song ->
+                                            JumpBackInCard(
+                                                song = song,
+                                                isPlaying = currentSong?.id == song.id,
+                                                posterBlockIndex = index,
+                                                compact = isSmallGrid,
+                                                modifier = Modifier.carouselSlidePop(jumpBackInListState, index),
+                                                onClick = {
+                                                    viewModel.playSong(jumpBackInSongs, index)
+                                                    onNavigateToNowPlaying()
+                                                }
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(10.dp))
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1110,13 +1414,14 @@ fun HomeScreen(
                     LazyRow(
                         state = downloadedState,
                         contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (isSmallGrid) 12.dp else 16.dp),
                         modifier = Modifier.padding(vertical = 10.dp)
                     ) {
                         itemsIndexed(displayedDownloadedSongs, key = { index, song -> "dl_${song.id}_$index" }) { index, song ->
                             PopularSongCard(
                                 song = song,
                                 isPlaying = currentSong?.id == song.id,
+                                compact = isSmallGrid,
                                 modifier = Modifier.carouselSlidePop(downloadedState, index),
                                 onClick = {
                                     viewModel.playSong(displayedDownloadedSongs, index)
@@ -1220,13 +1525,14 @@ fun HomeScreen(
                 LazyRow(
                     state = catRecoState,
                     contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    horizontalArrangement = Arrangement.spacedBy(if (isSmallGrid) 12.dp else 16.dp)
                 ) {
                     if (recommendations.isNotEmpty()) {
                         itemsIndexed(recommendations.take(10), key = { index, reco -> "${reco.videoId}_$index" }) { index, reco ->
                             RecommendedSongCard(
                                 song = reco,
                                 isPlaying = currentSong?.videoId == reco.videoId || currentSong?.id == reco.videoId,
+                                compact = isSmallGrid,
                                 modifier = Modifier.carouselSlidePop(catRecoState, index),
                                 onClick = {
                                     viewModel.playCategoryRecommendations(recommendations, index, selectedCategory)
@@ -1236,7 +1542,7 @@ fun HomeScreen(
                         }
                     } else {
                         items(4) {
-                            RecommendationPlaceholderCard()
+                            RecommendationPlaceholderCard(compact = isSmallGrid)
                         }
                     }
                 }
@@ -1285,10 +1591,12 @@ fun HomeScreen(
 }
 
 @Composable
-private fun RecommendationPlaceholderCard() {
+private fun RecommendationPlaceholderCard(compact: Boolean = false) {
+    val cardW = if (compact) 126.dp else 156.dp
+    val artS = if (compact) 102.dp else 132.dp
     Box(
         modifier = Modifier
-            .width(156.dp)
+            .width(cardW)
             .liquidGlassIfActive(borderRadius = 20.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surface)
@@ -1301,7 +1609,7 @@ private fun RecommendationPlaceholderCard() {
         Column {
             Box(
                 modifier = Modifier
-                    .size(132.dp)
+                    .size(artS)
                     .clip(RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
             )
@@ -1329,13 +1637,16 @@ private fun RecommendationPlaceholderCard() {
 private fun RecommendedSongCard(
     song: RecommendationSong,
     isPlaying: Boolean,
+    compact: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val isLiquidGlass = ThemeState.isLiquidGlassTheme
+    val cardW = if (compact) 126.dp else 156.dp
+    val artS = if (compact) 102.dp else 132.dp
     Box(
         modifier = modifier
-            .width(156.dp)
+            .width(cardW)
             .liquidGlassIfActive(
                 borderRadius = 20.dp,
                 tintColor = if (isPlaying) ThemeState.liquidGlassBackdrop.primaryAccent.copy(alpha = 0.24f) else Color(0x520B150E)
@@ -1358,7 +1669,7 @@ private fun RecommendedSongCard(
         Column {
             Box(
                 modifier = Modifier
-                    .size(132.dp)
+                    .size(artS)
                     .clip(RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerLow),
                 contentAlignment = Alignment.Center
@@ -1367,7 +1678,7 @@ private fun RecommendedSongCard(
                     uri = song.thumbnailUrl,
                     title = song.title,
                     artist = song.artist,
-                    size = 132.dp,
+                    size = artS,
                     shape = RoundedCornerShape(14.dp),
                     iconSize = 44.dp
                 )
@@ -1491,13 +1802,16 @@ private fun DarkRecommendationListItem(
 private fun PopularSongCard(
     song: SongEntity,
     isPlaying: Boolean,
+    compact: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val isLiquidGlass = ThemeState.isLiquidGlassTheme
+    val cardW = if (compact) 126.dp else 156.dp
+    val artS = if (compact) 102.dp else 132.dp
     Box(
         modifier = modifier
-            .width(156.dp)
+            .width(cardW)
             .liquidGlassIfActive(
                 borderRadius = 20.dp,
                 tintColor = if (isPlaying) ThemeState.liquidGlassBackdrop.primaryAccent.copy(alpha = 0.24f) else Color(0x520B150E)
@@ -1520,7 +1834,7 @@ private fun PopularSongCard(
         Column {
             Box(
                 modifier = Modifier
-                    .size(132.dp)
+                    .size(artS)
                     .clip(RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerLow),
                 contentAlignment = Alignment.Center
@@ -1529,7 +1843,7 @@ private fun PopularSongCard(
                     uri = song.albumArt,
                     title = song.title,
                     artist = song.artist,
-                    size = 132.dp,
+                    size = artS,
                     shape = RoundedCornerShape(14.dp),
                     iconSize = 44.dp
                 )
@@ -1648,6 +1962,7 @@ private fun JumpBackInCard(
     song: SongEntity,
     isPlaying: Boolean,
     posterBlockIndex: Int = 0,
+    compact: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -1656,14 +1971,15 @@ private fun JumpBackInCard(
     val cardShape = themeShape(16.dp)
     val playShape = themeCircleOrSquare()
     val badgeShape = themeShape(12.dp)
+    val jbiSize = if (compact) 118.dp else 144.dp
     Column(
         modifier = modifier
-            .width(144.dp)
+            .width(jbiSize)
             .bouncyPopClick(onClick = onClick)
     ) {
         Box(
             modifier = Modifier
-                .size(144.dp)
+                .size(jbiSize)
                 .then(
                     if (isCrimson) {
                         Modifier.brutalistShadow(offsetX = 4.dp, offsetY = 4.dp, enabled = true)
@@ -1684,7 +2000,7 @@ private fun JumpBackInCard(
                 uri = song.albumArt,
                 title = song.title,
                 artist = song.artist,
-                size = 144.dp,
+                size = jbiSize,
                 shape = cardShape,
                 iconSize = 52.dp
             )

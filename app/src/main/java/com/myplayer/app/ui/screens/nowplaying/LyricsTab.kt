@@ -52,10 +52,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.myplayer.app.R
 import com.myplayer.app.data.lyrics.DetectedScript
 import com.myplayer.app.data.lyrics.LyricsScript
+import com.myplayer.app.data.lyrics.RichLyricLine
+import com.myplayer.app.data.preferences.StudioLyricsAnimStyle
+import com.myplayer.app.data.preferences.StudioLyricsPosition
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
 import com.myplayer.app.ui.myplayer.MyPlayerAccentGreen
 import com.myplayer.app.ui.myplayer.MyPlayerAccentPurple
 import com.myplayer.app.ui.myplayer.rememberMyPlayerUiStateHolder
 import com.myplayer.app.ui.theme.*
+
+private val LEAKED_AGENT_TAG_REGEX = Regex("""\{agent:([^}]+)\}""", RegexOption.IGNORE_CASE)
+private val LEAKED_BG_TAG_REGEX = Regex("""\{bg\}""", RegexOption.IGNORE_CASE)
+private val LEAKED_LYRIC_META_REGEX = Regex("""\{(?:agent:[^}]+|bg)\}""", RegexOption.IGNORE_CASE)
+private val MULTI_SPACE_REGEX = Regex("""\s{2,}""")
+
+private fun cleanVisibleLyricText(raw: String): String =
+    LEAKED_LYRIC_META_REGEX.replace(raw, "").replace(MULTI_SPACE_REGEX, " ").trim()
 
 /**
  * Lyrics tab for NowPlayingScreen.
@@ -257,9 +269,9 @@ fun LyricsTab(
                 if (showShareSheet) {
                     val allLines = remember(lyricsState) {
                         if (lyricsState.syncedLines.isNotEmpty()) {
-                            lyricsState.syncedLines.map { it.second }.filter { it.isNotBlank() }
+                            lyricsState.syncedLines.map { cleanVisibleLyricText(it.second) }.filter { it.isNotBlank() }
                         } else {
-                            (lyricsState.result.plainLyrics ?: "").lines().filter { it.isNotBlank() }
+                            (lyricsState.result.plainLyrics ?: "").lines().map { cleanVisibleLyricText(it) }.filter { it.isNotBlank() }
                         }
                     }
                     val activeIdx = remember(lyricsState, effectivePositionMs.value) {
@@ -380,10 +392,15 @@ fun LyricsTab(
                             SyncedLyricsView(
                                 lines = lyricsState.syncedLines,
                                 positionMs = effectivePositionMs,
-                                onSeek = onSeek
+                                onSeek = onSeek,
+                                richLines = lyricsState.result.richLines,
+                                secondaryLines = lyricsState.secondaryLines
                             )
                         } else {
-                            PlainLyricsView(text = lyricsState.result.plainLyrics ?: "")
+                            PlainLyricsView(
+                                text = lyricsState.result.plainLyrics ?: "",
+                                secondaryLines = lyricsState.secondaryLines
+                            )
                         }
                     }
                 }
@@ -396,24 +413,62 @@ fun LyricsTab(
 private fun SyncedLyricsView(
     lines: List<Pair<Long, String>>,
     positionMs: State<Long>,
-    onSeek: (Long) -> Unit
+    onSeek: (Long) -> Unit,
+    richLines: List<RichLyricLine> = emptyList(),
+    secondaryLines: List<String?> = emptyList()
 ) {
     val isCrimson = ThemeState.isCrimsonTheme
     val isLiquidGlass = ThemeState.isLiquidGlassTheme
     val isDark = ThemeState.effectiveDarkMode
     val baseColor = if (isCrimson || isDark) Color.White else CharcoalPrimary
     val myplayerState = rememberMyPlayerUiStateHolder()
+    val studioSnap = StudioRuntimeBridge.snapshot
+    val isKaraoke = studioSnap.lyricsAnimStyle == StudioLyricsAnimStyle.KARAOKE
+    val baseAlign = when (studioSnap.lyricsPosition) {
+        StudioLyricsPosition.LEFT -> TextAlign.Start
+        StudioLyricsPosition.CENTER -> TextAlign.Center
+        StudioLyricsPosition.RIGHT -> TextAlign.End
+    }
+    val scaledFontSp = (studioSnap.lyricsTextSize * 0.48f).coerceIn(13f, 24f)
+    val activeFontSp = (scaledFontSp + 1.5f).sp
+    val baseFontSp = scaledFontSp.sp
+    val lyricLineHeightSp = (scaledFontSp * studioSnap.lyricsLineSpacing.coerceIn(1.1f, 1.85f)).sp
 
-    val infinite = rememberInfiniteTransition(label = "lyricsShaderAnim")
-    val shaderShift by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 520f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "lyricShaderShift"
-    )
+    val hasMultiAgent = remember(richLines, lines) {
+        val agents = HashSet<String>()
+        richLines.forEach { it.agent?.trim()?.lowercase()?.let(agents::add) }
+        if (agents.size < 2) {
+            lines.forEach { (_, raw) ->
+                LEAKED_AGENT_TAG_REGEX.find(raw)?.groupValues?.get(1)?.trim()?.lowercase()?.let(agents::add)
+            }
+        }
+        agents.contains("v2") || agents.size > 1
+    }
+
+    val richLinesByTime = remember(richLines) {
+        buildMap<Long, RichLyricLine>(richLines.size) {
+            richLines.forEach { putIfAbsent(it.timeMs, it) }
+        }
+    }
+
+    val shouldAnimateShader = studioSnap.lyricsGlowEffect &&
+        studioSnap.lyricsAnimStyle != StudioLyricsAnimStyle.KARAOKE &&
+        !isCrimson &&
+        myplayerState.lyricsShader
+    val shaderShiftState: State<Float>? = if (shouldAnimateShader) {
+        val infinite = rememberInfiniteTransition(label = "lyricsShaderAnim")
+        infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 520f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "lyricShaderShift"
+        )
+    } else {
+        null
+    }
 
     val activeIndexState = remember(lines) {
         derivedStateOf {
@@ -451,14 +506,50 @@ private fun SyncedLyricsView(
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        itemsIndexed(lines, key = { index, _ -> "synced_$index" }) { index, (timestampMs, lyricLine) ->
+        itemsIndexed(lines, key = { index, _ -> "synced_$index" }) { index, (timestampMs, rawLyricLine) ->
             val isActive = index == activeIndex
             val isPast = index < activeIndex
+            val richLine = richLines.getOrNull(index)?.takeIf { it.timeMs == timestampMs }
+                ?: richLinesByTime[timestampMs]
+            val leakedAgent = LEAKED_AGENT_TAG_REGEX.find(rawLyricLine)?.groupValues?.get(1)?.trim()?.lowercase()
+            val agent = richLine?.agent?.trim()?.lowercase() ?: leakedAgent
+            val isBgLine = richLine?.isBackground == true || LEAKED_BG_TAG_REGEX.containsMatchIn(rawLyricLine)
+            val displayLine = cleanVisibleLyricText(rawLyricLine)
+            val secondaryText = secondaryLines.getOrNull(index)?.let { cleanVisibleLyricText(it) }?.takeIf { it.isNotBlank() }
+
+            val lineAlign = if (studioSnap.respectAgentPositioning && hasMultiAgent) {
+                when {
+                    isBgLine -> TextAlign.Center
+                    agent == "v2" -> TextAlign.End
+                    agent == "v1" -> TextAlign.Start
+                    else -> baseAlign
+                }
+            } else {
+                baseAlign
+            }
+            val boxAlignment = when (lineAlign) {
+                TextAlign.Start -> Alignment.CenterStart
+                TextAlign.End -> Alignment.CenterEnd
+                else -> Alignment.Center
+            }
+            val columnAlignment = when (lineAlign) {
+                TextAlign.Start -> Alignment.Start
+                TextAlign.End -> Alignment.End
+                else -> Alignment.CenterHorizontally
+            }
 
             val scale by animateFloatAsState(
-                targetValue = if (isActive) 1.15f else 1f,
+                targetValue = when {
+                    !isActive -> 1f
+                    isKaraoke -> 1.12f
+                    else -> 1.05f
+                },
                 animationSpec = if (myplayerState.smoothAnimations) {
-                    spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
+                    if (isKaraoke) {
+                        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
+                    } else {
+                        tween(420)
+                    }
                 } else {
                     snap()
                 },
@@ -466,11 +557,11 @@ private fun SyncedLyricsView(
             )
             val color by animateColorAsState(
                 targetValue = when {
-                    isActive -> baseColor
-                    isPast -> baseColor.copy(alpha = 0.55f)
-                    else -> baseColor.copy(alpha = 0.35f)
+                    isActive -> baseColor.copy(alpha = if (isBgLine) 0.90f else 1f)
+                    isPast -> baseColor.copy(alpha = if (isBgLine) 0.42f else 0.55f)
+                    else -> baseColor.copy(alpha = if (isBgLine) 0.25f else 0.35f)
                 },
-                animationSpec = if (myplayerState.smoothAnimations) tween(300) else snap(),
+                animationSpec = if (myplayerState.smoothAnimations) tween(if (isKaraoke) 260 else 420) else snap(),
                 label = "lyricColor"
             )
 
@@ -500,7 +591,7 @@ private fun SyncedLyricsView(
                                 Modifier
                                     .clip(lyricBoxShape)
                                     .then(
-                                        if (!isCrimson && isActive && myplayerState.highQualityBloom) {
+                                        if (!isCrimson && isActive && myplayerState.highQualityBloom && studioSnap.lyricsGlowEffect) {
                                             Modifier.background(
                                                 Brush.horizontalGradient(
                                                     colors = listOf(
@@ -516,11 +607,13 @@ private fun SyncedLyricsView(
                             }
                         }
                     )
-                    .clickable { onSeek(timestampMs) }
+                    .then(
+                        if (studioSnap.lyricsClick) Modifier.clickable { onSeek(timestampMs) } else Modifier
+                    )
                     .padding(vertical = if ((isCrimson || isLiquidGlass) && isActive) 10.dp else 6.dp, horizontal = 14.dp),
-                contentAlignment = Alignment.Center
+                contentAlignment = boxAlignment
             ) {
-                val activeShadow = if (!isCrimson && isActive && myplayerState.highQualityBloom) {
+                val activeShadow = if (!isCrimson && isActive && myplayerState.highQualityBloom && studioSnap.lyricsGlowEffect) {
                     Shadow(
                         color = MyPlayerAccentGreen.copy(alpha = 0.72f),
                         offset = Offset.Zero,
@@ -528,90 +621,177 @@ private fun SyncedLyricsView(
                     )
                 } else null
 
-                val studioSnap = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
-                val lyricAlign = when (studioSnap.lyricsPosition) {
-                    com.myplayer.app.data.preferences.StudioLyricsPosition.LEFT -> TextAlign.Start
-                    com.myplayer.app.data.preferences.StudioLyricsPosition.CENTER -> TextAlign.Center
-                    com.myplayer.app.data.preferences.StudioLyricsPosition.RIGHT -> TextAlign.End
+                val effectiveFontSp = if (isBgLine) {
+                    ((if (isActive) activeFontSp.value else baseFontSp.value) * 0.88f).coerceAtLeast(11f).sp
+                } else if (isActive) {
+                    activeFontSp
+                } else {
+                    baseFontSp
                 }
-                val scaledFontSp = (studioSnap.lyricsTextSize * 0.48f).coerceIn(13f, 24f)
-                val activeFontSp = (scaledFontSp + 1.5f).sp
-                val baseFontSp = scaledFontSp.sp
-                val lyricLineHeightSp = (scaledFontSp * studioSnap.lyricsLineSpacing.coerceIn(1.1f, 1.85f)).sp
+
+                val nextTimestampMs = lines.getOrNull(index + 1)?.first ?: (timestampMs + 4_000L)
+                val karaokeProgress = if (isActive && isKaraoke && !isCrimson) {
+                    val pos = positionMs.value
+                    val matchedWords = richLine?.words?.takeIf { it.isNotEmpty() && richLine.text.trim() == displayLine }
+                    if (matchedWords != null) {
+                        val firstStart = matchedWords.first().startMs
+                        val lastEnd = matchedWords.last().endMs.coerceAtLeast(firstStart + 200L)
+                        ((pos - firstStart).toFloat() / (lastEnd - firstStart).toFloat()).coerceIn(0f, 1f)
+                    } else {
+                        val dur = (nextTimestampMs - timestampMs).coerceAtLeast(400L)
+                        ((pos - timestampMs).toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+                    }
+                } else 0f
+
                 val textStyle = when {
                     isCrimson && isActive -> MaterialTheme.typography.bodyLarge.copy(
                         color = CrimsonDayInk,
                         fontWeight = FontWeight.Black,
-                        fontSize = activeFontSp,
+                        fontSize = effectiveFontSp,
                         lineHeight = lyricLineHeightSp
                     )
-                    !isCrimson && isActive && myplayerState.lyricsShader && studioSnap.lyricsGlowEffect -> MaterialTheme.typography.bodyLarge.copy(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                baseColor,
-                                MyPlayerAccentGreen,
-                                Color(0xFF38BDF8),
-                                baseColor
+                    !isCrimson && isActive && isKaraoke && myplayerState.lyricsShader && studioSnap.lyricsGlowEffect -> {
+                        val stop = karaokeProgress.coerceIn(0.02f, 0.98f)
+                        MaterialTheme.typography.bodyLarge.copy(
+                            brush = Brush.horizontalGradient(
+                                0f to baseColor,
+                                (stop - 0.04f).coerceAtLeast(0f) to MyPlayerAccentGreen,
+                                stop to Color(0xFF38BDF8),
+                                (stop + 0.08f).coerceAtMost(1f) to baseColor.copy(alpha = 0.42f),
+                                1f to baseColor.copy(alpha = 0.42f)
                             ),
-                            start = Offset(shaderShift, 0f),
-                            end = Offset(shaderShift + 240f, 60f)
-                        ),
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = activeFontSp,
-                        lineHeight = lyricLineHeightSp,
-                        shadow = activeShadow
-                    )
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = effectiveFontSp,
+                            lineHeight = lyricLineHeightSp,
+                            shadow = activeShadow
+                        )
+                    }
+                    !isCrimson && isActive && isKaraoke -> {
+                        val stop = karaokeProgress.coerceIn(0.02f, 0.98f)
+                        MaterialTheme.typography.bodyLarge.copy(
+                            brush = Brush.horizontalGradient(
+                                0f to baseColor,
+                                stop to baseColor,
+                                (stop + 0.09f).coerceAtMost(1f) to baseColor.copy(alpha = 0.42f),
+                                1f to baseColor.copy(alpha = 0.42f)
+                            ),
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = effectiveFontSp,
+                            lineHeight = lyricLineHeightSp,
+                            shadow = activeShadow
+                        )
+                    }
+                    !isCrimson && isActive && myplayerState.lyricsShader && studioSnap.lyricsGlowEffect -> {
+                        val shaderShift = shaderShiftState?.value ?: 0f
+                        MaterialTheme.typography.bodyLarge.copy(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    baseColor,
+                                    MyPlayerAccentGreen,
+                                    Color(0xFF38BDF8),
+                                    baseColor
+                                ),
+                                start = Offset(shaderShift, 0f),
+                                end = Offset(shaderShift + 240f, 60f)
+                            ),
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = effectiveFontSp,
+                            lineHeight = lyricLineHeightSp,
+                            shadow = activeShadow
+                        )
+                    }
                     else -> MaterialTheme.typography.bodyLarge.copy(
                         color = color,
                         fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,
-                        fontSize = baseFontSp,
+                        fontSize = effectiveFontSp,
                         lineHeight = lyricLineHeightSp,
-                        shadow = if (studioSnap.lyricsGlowEffect) activeShadow else null
+                        shadow = activeShadow
                     )
                 }
 
-                Text(
-                    text = lyricLine.ifBlank { "•" },
-                    style = textStyle,
-                    textAlign = lyricAlign,
+                Column(
                     modifier = Modifier.fillMaxWidth().graphicsLayer {
                         scaleX = scale
                         scaleY = scale
+                    },
+                    horizontalAlignment = columnAlignment
+                ) {
+                    Text(
+                        text = displayLine.ifBlank { "•" },
+                        style = textStyle,
+                        textAlign = lineAlign,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (secondaryText != null) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = secondaryText,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = (scaledFontSp * 0.72f).coerceAtLeast(11f).sp,
+                                lineHeight = (scaledFontSp * 0.92f).coerceAtLeast(14f).sp,
+                                color = if (isCrimson && isActive) {
+                                    CrimsonDayInk.copy(alpha = 0.72f)
+                                } else {
+                                    baseColor.copy(alpha = if (isActive) 0.72f else 0.34f)
+                                },
+                                fontWeight = FontWeight.Normal
+                            ),
+                            textAlign = lineAlign,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
-                )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun PlainLyricsView(text: String) {
+private fun PlainLyricsView(
+    text: String,
+    secondaryLines: List<String?> = emptyList()
+) {
     val isCrimson = ThemeState.isCrimsonTheme
     val isDark = ThemeState.effectiveDarkMode
     val textColor = if (isCrimson || isDark) Color.White else CharcoalPrimary
+    val studioSnap = StudioRuntimeBridge.snapshot
+    val lyricAlign = when (studioSnap.lyricsPosition) {
+        StudioLyricsPosition.LEFT -> TextAlign.Start
+        StudioLyricsPosition.CENTER -> TextAlign.Center
+        StudioLyricsPosition.RIGHT -> TextAlign.End
+    }
+    val plainFontSp = (studioSnap.lyricsTextSize * 0.48f).coerceIn(13f, 24f)
+    val plainLineHeightSp = (plainFontSp * studioSnap.lyricsLineSpacing.coerceIn(1.1f, 1.85f)).sp
+    val linesOfText = remember(text) { text.lines().map { cleanVisibleLyricText(it) } }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        val studioSnap = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
-        val lyricAlign = when (studioSnap.lyricsPosition) {
-            com.myplayer.app.data.preferences.StudioLyricsPosition.LEFT -> TextAlign.Start
-            com.myplayer.app.data.preferences.StudioLyricsPosition.CENTER -> TextAlign.Center
-            com.myplayer.app.data.preferences.StudioLyricsPosition.RIGHT -> TextAlign.End
-        }
-        val plainFontSp = (studioSnap.lyricsTextSize * 0.48f).coerceIn(13f, 24f)
-        val plainLineHeightSp = (plainFontSp * studioSnap.lyricsLineSpacing.coerceIn(1.1f, 1.85f)).sp
-        val linesOfText = text.lines()
         items(linesOfText.size, key = { "plain_$it" }) { i ->
-            Text(
-                text = linesOfText[i],
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = plainFontSp.sp, lineHeight = plainLineHeightSp),
-                color = textColor,
-                textAlign = lyricAlign,
-                modifier = Modifier.fillMaxWidth()
-            )
+            val secondaryText = secondaryLines.getOrNull(i)?.let { cleanVisibleLyricText(it) }?.takeIf { it.isNotBlank() }
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = linesOfText[i],
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = plainFontSp.sp, lineHeight = plainLineHeightSp),
+                    color = textColor,
+                    textAlign = lyricAlign,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (secondaryText != null) {
+                    Text(
+                        text = secondaryText,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = (plainFontSp * 0.72f).coerceAtLeast(11f).sp,
+                            lineHeight = (plainFontSp * 0.92f).coerceAtLeast(14f).sp
+                        ),
+                        color = textColor.copy(alpha = 0.55f),
+                        textAlign = lyricAlign,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
         }
     }
 }

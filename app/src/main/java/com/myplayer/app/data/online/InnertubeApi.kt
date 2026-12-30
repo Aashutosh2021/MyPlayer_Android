@@ -2,6 +2,7 @@ package com.myplayer.app.data.online
 
 import android.util.Log
 import com.myplayer.app.data.online.model.OnlineSong
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
 import com.myplayer.app.security.StringEncryptionManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -133,12 +134,25 @@ class InnertubeApi(
             .build()
     }
 
-    // YouTube Music web client context (Device Locale Auto-Detected - Zero Hardcoding)
-    private val CLIENT_CONTEXT: String by lazy {
-        val locale = java.util.Locale.getDefault()
-        val lang = locale.language.ifBlank { "en" }
-        val country = locale.country.ifBlank { "US" }
-        JSONObject().apply {
+    // YouTube Music web client context honoring Studio content language & country.
+    private fun resolveContentLocale(
+        fallbackLanguage: String = "en",
+        fallbackCountry: String = "US"
+    ): Pair<String, String> {
+        val snap = StudioRuntimeBridge.snapshot
+        val sysLocale = java.util.Locale.getDefault()
+        val lang = snap.contentLanguage.trim().takeIf {
+            it.isNotEmpty() && !it.equals("system", ignoreCase = true)
+        } ?: sysLocale.language.ifBlank { fallbackLanguage }
+        val country = snap.contentCountry.trim().takeIf {
+            it.isNotEmpty() && !it.equals("system", ignoreCase = true)
+        } ?: sysLocale.country.ifBlank { fallbackCountry }
+        return lang to country
+    }
+
+    private fun buildClientContextJson(): JSONObject {
+        val (lang, country) = resolveContentLocale()
+        return JSONObject().apply {
             put("context", JSONObject().apply {
                 put("client", JSONObject().apply {
                     put("clientName", enc.clientWebName)
@@ -147,7 +161,45 @@ class InnertubeApi(
                     put("gl", country)
                 })
             })
-        }.toString()
+        }
+    }
+
+    private fun hasExplicitBadge(renderer: JSONObject): Boolean {
+        val badgeArrays = listOfNotNull(
+            renderer.optJSONArray("badges"),
+            renderer.optJSONArray("subtitleBadges")
+        )
+        for (badges in badgeArrays) {
+            for (i in 0 until badges.length()) {
+                val iconType = badges.optJSONObject(i)
+                    ?.optJSONObject("musicInlineBadgeRenderer")
+                    ?.optJSONObject("icon")
+                    ?.optString("iconType")
+                if (iconType == "MUSIC_EXPLICIT_BADGE") return true
+            }
+        }
+        return false
+    }
+
+    private fun isVideoMusicType(renderer: JSONObject): Boolean {
+        val directType = renderer.optJSONObject("navigationEndpoint")
+            ?.optJSONObject("watchEndpoint")
+            ?.optJSONObject("watchEndpointMusicSupportedConfigs")
+            ?.optJSONObject("watchEndpointMusicConfig")
+            ?.optString("musicVideoType")
+        if (directType == "MUSIC_VIDEO_TYPE_OMV" || directType == "MUSIC_VIDEO_TYPE_UGC") {
+            return true
+        }
+        val overlayType = renderer.optJSONObject("overlay")
+            ?.optJSONObject("musicItemThumbnailOverlayRenderer")
+            ?.optJSONObject("content")
+            ?.optJSONObject("musicPlayButtonRenderer")
+            ?.optJSONObject("playNavigationEndpoint")
+            ?.optJSONObject("watchEndpoint")
+            ?.optJSONObject("watchEndpointMusicSupportedConfigs")
+            ?.optJSONObject("watchEndpointMusicConfig")
+            ?.optString("musicVideoType")
+        return overlayType == "MUSIC_VIDEO_TYPE_OMV" || overlayType == "MUSIC_VIDEO_TYPE_UGC"
     }
 
 
@@ -175,8 +227,7 @@ class InnertubeApi(
         if (directVideoId != null && continuationToken == null) {
             return@withContext searchByVideoId(directVideoId)
         }
-
-        // Tier 1: Hardened YouTube Music WEB_REMIX Innertube search (modern clientVersion + visitorData + hl=en)
+        // Tier 1: Hardened YouTube Music WEB_REMIX Innertube search (modern clientVersion + visitorData + locale)
         val primaryPage = executeInnertubeSearch(cleanQuery, continuationToken, filtered)
         if (primaryPage.songs.isNotEmpty() || continuationToken != null) {
             return@withContext primaryPage
@@ -202,14 +253,14 @@ class InnertubeApi(
     }
 
     private fun buildSearchClientContext(visitorData: String?): JSONObject {
-        val country = java.util.Locale.getDefault().country.ifBlank { "US" }
+        val (hl, gl) = resolveContentLocale()
         return JSONObject().apply {
             put("context", JSONObject().apply {
                 put("client", JSONObject().apply {
                     put("clientName", enc.clientWebName)
                     put("clientVersion", SEARCH_WEB_REMIX_VERSION)
-                    put("hl", "en")
-                    put("gl", country)
+                    put("hl", hl)
+                    put("gl", gl)
                     if (!visitorData.isNullOrBlank()) {
                         put("visitorData", visitorData)
                     }
@@ -495,7 +546,7 @@ class InnertubeApi(
 
     private fun fetchNextEndpoint(videoId: String, playlistId: String?, excludeVideoId: String? = videoId): List<OnlineSong> {
         try {
-            val bodyJson = JSONObject(CLIENT_CONTEXT).apply {
+            val bodyJson = buildClientContextJson().apply {
                 put("videoId", videoId)
                 if (!playlistId.isNullOrBlank()) {
                     put("playlistId", playlistId)
@@ -589,7 +640,9 @@ class InnertubeApi(
                             artist = artist,
                             thumbnailUrl = highResThumbnailUrl,
                             durationMs = durationMs,
-                            durationText = durationText
+                            durationText = durationText,
+                            isExplicit = hasExplicitBadge(renderer),
+                            isVideo = isVideoMusicType(renderer)
                         )
                     )
                 }
@@ -990,7 +1043,9 @@ class InnertubeApi(
                 artist = artist,
                 thumbnailUrl = highResThumbnailUrl,
                 durationMs = durationMs,
-                durationText = durationText
+                durationText = durationText,
+                isExplicit = hasExplicitBadge(renderer),
+                isVideo = isVideoMusicType(renderer)
             )
         } catch (e: Exception) {
             Log.e(TAG, "Failed to parse music item", e)
@@ -1390,9 +1445,7 @@ class InnertubeApi(
         httpClient: OkHttpClient = okHttpClient,
         excludedClients: Set<String> = emptySet()
     ): String? {
-        val locale = java.util.Locale.getDefault()
-        val lang = locale.language.ifBlank { "en" }
-        val country = locale.country.ifBlank { "IN" }
+        val (lang, country) = resolveContentLocale(fallbackLanguage = "en", fallbackCountry = "IN")
 
         val playerEndpoint = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false"
         for (profile in profiles) {
@@ -1567,7 +1620,8 @@ class InnertubeApi(
                 title = title,
                 artist = subtitle.substringBefore("•").trim().ifBlank { "YouTube Music" },
                 thumbnailUrl = thumbnailUrl,
-                durationMs = 0L
+                durationMs = 0L,
+                isExplicit = isExplicit
             )
         }
     }
@@ -1623,7 +1677,7 @@ class InnertubeApi(
     private suspend fun postBrowseRequest(browseId: String, params: String? = null): String? {
         return postInnertubeRequest(
             path = "browse",
-            bodyJson = JSONObject(CLIENT_CONTEXT).apply {
+            bodyJson = buildClientContextJson().apply {
                 put("browseId", browseId)
                 if (!params.isNullOrBlank()) put("params", params)
             }
@@ -2380,7 +2434,9 @@ class InnertubeApi(
             artist = artist,
             thumbnailUrl = formatThumbnailUrl(rawThumb).ifBlank { fallbackThumb },
             durationMs = parseDurationToMs(durationText),
-            durationText = durationText
+            durationText = durationText,
+            isExplicit = hasExplicitBadge(renderer),
+            isVideo = isVideoMusicType(renderer)
         )
     }
 
@@ -2407,7 +2463,7 @@ class InnertubeApi(
 
             val nextJsonStr = postInnertubeRequest(
                 path = "next",
-                bodyJson = JSONObject(CLIENT_CONTEXT).apply {
+                bodyJson = buildClientContextJson().apply {
                     put("videoId", cleanId)
                     put("isAudioOnly", true)
                 }
@@ -2436,14 +2492,14 @@ class InnertubeApi(
 
             if (!lyricsBrowseId.isNullOrBlank()) {
                 // 1. Try ANDROID_MUSIC timed lyrics first
-                val locale = java.util.Locale.getDefault()
+                val (lang, country) = resolveContentLocale()
                 val androidBody = JSONObject().apply {
                     put("context", JSONObject().apply {
                         put("client", JSONObject().apply {
                             put("clientName", "ANDROID_MUSIC")
                             put("clientVersion", "7.27.52")
-                            put("hl", locale.language.ifBlank { "en" })
-                            put("gl", locale.country.ifBlank { "US" })
+                            put("hl", lang)
+                            put("gl", country)
                         })
                     })
                     put("browseId", lyricsBrowseId)
@@ -2493,14 +2549,15 @@ class InnertubeApi(
     }
 
     private suspend fun fetchYouTubeManualCaptions(videoId: String, durationMs: Long): String? {
+        val (capLang, capCountry) = resolveContentLocale()
         val playerBody = JSONObject().apply {
             put("context", JSONObject().apply {
                 put("client", JSONObject().apply {
                     put("clientName", "ANDROID_VR")
                     put("clientVersion", "1.60.19")
                     put("androidSdkVersion", 33)
-                    put("hl", "en")
-                    put("gl", "US")
+                    put("hl", capLang)
+                    put("gl", capCountry)
                 })
             })
             put("videoId", videoId)

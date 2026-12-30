@@ -1,10 +1,15 @@
 package com.myplayer.app.data.repository
 
+import com.myplayer.app.data.integrations.ScrobbleManager
 import com.myplayer.app.data.local.dao.FavoriteDao
 import com.myplayer.app.data.local.dao.SongDao
 import com.myplayer.app.data.local.entity.FavoriteEntity
 import com.myplayer.app.data.local.entity.SongEntity
 import com.myplayer.app.data.model.toSongEntity
+import com.myplayer.app.data.online.InnertubeApi
+import com.myplayer.app.data.online.model.OnlineSong
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
+import dagger.Lazy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -21,7 +26,10 @@ import javax.inject.Singleton
 @Singleton
 class FavoriteRepository @Inject constructor(
     private val favoriteDao: FavoriteDao,
-    private val songDao: SongDao
+    private val songDao: SongDao,
+    private val scrobbleManager: Lazy<ScrobbleManager>,
+    private val downloadRepository: Lazy<DownloadRepository>,
+    private val innertubeApi: Lazy<InnertubeApi>
 ) {
     fun getFavoriteSongs(): Flow<List<SongEntity>> = favoriteDao.getFavoriteSongs()
     
@@ -66,9 +74,53 @@ class FavoriteRepository @Inject constructor(
                     songDao.insertSongs(listOf(entityToPersist))
                 }
                 favoriteDao.addFavorite(FavoriteEntity(songId))
+
+                val studio = StudioRuntimeBridge.snapshot
+                if (studio.lastfmUseSendLikes) {
+                    runCatching { scrobbleManager.get().loveTrack(entityToPersist.title, entityToPersist.artist) }
+                }
+                if (studio.autoDownloadOnLike) {
+                    triggerAutoDownloadOnLike(song, entityToPersist)
+                }
             }
         } catch (e: Exception) {
             android.util.Log.e("FavoriteRepository", "Failed to toggle favorite for ${song.id}", e)
         }
+    }
+
+    private suspend fun triggerAutoDownloadOnLike(song: PlayableSong, entity: SongEntity) {
+        runCatching {
+            val videoId = when (song) {
+                is PlayableSong.Online -> song.id
+                is PlayableSong.Downloaded -> return
+                is PlayableSong.Local -> {
+                    val e = song.entity
+                    e.videoId?.takeIf { it.isNotBlank() }
+                        ?: if (e.path.startsWith("online://")) e.path.removePrefix("online://").takeIf { it.isNotBlank() } else null
+                        ?: e.id.takeIf { it.matches(YOUTUBE_ID_REGEX) }
+                }
+            }?.removePrefix("online://")?.trim() ?: return
+
+            if (!videoId.matches(YOUTUBE_ID_REGEX)) return
+            val dlRepo = downloadRepository.get()
+            if (dlRepo.isDownloaded(videoId) || dlRepo.isDownloading(videoId)) return
+
+            val api = innertubeApi.get()
+            val streamUrl = api.getCachedStreamUrl(videoId) ?: api.getStreamUrl(videoId) ?: return
+            dlRepo.startDownload(
+                OnlineSong(
+                    videoId = videoId,
+                    title = entity.title,
+                    artist = entity.artist,
+                    thumbnailUrl = entity.albumArt.orEmpty(),
+                    durationMs = entity.duration,
+                    streamUrl = streamUrl
+                )
+            )
+        }
+    }
+
+    private companion object {
+        val YOUTUBE_ID_REGEX = Regex("^[a-zA-Z0-9_-]{11}$")
     }
 }

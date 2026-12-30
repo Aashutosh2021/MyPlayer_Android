@@ -1,6 +1,7 @@
 package com.myplayer.app.data.lyrics
 
 import android.icu.text.Transliterator
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -64,11 +65,110 @@ class LyricsScriptConverter @Inject constructor(private val client: OkHttpClient
         return if (hits >= 4 && hits >= words.size * 0.12) DetectedScript.HINGLISH else DetectedScript.ENGLISH
     }
 
+    /**
+     * Romanizes lines using [OfflineRomanizers] while honoring `StudioRuntimeBridge.snapshot`:
+     * - `romanizeLanguages` (map of language name -> enabled Boolean)
+     * - `lyricsRomanizeCyrillicByLine` (per-line vs full-song Cyrillic language detection)
+     * Returns `null` for lines where no enabled offline romanizer produced a change.
+     */
+    fun romanizeOffline(lines: List<String>): List<String?> {
+        if (lines.isEmpty()) return emptyList()
+        val snap = StudioRuntimeBridge.snapshot
+        val enabled = snap.romanizeLanguages
+        val byLine = snap.lyricsRomanizeCyrillicByLine
+        if (byLine || lines.any { it.contains('\n') }) {
+            return lines.map { line ->
+                if (line.isBlank() || TAG.matches(line.trim())) null
+                else OfflineRomanizers.detectAndRomanize(line, enabled)
+            }
+        }
+        val fullText = lines.joinToString("\n")
+        val romanizedLines = OfflineRomanizers.romanizeMultiline(fullText, enabled, byLine = false).lines()
+        if (romanizedLines.size != lines.size) {
+            return lines.map { line ->
+                if (line.isBlank() || TAG.matches(line.trim())) null
+                else OfflineRomanizers.detectAndRomanize(line, enabled)
+            }
+        }
+        return lines.mapIndexed { index, line ->
+            if (line.isBlank() || TAG.matches(line.trim())) null
+            else romanizedLines[index].takeIf { it.trim() != line.trim() }
+        }
+    }
+
+    /**
+     * When `StudioRuntimeBridge.snapshot.lyricsRomanizeAsMain` is enabled, returns romanized
+     * primary display lines paired with the original lines as secondary text (or `null` when unchanged).
+     */
+    fun applyRomanizeAsMain(lines: List<String>): Pair<List<String>, List<String?>?> {
+        if (!StudioRuntimeBridge.snapshot.lyricsRomanizeAsMain || lines.isEmpty()) {
+            return lines to null
+        }
+        val offline = romanizeOffline(lines)
+        var changed = false
+        val primary = ArrayList<String>(lines.size)
+        val secondary = ArrayList<String?>(lines.size)
+        lines.forEachIndexed { index, orig ->
+            val rom = offline.getOrNull(index)
+            if (rom != null && rom.isNotBlank() && rom.trim() != orig.trim()) {
+                changed = true
+                primary.add(rom)
+                secondary.add(orig)
+            } else {
+                primary.add(orig)
+                secondary.add(null)
+            }
+        }
+        return if (changed) primary to secondary else lines to null
+    }
+
+    private fun isOfflineScriptDisabled(line: String, enabled: Map<String, Boolean>): Boolean {
+        fun isOff(lang: String): Boolean =
+            enabled.entries.firstOrNull { it.key.equals(lang, ignoreCase = true) }?.value == false
+        return when {
+            OfflineRomanizers.isKorean(line) -> isOff("Korean")
+            OfflineRomanizers.isPunjabi(line) -> isOff("Punjabi")
+            OfflineRomanizers.isHindi(line) -> isOff("Hindi")
+            OfflineRomanizers.isCyrillic(line) -> {
+                val langs = listOf("Russian", "Ukrainian", "Serbian", "Bulgarian", "Belarusian", "Kyrgyz", "Macedonian")
+                when {
+                    OfflineRomanizers.isRussian(line) && isOff("Russian") -> true
+                    OfflineRomanizers.isUkrainian(line) && isOff("Ukrainian") -> true
+                    OfflineRomanizers.isSerbian(line) && isOff("Serbian") -> true
+                    OfflineRomanizers.isBulgarian(line) && isOff("Bulgarian") -> true
+                    OfflineRomanizers.isBelarusian(line) && isOff("Belarusian") -> true
+                    OfflineRomanizers.isKyrgyz(line) && isOff("Kyrgyz") -> true
+                    OfflineRomanizers.isMacedonian(line) && isOff("Macedonian") -> true
+                    else -> langs.all { isOff(it) }
+                }
+            }
+            else -> false
+        }
+    }
+
     /** Same number of lines back; a line that fails to convert stays as it was. */
     suspend fun convert(lines: List<String>, from: DetectedScript, target: LyricsScript): List<String> {
         if (target == LyricsScript.ORIGINAL) return lines
         if (target == LyricsScript.ENGLISH) return translateToEnglish(lines, from)
         if (!from.convertible) return lines
+        if (target == LyricsScript.HINGLISH && (from == DetectedScript.DEVANAGARI || from == DetectedScript.OTHER_NON_LATIN)) {
+            val enabled = StudioRuntimeBridge.snapshot.romanizeLanguages
+            val offline = romanizeOffline(lines)
+            val gate = Semaphore(6)
+            return coroutineScope {
+                lines.mapIndexed { idx, line ->
+                    async(Dispatchers.IO) {
+                        val rom = offline.getOrNull(idx)
+                        when {
+                            rom != null -> rom
+                            line.isBlank() || TAG.matches(line.trim()) -> line
+                            isOfflineScriptDisabled(line, enabled) -> line
+                            else -> gate.withPermit { convertLine(line, from, target) }
+                        }
+                    }
+                }.awaitAll()
+            }
+        }
         val gate = Semaphore(6)
         return coroutineScope {
             lines.map { line -> async(Dispatchers.IO) { gate.withPermit { convertLine(line, from, target) } } }.awaitAll()

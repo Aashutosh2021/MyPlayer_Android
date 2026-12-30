@@ -18,15 +18,22 @@ import javax.inject.Singleton
 @InstallIn(SingletonComponent::class)
 object CacheModule {
 
-    private const val MAX_CACHE_BYTES = 2L * 1024 * 1024 * 1024 // 2 GB
+    private const val MIN_DISABLED_CACHE_BYTES = 1L * 1024L * 1024L // 1 MB safe floor when cache is disabled
 
     @Provides
     @Singleton
     fun provideSimpleCache(@ApplicationContext context: Context): SimpleCache {
+        com.myplayer.app.data.preferences.StudioRuntimeBridge.initFromPrefs(context)
+        val studio = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
+        val maxBytes = if (studio.enableSongCache) {
+            studio.maxSongCacheSizeMb.coerceIn(64, 8192).toLong() * 1024L * 1024L
+        } else {
+            MIN_DISABLED_CACHE_BYTES
+        }
         val cacheDir = File(context.cacheDir, "audio_streams")
         return SimpleCache(
             cacheDir,
-            LeastRecentlyUsedCacheEvictor(MAX_CACHE_BYTES),
+            LeastRecentlyUsedCacheEvictor(maxBytes),
             StandaloneDatabaseProvider(context)
         )
     }

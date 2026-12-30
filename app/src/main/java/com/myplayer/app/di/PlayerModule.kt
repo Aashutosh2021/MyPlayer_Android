@@ -419,8 +419,18 @@ class MyPlayerDeckFactory @Inject constructor(
         )
 
         val prefs = context.getSharedPreferences("playback_preferences", Context.MODE_PRIVATE)
-        val initialRepeat = prefs.getInt("playback_repeat_mode", Player.REPEAT_MODE_OFF)
-        val initialShuffle = prefs.getBoolean("playback_shuffle_mode", false)
+        val studio = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
+        val initialRepeat = if (studio.rememberShuffleRepeat) {
+            prefs.getInt("playback_repeat_mode", Player.REPEAT_MODE_OFF)
+        } else {
+            Player.REPEAT_MODE_OFF
+        }
+        val initialShuffle = if (studio.rememberShuffleRepeat || studio.persistentShuffle) {
+            prefs.getBoolean("playback_shuffle_mode", false)
+        } else {
+            false
+        }
+        val allowPlaybackParams = studio.audioTrackPlaybackParams || studio.varispeed
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
@@ -546,7 +556,7 @@ class MyPlayerDeckFactory @Inject constructor(
                     .build()
                 val defaultSink = DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(false)
-                    .setEnableAudioTrackPlaybackParams(false)
+                    .setEnableAudioTrackPlaybackParams(allowPlaybackParams)
                     .setAudioTrackBufferSizeProvider(antiStutterBufferProvider)
                     .setAudioProcessors(
                         arrayOf(
@@ -582,12 +592,12 @@ class MyPlayerDeckFactory @Inject constructor(
         }.apply {
             setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             setEnableDecoderFallback(true)
-            setEnableAudioTrackPlaybackParams(false)
+            setEnableAudioTrackPlaybackParams(allowPlaybackParams)
             setMediaCodecSelector(accurateAudioMediaCodecSelector)
         }
 
-        // Enforce Android AudioFocus unless Separate Sound / Simultaneous Playback is active.
-        val handleStandardFocus = audioOutputRouterManager.shouldHandleStandardAudioFocus
+        // Enforce Android AudioFocus unless Separate Sound / Simultaneous Playback or Studio ignoreAudioFocus is active.
+        val handleStandardFocus = audioOutputRouterManager.shouldHandleStandardAudioFocus && !studio.ignoreAudioFocus
         val handleFocus = isPrimary && handleStandardFocus
 
         val exoPlayer = ExoPlayer.Builder(context, renderersFactory)
@@ -600,6 +610,20 @@ class MyPlayerDeckFactory @Inject constructor(
                 musicHapticsController.registerPlayerTaps(this, listOf(hapticsAnalyzer))
                 repeatMode = initialRepeat
                 shuffleModeEnabled = initialShuffle
+                skipSilenceEnabled = studio.skipSilenceInstant
+                val anyFxActiveAtInit = audioFx.hasActiveFx(mixerStore.active) || effectiveMasterDsp.hasActiveDsp
+                if (studio.audioOffload && !studio.skipSilenceInstant && !anyFxActiveAtInit && !allowPlaybackParams) {
+                    runCatching {
+                        val offloadPrefs = androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.Builder()
+                            .setAudioOffloadMode(
+                                androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+                            )
+                            .build()
+                        trackSelectionParameters = trackSelectionParameters.buildUpon()
+                            .setAudioOffloadPreferences(offloadPrefs)
+                            .build()
+                    }
+                }
                 if (isPrimary) {
                     audioOutputRouterManager.attachExoPlayer(this, audioAttributes)
                 } else {

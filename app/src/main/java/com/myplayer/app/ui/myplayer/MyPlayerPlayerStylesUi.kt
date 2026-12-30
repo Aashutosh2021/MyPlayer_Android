@@ -1559,14 +1559,30 @@ fun MyPlayerMultiStyleNowPlayingScreen(
                         .fillMaxWidth()
                         .fillMaxHeight(0.60f)
                 ) {
-                    AlbumArtImage(
-                        uri = artUri ?: "",
-                        title = title,
-                        artist = artist,
-                        size = 500.dp,
-                        shape = themeShape(0.dp),
-                        iconSize = 96.dp
-                    )
+                    if (!com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.hidePlayerThumbnail) {
+                        AlbumArtImage(
+                            uri = artUri ?: "",
+                            title = title,
+                            artist = artist,
+                            size = 500.dp,
+                            shape = themeShape(0.dp),
+                            iconSize = 96.dp
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color(if (isDarkPlayer) 0xFF141923 else 0xFFE6EAF0)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.MusicNote,
+                                contentDescription = null,
+                                tint = onBg.copy(alpha = 0.35f),
+                                modifier = Modifier.size(88.dp)
+                            )
+                        }
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -1930,7 +1946,7 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
-                    Slider(
+                    com.myplayer.app.ui.screens.nowplaying.studio.StudioSliderBar(
 
 
 
@@ -1942,23 +1958,23 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
-                        colors = SliderDefaults.colors(
+                        style = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.sliderStyle,
 
 
 
-                            thumbColor = onBg,
+                        activeColor = onBg,
 
 
 
-                            activeTrackColor = onBg,
+                        inactiveColor = onBg.copy(alpha = 0.22f),
 
 
 
-                            inactiveTrackColor = onBg.copy(alpha = 0.22f)
+                        thumbColor = onBg,
 
 
 
-                        )
+                        isPlaying = isPlaying
 
 
 
@@ -3040,7 +3056,7 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
-                    Slider(
+                    com.myplayer.app.ui.screens.nowplaying.studio.StudioSliderBar(
 
 
 
@@ -3052,23 +3068,23 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
-                        colors = SliderDefaults.colors(
+                        style = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.sliderStyle,
 
 
 
-                            thumbColor = onBg,
+                        activeColor = onBg,
 
 
 
-                            activeTrackColor = onBg,
+                        inactiveColor = onBg.copy(alpha = 0.20f),
 
 
 
-                            inactiveTrackColor = onBg.copy(alpha = 0.20f)
+                        thumbColor = onBg,
 
 
 
-                        ),
+                        isPlaying = isPlaying,
 
 
 
@@ -3329,35 +3345,51 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
-                    AlbumArtImage(
+                    if (!com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.hidePlayerThumbnail) {
+                        AlbumArtImage(
 
 
 
-                        uri = artUri ?: "",
+                            uri = artUri ?: "",
 
 
 
-                        title = title,
+                            title = title,
 
 
 
-                        artist = artist,
+                            artist = artist,
 
 
 
-                        size = 520.dp,
+                            size = 520.dp,
 
 
 
-                        shape = themeShape(0.dp),
+                            shape = themeShape(0.dp),
 
 
 
-                        iconSize = 96.dp
+                            iconSize = 96.dp
 
 
 
-                    )
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color(if (isDarkPlayer) 0xFF141923 else 0xFFE6EAF0)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.MusicNote,
+                                contentDescription = null,
+                                tint = onBg.copy(alpha = 0.35f),
+                                modifier = Modifier.size(88.dp)
+                            )
+                        }
+                    }
 
 
 
@@ -3613,7 +3645,7 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
-                    Slider(
+                    com.myplayer.app.ui.screens.nowplaying.studio.StudioSliderBar(
 
 
 
@@ -3625,23 +3657,23 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
-                        colors = SliderDefaults.colors(
+                        style = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.sliderStyle,
 
 
 
-                            thumbColor = onBg,
+                        activeColor = onBg,
 
 
 
-                            activeTrackColor = onBg,
+                        inactiveColor = onBg.copy(alpha = 0.22f),
 
 
 
-                            inactiveTrackColor = onBg.copy(alpha = 0.22f)
+                        thumbColor = onBg,
 
 
 
-                        )
+                        isPlaying = isPlaying
 
 
 
@@ -4154,7 +4186,7 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
-                    Slider(
+                    com.myplayer.app.ui.screens.nowplaying.studio.StudioSliderBar(
 
 
 
@@ -4166,23 +4198,23 @@ fun MyPlayerMultiStyleNowPlayingScreen(
 
 
 
-                        colors = SliderDefaults.colors(
+                        style = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.sliderStyle,
 
 
 
-                            thumbColor = onBg,
+                        activeColor = onBg,
 
 
 
-                            activeTrackColor = onBg,
+                        inactiveColor = onBg.copy(alpha = 0.25f),
 
 
 
-                            inactiveTrackColor = onBg.copy(alpha = 0.25f)
+                        thumbColor = onBg,
 
 
 
-                        ),
+                        isPlaying = isPlaying,
 
 
 
@@ -4377,6 +4409,12 @@ private fun parseCurrentSyncedLine(lrcText: String?, positionMs: Long): String {
 
 
 
+@dagger.hilt.EntryPoint
+@dagger.hilt.InstallIn(dagger.hilt.components.SingletonComponent::class)
+interface MyPlayerPlayerStylesStudioEntryPoint {
+    fun studioSettingsStore(): com.myplayer.app.data.preferences.StudioSettingsStore
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 
 
@@ -4413,6 +4451,18 @@ fun MyPlayerPlayerStylesPickerScreen(
 
 
 
+    val pickerContext = LocalContext.current
+    val pickerAppContext = pickerContext.applicationContext
+    val pickerScope = rememberCoroutineScope()
+    val studioStore = remember(pickerAppContext) {
+        runCatching {
+            dagger.hilt.android.EntryPointAccessors.fromApplication(
+                pickerAppContext,
+                MyPlayerPlayerStylesStudioEntryPoint::class.java
+            ).studioSettingsStore()
+        }.getOrNull()
+    }
+    val isStudioActive = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.useStudioPlayerDesign
     val styles = PlayerStyleMode.entries
 
 
@@ -4573,7 +4623,7 @@ fun MyPlayerPlayerStylesPickerScreen(
 
 
 
-            val isSelected = myplayerState.playerStyle == style
+            val isSelected = !isStudioActive && myplayerState.playerStyle == style
 
 
 
@@ -4831,7 +4881,7 @@ fun MyPlayerPlayerStylesPickerScreen(
 
 
 
-                text = if (myplayerState.playerStyle == currentHighlighted) "Active ✓" else "Set Style",
+                text = if (!isStudioActive && myplayerState.playerStyle == currentHighlighted) "Active ✓" else "Set Style",
 
 
 
@@ -4848,6 +4898,14 @@ fun MyPlayerPlayerStylesPickerScreen(
 
 
                     runCatching { myplayerState.updatePlayerStyle(targetStyle) }
+                    com.myplayer.app.data.preferences.StudioRuntimeBridge.applyUseStudioPlayerDesign(pickerContext, false)
+                    studioStore?.let { store ->
+                        pickerScope.launch {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                                runCatching { store.setUseStudioPlayerDesign(false) }
+                            }
+                        }
+                    }
 
 
 

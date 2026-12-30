@@ -11,6 +11,7 @@ import com.myplayer.app.data.local.entity.PlaylistEntity
 import com.myplayer.app.data.local.entity.SongEntity
 import com.myplayer.app.data.online.InnertubeApi
 import com.myplayer.app.data.online.model.OnlineSong
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
 import com.myplayer.app.data.repository.DownloadRepository
 import com.myplayer.app.data.repository.HybridLibraryRepository
 import com.myplayer.app.data.repository.MediaScanner
@@ -137,7 +138,15 @@ class LibraryViewModel @Inject constructor(
     // Downloaded songs strictly sorted in alphabetical order (case-insensitive)
     val downloadedSongs: StateFlow<List<PlayableSong>> = downloadRepository.getAllDownloads()
         .map { list ->
-            list.sortedBy { it.title.lowercase() }.map { PlayableSong.Downloaded(it) }
+            list.filter { d ->
+                !StudioRuntimeBridge.isTrackBlocked(
+                    id = d.id,
+                    artist = d.artist,
+                    durationSec = if (d.durationMs > 0L) (d.durationMs / 1000L).toInt() else null
+                )
+            }
+            .sortedBy { it.title.lowercase() }
+            .map { PlayableSong.Downloaded(it) }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -145,7 +154,14 @@ class LibraryViewModel @Inject constructor(
     val localSongs: StateFlow<List<PlayableSong>> = repository.getAllSongs()
         .map { list ->
             list.filter { song ->
-                !song.path.startsWith("online://") && !song.id.startsWith("spotify:") && (song.id.startsWith("local_") || song.videoId.isNullOrBlank())
+                !song.path.startsWith("online://") &&
+                    !song.id.startsWith("spotify:") &&
+                    (song.id.startsWith("local_") || song.videoId.isNullOrBlank()) &&
+                    !StudioRuntimeBridge.isTrackBlocked(
+                        id = song.videoId ?: song.id,
+                        artist = song.artist,
+                        durationSec = if (song.duration > 0L) (song.duration / 1000L).toInt() else null
+                    )
             }
             .sortedBy { it.title.lowercase() }
             .map { PlayableSong.Local(it) }
@@ -156,10 +172,27 @@ class LibraryViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val hybridLibrary: StateFlow<List<PlayableSong>> = hybridLibraryRepository.getHybridLibrary()
+        .map { list ->
+            list.filter { song ->
+                !StudioRuntimeBridge.isTrackBlocked(
+                    id = song.id,
+                    artist = song.artist,
+                    durationSec = if (song.durationMs > 0L) (song.durationMs / 1000L).toInt() else null
+                )
+            }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val favoriteSongs: StateFlow<List<PlayableSong>> = repository.getFavoriteSongs()
-        .map { list -> list.map { PlayableSong.Local(it) } }
+        .map { list ->
+            list.filter { s ->
+                !StudioRuntimeBridge.isTrackBlocked(
+                    id = s.videoId ?: s.id,
+                    artist = s.artist,
+                    durationSec = if (s.duration > 0L) (s.duration / 1000L).toInt() else null
+                )
+            }.map { PlayableSong.Local(it) }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val userName: StateFlow<String> = settingsDataStore.userName
@@ -167,17 +200,51 @@ class LibraryViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "YOU")
 
     val recentHistory: StateFlow<List<PlayedSongHistoryEntity>> = playedSongHistoryDao.getPlayedHistory(0L)
+        .map { list ->
+            list.filter { h ->
+                !StudioRuntimeBridge.isTrackBlocked(
+                    id = h.id,
+                    artist = h.artist,
+                    durationSec = if (h.durationMs > 0L) (h.durationMs / 1000L).toInt() else null
+                )
+            }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val mostPlayedEntities: StateFlow<List<SongEntity>> = repository.getMostPlayedSongs()
+        .map { list ->
+            val topLimit = StudioRuntimeBridge.snapshot.topSize.coerceIn(10, 500)
+            list.filter { s ->
+                !StudioRuntimeBridge.isTrackBlocked(
+                    id = s.videoId ?: s.id,
+                    artist = s.artist,
+                    durationSec = if (s.duration > 0L) (s.duration / 1000L).toInt() else null
+                )
+            }.take(topLimit)
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val likedSongEntities: StateFlow<List<SongEntity>> = repository.getFavoriteSongs()
+        .map { list ->
+            list.filter { s ->
+                !StudioRuntimeBridge.isTrackBlocked(
+                    id = s.videoId ?: s.id,
+                    artist = s.artist,
+                    durationSec = if (s.duration > 0L) (s.duration / 1000L).toInt() else null
+                )
+            }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val downloadedSongEntities: StateFlow<List<SongEntity>> = downloadRepository.getAllDownloads()
         .map { list ->
-            list.map { d ->
+            list.filter { d ->
+                !StudioRuntimeBridge.isTrackBlocked(
+                    id = d.id,
+                    artist = d.artist,
+                    durationSec = if (d.durationMs > 0L) (d.durationMs / 1000L).toInt() else null
+                )
+            }.map { d ->
                 SongEntity(
                     id = d.id,
                     title = d.title,

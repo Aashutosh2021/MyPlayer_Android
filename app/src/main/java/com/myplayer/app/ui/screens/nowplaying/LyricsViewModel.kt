@@ -2,13 +2,18 @@ package com.myplayer.app.ui.screens.nowplaying
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.myplayer.app.data.lyrics.DeepLTranslateService
 import com.myplayer.app.data.lyrics.DetectedScript
 import com.myplayer.app.data.lyrics.LyricsRepository
 import com.myplayer.app.data.lyrics.LyricsResult
 import com.myplayer.app.data.lyrics.LyricsScript
 import com.myplayer.app.data.lyrics.LyricsScriptConverter
+import com.myplayer.app.data.lyrics.MistralTranslateService
+import com.myplayer.app.data.lyrics.OpenRouterTranslateService
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
 import com.myplayer.app.playback.MusicController
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -17,7 +22,11 @@ import javax.inject.Inject
 sealed class LyricsUiState {
     object Idle : LyricsUiState()
     object Loading : LyricsUiState()
-    data class Found(val result: LyricsResult, val syncedLines: List<Pair<Long, String>>) : LyricsUiState()
+    data class Found(
+        val result: LyricsResult,
+        val syncedLines: List<Pair<Long, String>>,
+        val secondaryLines: List<String?> = emptyList()
+    ) : LyricsUiState()
     object NotFound : LyricsUiState()
 }
 
@@ -91,6 +100,9 @@ class LyricsViewModel @Inject constructor(
         .mapLatest { (raw, mode) -> applyScript(raw, mode) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, LyricsUiState.Idle)
 
+    val romanizeAsMain: Boolean
+        get() = StudioRuntimeBridge.snapshot.lyricsRomanizeAsMain
+
     private suspend fun applyScript(raw: LyricsUiState, mode: LyricsScript): LyricsUiState {
         if (raw !is LyricsUiState.Found) {
             _detectedScript.value = DetectedScript.UNKNOWN
@@ -100,18 +112,124 @@ class LyricsViewModel @Inject constructor(
         val lines = if (synced.isNotEmpty()) synced.map { it.second } else (raw.result.plainLyrics ?: "").lines()
         val from = scriptConverter.detect(lines)
         _detectedScript.value = from
-        if (mode == LyricsScript.ORIGINAL || (mode != LyricsScript.ENGLISH && !from.convertible)) return raw
+
+        if (mode == LyricsScript.ORIGINAL) {
+            if (StudioRuntimeBridge.snapshot.lyricsRomanizeAsMain && lines.isNotEmpty()) {
+                val (primary, secondary) = scriptConverter.applyRomanizeAsMain(lines)
+                if (secondary != null) {
+                    return if (synced.isNotEmpty()) {
+                        raw.copy(
+                            syncedLines = synced.mapIndexed { i, (t, _) -> t to primary[i] },
+                            secondaryLines = secondary
+                        )
+                    } else {
+                        raw.copy(
+                            result = raw.result.copy(plainLyrics = primary.joinToString("\n")),
+                            secondaryLines = secondary
+                        )
+                    }
+                }
+            }
+            return raw
+        }
+
+        if (mode != LyricsScript.ENGLISH && !from.convertible) return raw
         _converting.value = true
         try {
-            val out = scriptConverter.convert(lines, from, mode)
-            return if (synced.isNotEmpty()) {
-                raw.copy(syncedLines = synced.mapIndexed { i, (t, _) -> t to out[i] })
+            val out = if (mode == LyricsScript.ENGLISH) {
+                translateWithAiOrFallback(lines, from, mode)
             } else {
-                raw.copy(result = raw.result.copy(plainLyrics = out.joinToString("\n")))
+                scriptConverter.convert(lines, from, mode)
+            }
+            return if (synced.isNotEmpty()) {
+                raw.copy(
+                    syncedLines = synced.mapIndexed { i, (t, _) -> t to out[i] },
+                    secondaryLines = emptyList()
+                )
+            } else {
+                raw.copy(
+                    result = raw.result.copy(plainLyrics = out.joinToString("\n")),
+                    secondaryLines = emptyList()
+                )
             }
         } finally {
             _converting.value = false
         }
+    }
+
+    private suspend fun translateWithAiOrFallback(
+        lines: List<String>,
+        from: DetectedScript,
+        mode: LyricsScript
+    ): List<String> {
+        val snap = StudioRuntimeBridge.snapshot
+        val targetLanguage = snap.translateLanguage.trim().ifBlank { "en" }
+        val joined = lines.joinToString("\n")
+        if (joined.isNotBlank()) {
+            val aiResult: Result<List<String>>? = try {
+                when (snap.aiProvider.trim().lowercase()) {
+                    "deepl" -> {
+                        if (snap.deeplApiKey.isNotBlank()) {
+                            DeepLTranslateService.translate(
+                                text = joined,
+                                targetLanguage = targetLanguage,
+                                apiKey = snap.deeplApiKey,
+                                formality = snap.deeplFormality
+                            )
+                        } else null
+                    }
+                    "mistral" -> {
+                        if (snap.aiApiKey.isNotBlank()) {
+                            MistralTranslateService.translate(
+                                text = joined,
+                                targetLanguage = targetLanguage,
+                                apiKey = snap.aiApiKey,
+                                model = snap.aiModel.trim().ifBlank { MistralTranslateService.DEFAULT_MODEL },
+                                mode = snap.translateMode,
+                                customSystemPrompt = snap.aiSystemPrompt
+                            )
+                        } else null
+                    }
+                    else -> {
+                        if (snap.aiApiKey.isNotBlank()) {
+                            val resolvedBaseUrl = snap.aiBaseUrl.trim().ifBlank {
+                                OpenRouterTranslateService.PROVIDER_BASE_URLS.entries
+                                    .firstOrNull { it.key.equals(snap.aiProvider.trim(), ignoreCase = true) }
+                                    ?.value
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: OpenRouterTranslateService.DEFAULT_BASE_URL
+                            }
+                            val resolvedModel = snap.aiModel.trim().ifBlank {
+                                OpenRouterTranslateService.DEFAULT_MODELS_BY_PROVIDER.entries
+                                    .firstOrNull { it.key.equals(snap.aiProvider.trim(), ignoreCase = true) }
+                                    ?.value
+                                    ?.firstOrNull()
+                                    ?: OpenRouterTranslateService.DEFAULT_MODEL
+                            }
+                            OpenRouterTranslateService.translate(
+                                text = joined,
+                                targetLanguage = targetLanguage,
+                                apiKey = snap.aiApiKey,
+                                baseUrl = resolvedBaseUrl,
+                                model = resolvedModel,
+                                mode = snap.translateMode,
+                                customSystemPrompt = snap.aiSystemPrompt
+                            )
+                        } else null
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                null
+            }
+
+            val translated = aiResult?.getOrNull()
+            if (translated != null && translated.size == lines.size && translated.any { it.isNotBlank() }) {
+                return translated
+            }
+        }
+        return scriptConverter.convert(lines, from, mode)
     }
 
     val currentPosition = musicController.currentPosition

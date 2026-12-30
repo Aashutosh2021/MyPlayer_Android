@@ -133,6 +133,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -396,7 +397,6 @@ fun SettingsScreen(
         viewModel.updateStudioSettings {
             setDarkMode(mode)
             setPureBlack(pureBlack)
-            setPureBlackMiniPlayer(pureBlack)
         }
         val targetDark = when (mode) {
             StudioDarkMode.AUTO -> systemDark
@@ -582,10 +582,29 @@ fun SettingsScreen(
             return
         }
         "player_design_gallery" -> {
+            val activeMpStyle = myplayerState?.playerStyle ?: runCatching {
+                val raw = context.getSharedPreferences("myplayer_ui_prefs", Context.MODE_PRIVATE)
+                    .getString("player_style", com.myplayer.app.ui.myplayer.PlayerStyleMode.RADIAL_MYPLAYER.name)
+                com.myplayer.app.ui.myplayer.PlayerStyleMode.valueOf(raw ?: com.myplayer.app.ui.myplayer.PlayerStyleMode.RADIAL_MYPLAYER.name)
+            }.getOrDefault(com.myplayer.app.ui.myplayer.PlayerStyleMode.RADIAL_MYPLAYER)
             PlayerDesignGalleryScreen(
                 current = studioSettings.playerDesign,
+                useStudioPlayerDesign = studioSettings.useStudioPlayerDesign,
+                activeMyPlayerStyle = activeMpStyle,
                 onApply = { design ->
-                    viewModel.updateStudioSettings { setPlayerDesign(design) }
+                    com.myplayer.app.data.preferences.StudioRuntimeBridge.applyStudioPlayerDesign(context, design)
+                    viewModel.updateStudioSettings { selectStudioPlayerDesign(design) }
+                    activeStudioScreen = "look_and_feel"
+                },
+                onSelectMyPlayerStyle = { style ->
+                    myplayerState?.updatePlayerStyle(style) ?: runCatching {
+                        context.getSharedPreferences("myplayer_ui_prefs", Context.MODE_PRIVATE)
+                            .edit()
+                            .putString("player_style", style.name)
+                            .apply()
+                    }
+                    com.myplayer.app.data.preferences.StudioRuntimeBridge.applyUseStudioPlayerDesign(context, false)
+                    viewModel.updateStudioSettings { setUseStudioPlayerDesign(false) }
                     activeStudioScreen = "look_and_feel"
                 },
                 onBack = { activeStudioScreen = "look_and_feel" },
@@ -2181,14 +2200,22 @@ fun SettingsScreen(
             categoryKey = "player",
             categoryTitle = "Player & Navigation",
             groupTitle = "Now Playing layout",
-            title = "Customize Player Styles (6 Styles)",
-            summary = "Active: ${myplayerState?.playerStyle?.title ?: "Radial (MyPlayer)"} • Radial, Vinyl, Editorial, Waveform, Lyrics Stage, Classic",
+            title = "Customize Player Styles (12 Styles)",
+            summary = if (studioSettings.useStudioPlayerDesign) {
+                "Active: Studio • ${studioSettings.playerDesign.label} • 6 MyPlayer + 6 Studio styles"
+            } else {
+                "Active: MyPlayer • ${myplayerState?.playerStyle?.title ?: "Radial (MyPlayer)"} • 6 MyPlayer + 6 Studio styles"
+            },
             render = {
                 OpenTuneNavRow(
                     title = "Customize Player Styles",
-                    summary = "Active: ${myplayerState?.playerStyle?.title ?: "Radial (MyPlayer)"} • 6 signature styles",
+                    summary = if (studioSettings.useStudioPlayerDesign) {
+                        "Active: Studio • ${studioSettings.playerDesign.label} • 12 styles"
+                    } else {
+                        "Active: MyPlayer • ${myplayerState?.playerStyle?.title ?: "Radial (MyPlayer)"} • 12 styles"
+                    },
                     icon = Icons.Filled.Palette,
-                    onClick = onNavigateToPlayerStyles
+                    onClick = { activeStudioScreen = "player_design_gallery" }
                 )
             }
         ),
@@ -2197,12 +2224,13 @@ fun SettingsScreen(
             categoryTitle = "Player & Navigation",
             groupTitle = "MiniPlayer design",
             title = "MiniPlayer Style",
-            summary = if (OpenTuneUiPrefs.useOpenTuneMiniPlayer) {
+            summary = if (com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.useStudioMiniPlayer) {
                 "MyPlayer Sleek Glass MiniPlayer (Circular progress ring around Play)"
             } else {
                 "MyPlayer Classic Protruding Purple-Magenta MiniPlayer"
             },
             render = {
+                val useStudioMini = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.useStudioMiniPlayer
                 OpenTuneSettingRow(
                     title = "MiniPlayer Style",
                     summary = "Choose between MyPlayer's glass pill miniplayer or classic protruding card",
@@ -2210,9 +2238,11 @@ fun SettingsScreen(
                     below = {
                         OpenTunePillSegmented(
                             options = listOf(true, false),
-                            selected = OpenTuneUiPrefs.useOpenTuneMiniPlayer,
+                            selected = useStudioMini,
                             label = { isGlass -> if (isGlass) "MyPlayer Glass" else "MyPlayer Classic" },
                             onSelect = { isOpenTune ->
+                                com.myplayer.app.data.preferences.StudioRuntimeBridge.applyUseStudioMiniPlayer(context, isOpenTune)
+                                viewModel.updateStudioSettings { setUseStudioMiniPlayer(isOpenTune) }
                                 OpenTuneUiPrefs.useOpenTuneMiniPlayer = isOpenTune
                                 OpenTuneUiPrefs.save(context)
                             }
@@ -3051,12 +3081,19 @@ fun SettingsScreen(
                             dynamicActive = studioSettings.dynamicTheme,
                             onToggleDynamic = {
                                 val nextDynamic = !studioSettings.dynamicTheme
+                                val nextArgb = when {
+                                    nextDynamic -> 0
+                                    studioSettings.selectedThemeColorArgb != 0 -> studioSettings.selectedThemeColorArgb
+                                    else -> com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.accentOption.color.toArgb()
+                                }
                                 com.myplayer.app.data.preferences.StudioRuntimeBridge.applyThemeColor(
                                     context,
-                                    if (nextDynamic) 0 else studioSettings.selectedThemeColorArgb,
+                                    nextArgb,
                                     dynamic = nextDynamic
                                 )
-                                viewModel.updateStudioSettings { setDynamicTheme(nextDynamic) }
+                                viewModel.updateStudioSettings {
+                                    setThemeColor(dynamic = nextDynamic, argb = nextArgb)
+                                }
                             },
                             pureBlackActive = studioSettings.pureBlack,
                             onTogglePureBlack = {
