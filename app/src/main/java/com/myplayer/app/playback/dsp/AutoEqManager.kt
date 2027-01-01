@@ -1,6 +1,8 @@
 package com.myplayer.app.playback.dsp
 
 import android.content.Context
+import com.myplayer.app.data.audio.AutoEqEntry
+import com.myplayer.app.data.audio.GitHubAutoEqCatalog
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -9,6 +11,7 @@ import okhttp3.Request
 import java.io.File
 import java.net.URLDecoder
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.log10
@@ -55,6 +58,7 @@ class AutoEqManager @Inject constructor(
         )
 
         private const val BUILTIN_PREFIX = "builtin://"
+        private const val CATALOG_PREFIX = "github://"
 
         /**
          * Community-requested calibrated AutoEQ headphone/IEM profiles bundled directly
@@ -108,13 +112,17 @@ class AutoEqManager @Inject constructor(
     }
 
     private val cacheDir = File(context.filesDir, "autoeq").apply { mkdirs() }
+    private val githubCatalog = GitHubAutoEqCatalog(context, okHttpClient)
+    private val catalogEntryMap = ConcurrentHashMap<String, AutoEqEntry>()
     @Volatile
     private var cachedIndex: List<AutoEqHeadphoneEntry>? = null
 
-    suspend fun loadIndex(): List<AutoEqHeadphoneEntry> = withContext(Dispatchers.IO) {
-        cachedIndex?.let { return@withContext it }
+    suspend fun loadIndex(forceRefresh: Boolean = false): List<AutoEqHeadphoneEntry> = withContext(Dispatchers.IO) {
+        if (!forceRefresh) {
+            cachedIndex?.let { return@withContext it }
+        }
         val indexFile = File(cacheDir, "INDEX.md")
-        val isFresh = indexFile.exists() && (System.currentTimeMillis() - indexFile.lastModified() < INDEX_TTL_MS)
+        val isFresh = !forceRefresh && indexFile.exists() && (System.currentTimeMillis() - indexFile.lastModified() < INDEX_TTL_MS)
         val rawMarkdown = if (isFresh) {
             indexFile.readText()
         } else {
@@ -131,14 +139,41 @@ class AutoEqManager @Inject constructor(
             }
         }
         val remoteEntries = parseIndexMarkdown(rawMarkdown)
-        val seen = remoteEntries.map { it.name.lowercase(Locale.ROOT) }.toHashSet()
+        val catalogEntries = if (remoteEntries.isEmpty() || forceRefresh) {
+            loadGitHubCatalogEntries(forceRefresh = forceRefresh)
+        } else {
+            emptyList()
+        }
+        val seen = HashSet<String>()
         val merged = buildList {
             for (builtin in BUILT_IN_ENTRIES) {
                 if (seen.add(builtin.name.lowercase(Locale.ROOT))) add(builtin)
             }
-            addAll(remoteEntries)
+            for (entry in remoteEntries) {
+                if (seen.add(entry.name.lowercase(Locale.ROOT))) add(entry)
+            }
+            for (entry in catalogEntries) {
+                if (seen.add(entry.name.lowercase(Locale.ROOT))) add(entry)
+            }
         }
         merged.also { cachedIndex = it }
+    }
+
+    /** Refreshes the headphone index from the primary feed and GitHub AutoEq catalog. */
+    suspend fun refreshIndex(): List<AutoEqHeadphoneEntry> = loadIndex(forceRefresh = true)
+
+    private suspend fun loadGitHubCatalogEntries(forceRefresh: Boolean): List<AutoEqHeadphoneEntry> {
+        val built = githubCatalog.buildIndex(forceRefresh = forceRefresh)
+        if (!built && !githubCatalog.hasIndex()) return emptyList()
+        return githubCatalog.getAllEntries().map { entry ->
+            val key = "$CATALOG_PREFIX${entry.source}/${entry.formDirectory}/${entry.label}"
+            catalogEntryMap[key] = entry
+            AutoEqHeadphoneEntry(
+                name = entry.getDisplayString(),
+                source = entry.source,
+                relativePath = key
+            )
+        }
     }
 
     fun searchHeadphones(all: List<AutoEqHeadphoneEntry>, query: String, limit: Int = 50): List<AutoEqHeadphoneEntry> {
@@ -160,27 +195,73 @@ class AutoEqManager @Inject constructor(
 
     suspend fun fetchAndApplyProfile(entry: AutoEqHeadphoneEntry): AutoEqProfile? = withContext(Dispatchers.IO) {
         BUILT_IN_PROFILES[entry.relativePath]?.let { builtIn ->
-            builtIn.tenBandGainsDb.forEachIndexed { bandIndex, gainDb ->
-                masterAudioDspProcessor.setBandGain(bandIndex, gainDb)
-            }
-            masterAudioDspProcessor.setEqualizerEnabled(true)
+            applyProfile(builtIn)
             return@withContext builtIn
+        }
+        if (entry.relativePath.startsWith(CATALOG_PREFIX)) {
+            val catalogProfile = fetchFromGitHubCatalog(entry) ?: return@withContext null
+            applyProfile(catalogProfile)
+            return@withContext catalogProfile
         }
         val modelFileName = entry.relativePath.substringAfterLast('/')
         val url = "$BASE_URL/${entry.relativePath}/$modelFileName%20ParametricEQ.txt"
         val text = runCatching {
             okHttpClient.newCall(Request.Builder().url(url).build()).execute().use { resp ->
-                if (!resp.isSuccessful) return@withContext null
-                resp.body?.string()
+                if (!resp.isSuccessful) null else resp.body?.string()
             }
-        }.getOrNull() ?: return@withContext null
+        }.getOrNull()
 
-        val profile = parseParametricEq(entry.name, text) ?: return@withContext null
+        val profile = text?.let { parseParametricEq(entry.name, it) }
+            ?: fetchFromGitHubCatalogFallback(entry.name)
+            ?: return@withContext null
+        applyProfile(profile)
+        profile
+    }
+
+    private fun applyProfile(profile: AutoEqProfile) {
         profile.tenBandGainsDb.forEachIndexed { bandIndex, gainDb ->
             masterAudioDspProcessor.setBandGain(bandIndex, gainDb)
         }
         masterAudioDspProcessor.setEqualizerEnabled(true)
-        profile
+    }
+
+    private suspend fun fetchFromGitHubCatalog(entry: AutoEqHeadphoneEntry): AutoEqProfile? {
+        val catalogEntry = catalogEntryMap[entry.relativePath] ?: run {
+            if (!githubCatalog.hasIndex()) githubCatalog.buildIndex(forceRefresh = false)
+            loadGitHubCatalogEntries(forceRefresh = false)
+            catalogEntryMap[entry.relativePath]
+        } ?: return null
+        val remote = githubCatalog.loadParametricEq(catalogEntry) ?: return null
+        return convertCatalogProfile(entry.name, remote)
+    }
+
+    private suspend fun fetchFromGitHubCatalogFallback(modelName: String): AutoEqProfile? {
+        if (!githubCatalog.hasIndex() && !githubCatalog.buildIndex(forceRefresh = false)) {
+            return null
+        }
+        val candidate = githubCatalog.searchModels(modelName, maxResults = 1)
+            .values
+            .firstOrNull()
+            ?.firstOrNull()
+            ?: return null
+        val remote = githubCatalog.loadParametricEq(candidate) ?: return null
+        return convertCatalogProfile(modelName, remote)
+    }
+
+    private fun convertCatalogProfile(
+        name: String,
+        remote: com.myplayer.app.data.audio.AutoEqProfile
+    ): AutoEqProfile? {
+        val filters = remote.bands
+            .filter { it.enabled && it.frequency in 10.0..24000.0 && it.q > 0.0 }
+            .map { ParametricBiquadFilter(it.filterType.name, it.frequency, it.gain, it.q) }
+        if (filters.isEmpty()) return null
+        return AutoEqProfile(
+            modelName = name,
+            preampDb = remote.preamp,
+            filters = filters,
+            tenBandGainsDb = computeTenBandGains(filters)
+        )
     }
 
     fun resetProfile() {
@@ -222,7 +303,16 @@ class AutoEqManager @Inject constructor(
         }
         if (filters.isEmpty()) return null
 
-        val tenBands = FloatArray(TEN_BAND_FREQS.size) { idx ->
+        return AutoEqProfile(
+            modelName = name,
+            preampDb = preamp,
+            filters = filters,
+            tenBandGainsDb = computeTenBandGains(filters)
+        )
+    }
+
+    private fun computeTenBandGains(filters: List<ParametricBiquadFilter>): FloatArray =
+        FloatArray(TEN_BAND_FREQS.size) { idx ->
             val f = TEN_BAND_FREQS[idx]
             var totalDb = 0.0
             for (biquad in filters) {
@@ -233,12 +323,4 @@ class AutoEqManager @Inject constructor(
             }
             totalDb.toFloat().coerceIn(-12f, 12f)
         }
-
-        return AutoEqProfile(
-            modelName = name,
-            preampDb = preamp,
-            filters = filters,
-            tenBandGainsDb = tenBands
-        )
-    }
 }

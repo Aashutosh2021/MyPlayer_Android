@@ -15,6 +15,8 @@ enum class PlaylistSourceType(val label: String) {
     JIOSAAVN("JioSaavn"),
     DEEZER("Deezer"),
     GAANA("Gaana"),
+    M3U("M3U"),
+    CSV("CSV"),
 }
 
 data class ImportedSourceTrack(
@@ -100,6 +102,9 @@ object MultiSourcePlaylistImporter {
 
             PlaylistSourceType.GAANA ->
                 GAANA_LINK.find(trimmed)?.let { it.groupValues[1] to it.groupValues[2] }
+
+            PlaylistSourceType.M3U,
+            PlaylistSourceType.CSV -> null
         }
     }
 
@@ -110,6 +115,9 @@ object MultiSourcePlaylistImporter {
         client: OkHttpClient,
     ): Result<ImportedPlaylistResult> = withContext(Dispatchers.IO) {
         try {
+            if (source == PlaylistSourceType.M3U || source == PlaylistSourceType.CSV) {
+                throw IllegalArgumentException("Use parseM3u() or parseCsv() for ${source.label} file content")
+            }
             val trimmed = url.trim()
             val (kind, id) = parse(source, trimmed)
                 ?: throw IllegalArgumentException("Not a valid ${source.label} playlist or album link")
@@ -120,6 +128,8 @@ object MultiSourcePlaylistImporter {
                 PlaylistSourceType.JIOSAAVN -> readJioSaavn(kind, id, client)
                 PlaylistSourceType.DEEZER -> readDeezer(kind, id, client)
                 PlaylistSourceType.GAANA -> readGaana(kind, id, client)
+                PlaylistSourceType.M3U,
+                PlaylistSourceType.CSV -> error("Handled above")
             }
             if (result.tracks.isEmpty()) {
                 throw IllegalStateException("No songs found in the ${source.label} list")
@@ -130,6 +140,257 @@ object MultiSourcePlaylistImporter {
         } catch (t: Throwable) {
             Result.failure(t)
         }
+    }
+
+    /**
+     * Parses an M3U / M3U8 playlist text into [ImportedPlaylistResult].
+     * Supports `#EXTM3U`, `#PLAYLIST:`, and `#EXTINF:<sec>,Artist - Title`.
+     * Skips comments and blank lines, falling back to the filename stem when no `#EXTINF` precedes a path.
+     */
+    fun parseM3u(text: String, fallbackName: String = "Imported M3U"): ImportedPlaylistResult {
+        val cleaned = text.removePrefix("\uFEFF")
+        var playlistName = fallbackName.trim().ifBlank { "Imported M3U" }
+        val tracks = mutableListOf<ImportedSourceTrack>()
+
+        var pendingTitle: String? = null
+        var pendingArtist = ""
+        var pendingDurationSec: Int? = null
+
+        for (rawLine in cleaned.lineSequence()) {
+            val line = rawLine.trim()
+            if (line.isEmpty()) continue
+
+            when {
+                line.startsWith("#PLAYLIST:", ignoreCase = true) -> {
+                    val parsedName = line.substringAfter(':', "").trim()
+                    if (parsedName.isNotEmpty()) playlistName = parsedName
+                }
+
+                line.startsWith("#EXTINF:", ignoreCase = true) -> {
+                    val body = line.substringAfter(':', "")
+                    val durationPart = body.substringBefore(',').trim().substringBefore(' ')
+                    pendingDurationSec = durationPart.toIntOrNull()?.takeIf { it > 0 }
+                    val display = if (',' in body) body.substringAfter(',').trim() else ""
+                    if (display.isNotEmpty()) {
+                        val (artist, title) = splitArtistAndTitle(display)
+                        pendingArtist = artist
+                        pendingTitle = title
+                    } else {
+                        pendingArtist = ""
+                        pendingTitle = null
+                    }
+                }
+
+                line.startsWith("#") -> continue
+
+                else -> {
+                    val title = pendingTitle
+                    if (!title.isNullOrBlank()) {
+                        tracks.add(
+                            ImportedSourceTrack(
+                                title = title,
+                                artist = pendingArtist,
+                                durationSec = pendingDurationSec,
+                            )
+                        )
+                    } else {
+                        val stem = extractFilenameStem(line)
+                        if (stem.isNotEmpty()) {
+                            val (artist, fallbackTitle) = splitArtistAndTitle(stem)
+                            tracks.add(
+                                ImportedSourceTrack(
+                                    title = fallbackTitle,
+                                    artist = artist,
+                                    durationSec = pendingDurationSec,
+                                )
+                            )
+                        }
+                    }
+                    pendingTitle = null
+                    pendingArtist = ""
+                    pendingDurationSec = null
+                }
+            }
+        }
+
+        return ImportedPlaylistResult(
+            source = PlaylistSourceType.M3U,
+            name = playlistName,
+            tracks = tracks,
+        )
+    }
+
+    /**
+     * Parses RFC-4180 CSV playlist text into [ImportedPlaylistResult].
+     * Auto-detects common headers such as `Track Name` / `Title` / `Song` and
+     * `Artist Name(s)` / `Artist` / `Artists` when [titleCol] or [artistCol] is negative.
+     */
+    fun parseCsv(
+        text: String,
+        fallbackName: String = "Imported CSV",
+        titleCol: Int = -1,
+        artistCol: Int = -1,
+    ): ImportedPlaylistResult {
+        val safeName = fallbackName.trim().ifBlank { "Imported CSV" }
+        val rows = parseCsvRows(text)
+        if (rows.isEmpty()) {
+            return ImportedPlaylistResult(
+                source = PlaylistSourceType.CSV,
+                name = safeName,
+                tracks = emptyList(),
+            )
+        }
+
+        val headerNormalized = rows.first().map { it.trim().lowercase() }
+        val titleAliases = listOf("track name", "title", "song", "song name", "track", "name")
+        val artistAliases = listOf("artist name(s)", "artist names", "artists", "artist name", "artist")
+        val durationAliases = listOf("duration (ms)", "duration_ms", "durationms", "duration", "length")
+
+        val detectedTitle = findHeaderIndex(headerNormalized, titleAliases)
+        val detectedArtist = findHeaderIndex(headerNormalized, artistAliases)
+        val detectedDuration = findHeaderIndex(headerNormalized, durationAliases)
+        val looksLikeHeader = detectedTitle >= 0 || detectedArtist >= 0
+
+        val resolvedTitleCol = when {
+            titleCol >= 0 -> titleCol
+            detectedTitle >= 0 -> detectedTitle
+            else -> 0
+        }
+        val resolvedArtistCol = when {
+            artistCol >= 0 -> artistCol
+            detectedArtist >= 0 -> detectedArtist
+            !looksLikeHeader -> 1
+            else -> -1
+        }
+        val startRow = if (looksLikeHeader) 1 else 0
+        val durationIsMs = detectedDuration >= 0 && headerNormalized[detectedDuration].contains("ms")
+
+        val tracks = mutableListOf<ImportedSourceTrack>()
+        for (i in startRow until rows.size) {
+            val row = rows[i]
+            val title = row.getOrNull(resolvedTitleCol)?.trim().orEmpty()
+            if (title.isEmpty()) continue
+            val artist = if (resolvedArtistCol >= 0) {
+                row.getOrNull(resolvedArtistCol)?.trim().orEmpty()
+            } else {
+                ""
+            }
+            val durationSec = if (detectedDuration >= 0) {
+                parseCsvDurationSec(row.getOrNull(detectedDuration), durationIsMs)
+            } else {
+                null
+            }
+            tracks.add(
+                ImportedSourceTrack(
+                    title = title,
+                    artist = artist,
+                    durationSec = durationSec,
+                )
+            )
+        }
+
+        return ImportedPlaylistResult(
+            source = PlaylistSourceType.CSV,
+            name = safeName,
+            tracks = tracks,
+        )
+    }
+
+    internal fun parseCsvRows(text: String): List<List<String>> {
+        val input = text.removePrefix("\uFEFF")
+        if (input.isEmpty()) return emptyList()
+
+        val rows = mutableListOf<List<String>>()
+        var row = mutableListOf<String>()
+        val field = StringBuilder()
+        var inQuotes = false
+        var i = 0
+
+        while (i < input.length) {
+            val ch = input[i]
+            if (inQuotes) {
+                if (ch == '"') {
+                    if (i + 1 < input.length && input[i + 1] == '"') {
+                        field.append('"')
+                        i++
+                    } else {
+                        inQuotes = false
+                    }
+                } else {
+                    field.append(ch)
+                }
+            } else {
+                when (ch) {
+                    '"' -> inQuotes = true
+                    ',' -> {
+                        row.add(field.toString())
+                        field.setLength(0)
+                    }
+                    '\r', '\n' -> {
+                        if (ch == '\r' && i + 1 < input.length && input[i + 1] == '\n') {
+                            i++
+                        }
+                        row.add(field.toString())
+                        field.setLength(0)
+                        if (row.any { it.isNotBlank() }) {
+                            rows.add(row)
+                        }
+                        row = mutableListOf()
+                    }
+                    else -> field.append(ch)
+                }
+            }
+            i++
+        }
+
+        if (field.isNotEmpty() || row.isNotEmpty()) {
+            row.add(field.toString())
+            if (row.any { it.isNotBlank() }) {
+                rows.add(row)
+            }
+        }
+        return rows
+    }
+
+    private fun findHeaderIndex(headers: List<String>, aliases: List<String>): Int {
+        for (alias in aliases) {
+            val idx = headers.indexOfFirst { it == alias }
+            if (idx >= 0) return idx
+        }
+        return -1
+    }
+
+    private fun parseCsvDurationSec(raw: String?, isMs: Boolean): Int? {
+        val value = raw?.trim().orEmpty()
+        if (value.isEmpty()) return null
+        if (':' in value) {
+            val parts = value.split(':').map { it.trim().toIntOrNull() ?: return null }
+            return when (parts.size) {
+                2 -> (parts[0] * 60 + parts[1]).takeIf { it > 0 }
+                3 -> (parts[0] * 3600 + parts[1] * 60 + parts[2]).takeIf { it > 0 }
+                else -> null
+            }
+        }
+        val num = value.toLongOrNull() ?: return null
+        val sec = if (isMs) (num / 1000L).toInt() else num.toInt()
+        return sec.takeIf { it > 0 }
+    }
+
+    private fun splitArtistAndTitle(display: String): Pair<String, String> {
+        val idx = display.indexOf(" - ")
+        return if (idx > 0) {
+            display.substring(0, idx).trim() to display.substring(idx + 3).trim()
+        } else {
+            "" to display.trim()
+        }
+    }
+
+    private fun extractFilenameStem(location: String): String {
+        val withoutQuery = location.substringBefore('?').substringBefore('#')
+        val lastSegment = withoutQuery.substringAfterLast('/').substringAfterLast('\\').trim()
+        if (lastSegment.isEmpty()) return ""
+        val dotIdx = lastSegment.lastIndexOf('.')
+        return if (dotIdx > 0) lastSegment.substring(0, dotIdx).trim() else lastSegment
     }
 
     private fun readSpotify(

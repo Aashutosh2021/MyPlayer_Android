@@ -91,7 +91,6 @@ import com.myplayer.app.ui.common.AlbumArtImage
 import com.myplayer.app.ui.opentune.OpenTuneRecognizeDialog
 import com.myplayer.app.ui.screens.home.HomeViewModel
 import com.myplayer.app.ui.screens.home.TasteOnboardingDialog
-import com.myplayer.app.ui.theme.NeonLimePrimary
 import com.myplayer.app.ui.theme.liquidGlassIfActive
 import com.myplayer.app.ui.theme.liquidGlassPill
 import com.myplayer.app.ui.theme.ThemeState
@@ -453,7 +452,7 @@ fun TrendingScreen(
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    border = if (ThemeState.isLiquidGlassTheme || !ThemeState.isCrimsonTheme) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .liquidGlassPill(
                             shape = RoundedCornerShape(18.dp),
@@ -471,7 +470,7 @@ fun TrendingScreen(
                         Icon(
                             imageVector = Icons.Filled.AutoAwesome,
                             contentDescription = "Change Taste",
-                            tint = NeonLimePrimary,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(15.dp)
                         )
                         Text(
@@ -580,9 +579,12 @@ fun TrendingScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(92.dp)
-                                        .shadow(8.dp, RoundedCornerShape(20.dp), spotColor = Color(0x22000000))
+                                        .then(
+                                            if (ThemeState.isCrimsonTheme) Modifier.shadow(8.dp, RoundedCornerShape(20.dp), spotColor = Color(0x22000000))
+                                            else Modifier
+                                        )
                                         .clip(RoundedCornerShape(20.dp))
-                                        .background(Color(0xFF262C38)),
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     AlbumArtImage(
@@ -604,7 +606,7 @@ fun TrendingScreen(
                                             fontWeight = FontWeight.Bold,
                                             letterSpacing = (-0.3).sp
                                         ),
-                                        color = MaterialTheme.colorScheme.primary,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -720,7 +722,7 @@ fun TrendingScreen(
                                     Text(
                                         text = song.title,
                                         style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.primary,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -927,8 +929,8 @@ private fun ExploreFeatureActionCard(
     Surface(
         shape = cardShape,
         color = if (isLiquidGlassExp) Color.Transparent else block?.bg ?: MaterialTheme.colorScheme.surfaceContainer,
-        border = if (isLiquidGlassExp) null else BorderStroke(
-            if (isCrimsonExp) 2.dp else 1.dp,
+        border = if (isLiquidGlassExp || !isCrimsonExp) null else BorderStroke(
+            2.dp,
             block?.border ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
         ),
         modifier = modifier

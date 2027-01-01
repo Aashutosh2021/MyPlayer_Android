@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Notifications
@@ -69,12 +70,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -87,8 +90,12 @@ import androidx.compose.ui.window.DialogProperties
 import com.myplayer.app.data.`import`.MultiSourcePlaylistImporter
 import com.myplayer.app.data.`import`.PlaylistSourceType
 import com.myplayer.app.data.preferences.StudioCatalogs
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
 import com.myplayer.app.data.preferences.StudioSettingsSnapshot
+import com.myplayer.app.data.preferences.StudioSettingsStore
 import com.myplayer.app.ui.theme.ThemeState
+import dagger.hilt.android.EntryPointAccessors
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private const val DEFAULT_DISCORD_ACTIVITY_TYPE = "2"
@@ -740,74 +747,175 @@ private fun StudioTextEditorDialog(
     }
 }
 
+private fun maskLastfmValue(value: String): String = when {
+    value.isBlank() -> "Using built-in default"
+    value.length <= 6 -> "••••••"
+    else -> "${value.take(3)}••••••${value.takeLast(3)}"
+}
+
 @Composable
 fun StudioScrobbleConfigSection(
     snapshot: StudioSettingsSnapshot,
     onUpdate: (StudioSettingsSnapshot) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    store: StudioSettingsStore? = null
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val resolvedStore = remember(store, context) {
+        store ?: runCatching {
+            EntryPointAccessors.fromApplication(
+                context.applicationContext,
+                StudioSubScreenEntryPoint::class.java
+            ).studioSettingsStore()
+        }.getOrNull()
+    }
+
     var showMinDurationDialog by remember { mutableStateOf(false) }
     var showDelayPercentDialog by remember { mutableStateOf(false) }
     var showDelaySecondsDialog by remember { mutableStateOf(false) }
+    var showCustomApiKeyDialog by remember { mutableStateOf(false) }
+    var showCustomApiSecretDialog by remember { mutableStateOf(false) }
 
     val delayPercentInt = (snapshot.scrobbleDelayPercent * 100f).roundToInt().coerceIn(30, 95)
 
-    StudioExpressiveGroup(
-        title = "Scrobbling Rules",
-        modifier = modifier,
-        items = listOf(
-            StudioExpressiveItem(
-                icon = Icons.Rounded.GraphicEq,
-                title = "Now Playing",
-                subtitle = "Update your live listening status as soon as playback starts",
-                onClick = {
-                    onUpdate(snapshot.copy(lastfmUseNowPlaying = !snapshot.lastfmUseNowPlaying))
-                },
-                trailing = {
-                    Switch(
-                        checked = snapshot.lastfmUseNowPlaying,
-                        onCheckedChange = { enabled ->
-                            onUpdate(snapshot.copy(lastfmUseNowPlaying = enabled))
-                        }
-                    )
-                }
-            ),
-            StudioExpressiveItem(
-                icon = Icons.Rounded.Favorite,
-                title = "Send Likes",
-                subtitle = "Mirror liked tracks as loved songs on Last.fm",
-                onClick = {
-                    onUpdate(snapshot.copy(lastfmUseSendLikes = !snapshot.lastfmUseSendLikes))
-                },
-                trailing = {
-                    Switch(
-                        checked = snapshot.lastfmUseSendLikes,
-                        onCheckedChange = { enabled ->
-                            onUpdate(snapshot.copy(lastfmUseSendLikes = enabled))
-                        }
-                    )
-                }
-            ),
-            StudioExpressiveItem(
-                icon = Icons.Rounded.Timer,
-                title = "Min track duration",
-                subtitle = "Skip scrobbling tracks shorter than ${snapshot.scrobbleMinDurationSec}s",
-                onClick = { showMinDurationDialog = true }
-            ),
-            StudioExpressiveItem(
-                icon = Icons.Rounded.Percent,
-                title = "Scrobble delay percent",
-                subtitle = "Scrobble after $delayPercentInt% of track playback",
-                onClick = { showDelayPercentDialog = true }
-            ),
-            StudioExpressiveItem(
-                icon = Icons.Rounded.Schedule,
-                title = "Scrobble delay seconds",
-                subtitle = "Or after ${formatDurationCompact(snapshot.scrobbleDelaySeconds)}, whichever comes first",
-                onClick = { showDelaySecondsDialog = true }
+    Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        StudioExpressiveGroup(
+            title = "Scrobbling Rules",
+            items = listOf(
+                StudioExpressiveItem(
+                    icon = Icons.Rounded.GraphicEq,
+                    title = "Now Playing",
+                    subtitle = "Update your live listening status as soon as playback starts",
+                    onClick = {
+                        onUpdate(snapshot.copy(lastfmUseNowPlaying = !snapshot.lastfmUseNowPlaying))
+                    },
+                    trailing = {
+                        Switch(
+                            checked = snapshot.lastfmUseNowPlaying,
+                            onCheckedChange = { enabled ->
+                                onUpdate(snapshot.copy(lastfmUseNowPlaying = enabled))
+                            }
+                        )
+                    }
+                ),
+                StudioExpressiveItem(
+                    icon = Icons.Rounded.Favorite,
+                    title = "Send Likes",
+                    subtitle = "Mirror liked tracks as loved songs on Last.fm",
+                    onClick = {
+                        onUpdate(snapshot.copy(lastfmUseSendLikes = !snapshot.lastfmUseSendLikes))
+                    },
+                    trailing = {
+                        Switch(
+                            checked = snapshot.lastfmUseSendLikes,
+                            onCheckedChange = { enabled ->
+                                onUpdate(snapshot.copy(lastfmUseSendLikes = enabled))
+                            }
+                        )
+                    }
+                ),
+                StudioExpressiveItem(
+                    icon = Icons.Rounded.Timer,
+                    title = "Min track duration",
+                    subtitle = "Skip scrobbling tracks shorter than ${snapshot.scrobbleMinDurationSec}s",
+                    onClick = { showMinDurationDialog = true }
+                ),
+                StudioExpressiveItem(
+                    icon = Icons.Rounded.Percent,
+                    title = "Scrobble delay percent",
+                    subtitle = "Scrobble after $delayPercentInt% of track playback",
+                    onClick = { showDelayPercentDialog = true }
+                ),
+                StudioExpressiveItem(
+                    icon = Icons.Rounded.Schedule,
+                    title = "Scrobble delay seconds",
+                    subtitle = "Or after ${formatDurationCompact(snapshot.scrobbleDelaySeconds)}, whichever comes first",
+                    onClick = { showDelaySecondsDialog = true }
+                )
             )
         )
-    )
+
+        StudioExpressiveGroup(
+            title = "Custom Last.fm API Credentials (Optional)",
+            items = listOf(
+                StudioExpressiveItem(
+                    icon = Icons.Rounded.Key,
+                    title = "Custom API key",
+                    subtitle = maskLastfmValue(snapshot.lastfmCustomApiKey),
+                    onClick = { showCustomApiKeyDialog = true }
+                ),
+                StudioExpressiveItem(
+                    icon = Icons.Rounded.Key,
+                    title = "Custom shared secret",
+                    subtitle = maskLastfmValue(snapshot.lastfmCustomApiSecret),
+                    onClick = { showCustomApiSecretDialog = true }
+                )
+            )
+        )
+    }
+
+    if (showCustomApiKeyDialog) {
+        StudioTextInputDialog(
+            title = "Last.fm API key",
+            initialValue = snapshot.lastfmCustomApiKey,
+            placeholder = "Leave blank to use default",
+            helperText = "Optional personal Last.fm API key stored only on this device.",
+            onReset = {
+                val updated = snapshot.copy(lastfmCustomApiKey = "")
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(lastfmCustomApiKey = "")
+                )
+                onUpdate(updated)
+                scope.launch { resolvedStore?.setLastfmCustomApiKey("") }
+            },
+            onConfirm = { raw ->
+                val cleaned = raw.trim()
+                val updated = snapshot.copy(lastfmCustomApiKey = cleaned)
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(lastfmCustomApiKey = cleaned)
+                )
+                onUpdate(updated)
+                scope.launch { resolvedStore?.setLastfmCustomApiKey(cleaned) }
+            },
+            onDismiss = { showCustomApiKeyDialog = false }
+        )
+    }
+
+    if (showCustomApiSecretDialog) {
+        StudioTextInputDialog(
+            title = "Last.fm shared secret",
+            initialValue = snapshot.lastfmCustomApiSecret,
+            placeholder = "Leave blank to use default",
+            helperText = "Optional personal Last.fm shared secret used to sign scrobble requests.",
+            isSecret = true,
+            onReset = {
+                val updated = snapshot.copy(lastfmCustomApiSecret = "")
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(lastfmCustomApiSecret = "")
+                )
+                onUpdate(updated)
+                scope.launch { resolvedStore?.setLastfmCustomApiSecret("") }
+            },
+            onConfirm = { raw ->
+                val cleaned = raw.trim()
+                val updated = snapshot.copy(lastfmCustomApiSecret = cleaned)
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(lastfmCustomApiSecret = cleaned)
+                )
+                onUpdate(updated)
+                scope.launch { resolvedStore?.setLastfmCustomApiSecret(cleaned) }
+            },
+            onDismiss = { showCustomApiSecretDialog = false }
+        )
+    }
 
     if (showMinDurationDialog) {
         StudioSliderDialog(

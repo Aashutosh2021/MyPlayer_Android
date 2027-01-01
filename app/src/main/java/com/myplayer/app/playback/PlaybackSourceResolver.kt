@@ -10,6 +10,7 @@ import com.myplayer.app.data.local.dao.SongDao
 import com.myplayer.app.data.online.InnertubeApi
 import com.myplayer.app.data.preferences.AudioSettingsRepository
 import com.myplayer.app.data.preferences.StreamQuality
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -255,9 +256,14 @@ class PlaybackSourceResolver @Inject constructor(
 
     private suspend fun currentTargetQuality(): StreamQuality {
         val config = audioSettingsRepository.configFlow.firstOrNull()
-        // Automatically step down quality on slow cellular connections so 9s chunks load in <0.5s
+        val saveDataOnMobile = StudioRuntimeBridge.snapshot.saveDataOnMobile
+        // Automatically step down quality on slow or metered (data-saver) connections so streams stay efficient
         return when {
             isSlowConnection() -> StreamQuality.LOW
+            saveDataOnMobile && isMeteredConnection() -> {
+                val configured = if (isWifiConnected()) config?.wifiQuality else config?.mobileQuality
+                if (configured == StreamQuality.LOW) StreamQuality.LOW else StreamQuality.MEDIUM
+            }
             isWifiConnected() -> config?.wifiQuality ?: StreamQuality.HIGH
             else -> config?.mobileQuality ?: StreamQuality.MEDIUM
         }
@@ -370,6 +376,12 @@ class PlaybackSourceResolver @Inject constructor(
             bitrateKbps = bitrateKbps,
             isLossless = isLosslessCodec,
         )
+    }
+
+    fun isMeteredConnection(): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        return runCatching { cm.isActiveNetworkMetered }.getOrDefault(false)
     }
 
     fun isWifiConnected(): Boolean {

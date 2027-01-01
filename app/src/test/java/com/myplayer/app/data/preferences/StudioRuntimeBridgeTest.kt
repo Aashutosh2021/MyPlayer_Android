@@ -1,6 +1,11 @@
 package com.myplayer.app.data.preferences
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.myplayer.app.data.alarm.MusicAlarmScheduler
+import com.myplayer.app.data.import.MultiSourcePlaylistImporter
+import com.myplayer.app.ui.theme.buildExpressiveColorScheme
+import java.util.Calendar
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -200,5 +205,88 @@ class StudioRuntimeBridgeTest {
         assertTrue(StudioRuntimeBridge.hasStreamItagChanged(opus, aac))
         assertFalse(StudioRuntimeBridge.hasStreamItagChanged(opus, noItag))
         assertFalse(StudioRuntimeBridge.hasStreamItagChanged(null, aac))
+    }
+
+    @Test
+    fun expressivePureBlack_usesThreeStepNeutralSurfaceLadder() {
+        val scheme = buildExpressiveColorScheme(
+            seedColor = Color(0xFFFFA726),
+            darkTheme = true,
+            pureBlack = true
+        )
+        assertEquals(Color(0xFF000000), scheme.background)
+        assertEquals(Color(0xFF000000), scheme.surface)
+        assertEquals(Color(0xFF000000), scheme.surfaceContainerLowest)
+        assertEquals(Color(0xFF141414), scheme.surfaceContainerLow)
+        assertEquals(Color(0xFF141414), scheme.surfaceContainer)
+        assertEquals(Color(0xFF1F1F1F), scheme.surfaceContainerHigh)
+        assertEquals(Color(0xFF1F1F1F), scheme.surfaceContainerHighest)
+        assertEquals(Color(0xFF1F1F1F), scheme.surfaceVariant)
+    }
+
+    @Test
+    fun lastfmCustomCredentials_roundTripThroughSnapshotJson() {
+        val original = StudioSettingsSnapshot(
+            lastfmCustomApiKey = "custom_key_123",
+            lastfmCustomApiSecret = "custom_secret_xyz"
+        )
+        val decoded = StudioRuntimeBridge.decodeSnapshotFromJson(
+            StudioRuntimeBridge.encodeSnapshotToJson(original)
+        )
+        assertEquals("custom_key_123", decoded.lastfmCustomApiKey)
+        assertEquals("custom_secret_xyz", decoded.lastfmCustomApiSecret)
+    }
+
+    @Test
+    fun playlistImporter_parsesM3uAndQuotedCsv() {
+        val m3u = """
+            #EXTM3U
+            #PLAYLIST:Late Night Drive
+            #EXTINF:215,Arijit Singh - Kesariya
+            /storage/emulated/0/Music/kesariya.mp3
+            #EXTINF:-1,Blinding Lights
+            https://example.com/blinding.mp3
+        """.trimIndent()
+        val m3uRes = MultiSourcePlaylistImporter.parseM3u(m3u, "Fallback")
+        assertEquals("Late Night Drive", m3uRes.name)
+        assertEquals(2, m3uRes.tracks.size)
+        assertEquals("Kesariya", m3uRes.tracks[0].title)
+        assertEquals("Arijit Singh", m3uRes.tracks[0].artist)
+
+        val csv = """
+            Track Name,Artist Name(s),Duration (ms)
+            "Tum Hi Ho","Arijit Singh",262000
+            "Peaches, Acoustic","Justin Bieber; Daniel Caesar",198000
+        """.trimIndent()
+        val csvRes = MultiSourcePlaylistImporter.parseCsv(csv, "CSV Mix")
+        assertEquals("CSV Mix", csvRes.name)
+        assertEquals(2, csvRes.tracks.size)
+        assertEquals("Tum Hi Ho", csvRes.tracks[0].title)
+        assertEquals("Arijit Singh", csvRes.tracks[0].artist)
+        assertEquals("Peaches, Acoustic", csvRes.tracks[1].title)
+    }
+
+    @Test
+    fun musicAlarmScheduler_computesNextOneShotAndRepeatingTriggers() {
+        val cal = Calendar.getInstance().apply {
+            set(2027, Calendar.JANUARY, 1, 10, 0, 0) // Friday 10:00
+            set(Calendar.MILLISECOND, 0)
+        }
+        val nowMs = cal.timeInMillis
+
+        // One-shot earlier today -> schedules for tomorrow (Saturday)
+        val oneShotNext = MusicAlarmScheduler.computeNextTriggerTimeMs(7, 30, daysMask = 0, nowMs = nowMs)
+        val oneShotCal = Calendar.getInstance().apply { timeInMillis = oneShotNext }
+        assertEquals(Calendar.SATURDAY, oneShotCal.get(Calendar.DAY_OF_WEEK))
+        assertEquals(7, oneShotCal.get(Calendar.HOUR_OF_DAY))
+        assertEquals(30, oneShotCal.get(Calendar.MINUTE))
+
+        // Repeating Monday only (Calendar.MONDAY = 2 -> bit 1)
+        val monNext = MusicAlarmScheduler.computeNextTriggerTimeMs(
+            7, 0, daysOfWeek = setOf(Calendar.MONDAY), nowMs = nowMs
+        )
+        val monCal = Calendar.getInstance().apply { timeInMillis = monNext }
+        assertEquals(Calendar.MONDAY, monCal.get(Calendar.DAY_OF_WEEK))
+        assertEquals(7, monCal.get(Calendar.HOUR_OF_DAY))
     }
 }

@@ -1,5 +1,6 @@
 package com.myplayer.app.ui.screens.settings.studio
 
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,7 +36,10 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Translate
@@ -44,6 +48,7 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -67,6 +72,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -75,14 +82,18 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.myplayer.app.data.lyrics.BetterLyricsV2Client
 import com.myplayer.app.data.preferences.AiProviderPreset
 import com.myplayer.app.data.preferences.StudioCatalogs
 import com.myplayer.app.data.preferences.StudioLyricsAnimStyle
 import com.myplayer.app.data.preferences.StudioLyricsPosition
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
 import com.myplayer.app.data.preferences.StudioSettingsSnapshot
 import com.myplayer.app.data.preferences.StudioSettingsStore
 import com.myplayer.app.ui.theme.ThemeState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -392,6 +403,7 @@ fun StudioLyricsSettingsScreen(
     onOpenRomanization: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val cs = MaterialTheme.colorScheme
     val isCrimson = ThemeState.isCrimsonTheme
@@ -400,6 +412,8 @@ fun StudioLyricsSettingsScreen(
     var showTextSizeDialog by remember { mutableStateOf(false) }
     var showLineSpacingDialog by remember { mutableStateOf(false) }
     var showAnimStyleDialog by remember { mutableStateOf(false) }
+    var hasValidBetterLyricsJwt by remember { mutableStateOf(BetterLyricsV2Client.hasValidJwt(context)) }
+    var isRefreshingBetterLyrics by remember { mutableStateOf(false) }
 
     val enabledRomanizeCount = snapshot.romanizeLanguages.values.count { it }
     val targetLangLabel = StudioCatalogs.LanguageOptions[snapshot.translateLanguage] ?: snapshot.translateLanguage
@@ -420,7 +434,13 @@ fun StudioLyricsSettingsScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.enablePaxsenix,
-                                onCheckedChange = { scope.launch { store.setEnablePaxsenix(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(enablePaxsenix = enabled)
+                                    )
+                                    scope.launch { store.setEnablePaxsenix(enabled) }
+                                }
                             )
                         }
                     ),
@@ -431,7 +451,13 @@ fun StudioLyricsSettingsScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.enableLrcLib,
-                                onCheckedChange = { scope.launch { store.setEnableLrcLib(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(enableLrcLib = enabled)
+                                    )
+                                    scope.launch { store.setEnableLrcLib(enabled) }
+                                }
                             )
                         }
                     ),
@@ -442,8 +468,66 @@ fun StudioLyricsSettingsScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.enableBetterLyrics,
-                                onCheckedChange = { scope.launch { store.setEnableBetterLyrics(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(enableBetterLyrics = enabled)
+                                    )
+                                    scope.launch { store.setEnableBetterLyrics(enabled) }
+                                }
                             )
+                        }
+                    ),
+                    StudioExpressiveItem(
+                        icon = Icons.Rounded.Refresh,
+                        title = "Refresh BetterLyrics V2 Session",
+                        subtitle = if (isRefreshingBetterLyrics) {
+                            "Refreshing session token…"
+                        } else if (hasValidBetterLyricsJwt) {
+                            "Active JWT cached • Tap to refresh"
+                        } else {
+                            "No active JWT • Tap to warm up"
+                        },
+                        enabled = !isRefreshingBetterLyrics,
+                        onClick = {
+                            if (isRefreshingBetterLyrics) return@StudioExpressiveItem
+                            isRefreshingBetterLyrics = true
+                            scope.launch {
+                                val jwt = withContext(Dispatchers.IO) {
+                                    BetterLyricsV2Client.warmUp(context)
+                                }
+                                hasValidBetterLyricsJwt = BetterLyricsV2Client.hasValidJwt(context)
+                                isRefreshingBetterLyrics = false
+                                val msg = if (!jwt.isNullOrBlank() || hasValidBetterLyricsJwt) {
+                                    "BetterLyrics V2 session ready"
+                                } else {
+                                    "Could not refresh BetterLyrics V2 session"
+                                }
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        trailing = {
+                            if (isRefreshingBetterLyrics) {
+                                CircularProgressIndicator(
+                                    color = cs.primary,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            } else {
+                                Surface(
+                                    shape = subScreenShape(999.dp, isCrimson),
+                                    color = if (hasValidBetterLyricsJwt) cs.primaryContainer else cs.surfaceContainerHighest,
+                                    tonalElevation = 0.dp
+                                ) {
+                                    Text(
+                                        text = if (hasValidBetterLyricsJwt) "Valid" else "Missing",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (hasValidBetterLyricsJwt) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
                         }
                     ),
                     StudioExpressiveItem(
@@ -453,7 +537,13 @@ fun StudioLyricsSettingsScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.enableLyricsPlus,
-                                onCheckedChange = { scope.launch { store.setEnableLyricsPlus(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(enableLyricsPlus = enabled)
+                                    )
+                                    scope.launch { store.setEnableLyricsPlus(enabled) }
+                                }
                             )
                         }
                     ),
@@ -464,7 +554,13 @@ fun StudioLyricsSettingsScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.enableKugou,
-                                onCheckedChange = { scope.launch { store.setEnableKugou(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(enableKugou = enabled)
+                                    )
+                                    scope.launch { store.setEnableKugou(enabled) }
+                                }
                             )
                         }
                     )
@@ -498,7 +594,18 @@ fun StudioLyricsSettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 IconButton(
-                                    onClick = { scope.launch { store.moveProvider(index, index - 1) } },
+                                    onClick = {
+                                        val nextOrder = StudioSettingsStore.reorderList(
+                                            StudioRuntimeBridge.snapshot.lyricsProviderOrder,
+                                            index,
+                                            index - 1
+                                        )
+                                        StudioRuntimeBridge.syncSnapshot(
+                                            context,
+                                            StudioRuntimeBridge.snapshot.copy(lyricsProviderOrder = nextOrder)
+                                        )
+                                        scope.launch { store.moveProvider(index, index - 1) }
+                                    },
                                     enabled = index > 0,
                                     modifier = Modifier.size(36.dp)
                                 ) {
@@ -510,7 +617,18 @@ fun StudioLyricsSettingsScreen(
                                     )
                                 }
                                 IconButton(
-                                    onClick = { scope.launch { store.moveProvider(index, index + 1) } },
+                                    onClick = {
+                                        val nextOrder = StudioSettingsStore.reorderList(
+                                            StudioRuntimeBridge.snapshot.lyricsProviderOrder,
+                                            index,
+                                            index + 1
+                                        )
+                                        StudioRuntimeBridge.syncSnapshot(
+                                            context,
+                                            StudioRuntimeBridge.snapshot.copy(lyricsProviderOrder = nextOrder)
+                                        )
+                                        scope.launch { store.moveProvider(index, index + 1) }
+                                    },
                                     enabled = index < order.lastIndex,
                                     modifier = Modifier.size(36.dp)
                                 ) {
@@ -592,7 +710,13 @@ fun StudioLyricsSettingsScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.lyricsGlowEffect,
-                                onCheckedChange = { scope.launch { store.setLyricsGlowEffect(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(lyricsGlowEffect = enabled)
+                                    )
+                                    scope.launch { store.setLyricsGlowEffect(enabled) }
+                                }
                             )
                         }
                     ),
@@ -603,7 +727,13 @@ fun StudioLyricsSettingsScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.respectAgentPositioning,
-                                onCheckedChange = { scope.launch { store.setRespectAgentPositioning(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(respectAgentPositioning = enabled)
+                                    )
+                                    scope.launch { store.setRespectAgentPositioning(enabled) }
+                                }
                             )
                         }
                     ),
@@ -614,7 +744,13 @@ fun StudioLyricsSettingsScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.lyricsClick,
-                                onCheckedChange = { scope.launch { store.setLyricsClick(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(lyricsClick = enabled)
+                                    )
+                                    scope.launch { store.setLyricsClick(enabled) }
+                                }
                             )
                         }
                     ),
@@ -625,7 +761,13 @@ fun StudioLyricsSettingsScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.hideStatusBarOnFullscreen,
-                                onCheckedChange = { scope.launch { store.setHideStatusBarOnFullscreen(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(hideStatusBarOnFullscreen = enabled)
+                                    )
+                                    scope.launch { store.setHideStatusBarOnFullscreen(enabled) }
+                                }
                             )
                         }
                     )
@@ -643,7 +785,13 @@ fun StudioLyricsSettingsScreen(
             title = "Lyrics text position",
             options = StudioLyricsPosition.entries.map { it to it.label },
             selected = snapshot.lyricsPosition,
-            onSelect = { scope.launch { store.setLyricsPosition(it) } },
+            onSelect = { position ->
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(lyricsPosition = position)
+                )
+                scope.launch { store.setLyricsPosition(position) }
+            },
             onDismiss = { showPositionDialog = false }
         )
     }
@@ -655,8 +803,21 @@ fun StudioLyricsSettingsScreen(
             range = 24f..48f,
             steps = 23,
             valueLabel = { "${it.roundToInt()} sp" },
-            onReset = { scope.launch { store.setLyricsTextSize(36f) } },
-            onConfirm = { scope.launch { store.setLyricsTextSize(it.roundToInt().toFloat()) } },
+            onReset = {
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(lyricsTextSize = 36f)
+                )
+                scope.launch { store.setLyricsTextSize(36f) }
+            },
+            onConfirm = { value ->
+                val size = value.roundToInt().toFloat()
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(lyricsTextSize = size)
+                )
+                scope.launch { store.setLyricsTextSize(size) }
+            },
             onDismiss = { showTextSizeDialog = false }
         )
     }
@@ -668,9 +829,19 @@ fun StudioLyricsSettingsScreen(
             range = 1.0f..1.8f,
             steps = 7,
             valueLabel = { String.format(Locale.US, "%.1f×", it) },
-            onReset = { scope.launch { store.setLyricsLineSpacing(1.3f) } },
+            onReset = {
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(lyricsLineSpacing = 1.3f)
+                )
+                scope.launch { store.setLyricsLineSpacing(1.3f) }
+            },
             onConfirm = { value ->
                 val snapped = (value * 10f).roundToInt() / 10f
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(lyricsLineSpacing = snapped)
+                )
                 scope.launch { store.setLyricsLineSpacing(snapped) }
             },
             onDismiss = { showLineSpacingDialog = false }
@@ -682,13 +853,90 @@ fun StudioLyricsSettingsScreen(
             title = "Animation style",
             options = StudioLyricsAnimStyle.entries.map { it to it.label },
             selected = snapshot.lyricsAnimStyle,
-            onSelect = { scope.launch { store.setLyricsAnimStyle(it) } },
+            onSelect = { style ->
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(lyricsAnimStyle = style)
+                )
+                scope.launch { store.setLyricsAnimStyle(style) }
+            },
             onDismiss = { showAnimStyleDialog = false }
         )
     }
 }
 
 // ─── 2. AI Lyrics Translation ────────────────────────────────────────────────
+
+private fun aiProviderApiKeyUrl(providerId: String): String? = when (providerId.lowercase(Locale.US)) {
+    "openrouter" -> "https://openrouter.ai/keys"
+    "openai" -> "https://platform.openai.com/api-keys"
+    "gemini" -> "https://aistudio.google.com/app/apikey"
+    "deepl" -> "https://www.deepl.com/pro-api"
+    "mistral" -> "https://console.mistral.ai/api-keys"
+    "claude" -> "https://console.anthropic.com/settings/keys"
+    "perplexity" -> "https://www.perplexity.ai/settings/api"
+    "xai" -> "https://console.x.ai/"
+    else -> null
+}
+
+@Composable
+private fun StudioTranslationModesGuideDialog(onDismiss: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val isCrimson = ThemeState.isCrimsonTheme
+    val entries = remember {
+        listOf(
+            "Literal" to "Closely translates each lyric line word-for-word to preserve exact meaning.",
+            "Transliterate" to "Converts lyrics phonetically into Latin characters so you can sing along.",
+            "Poetic" to "Adapts wording to preserve imagery, emotion, mood, and lyrical flow.",
+            "Natural" to "Produces smooth, conversational phrasing that reads naturally in the target language."
+        )
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = subScreenShape(24.dp, isCrimson),
+            color = cs.surfaceContainerHigh,
+            border = subScreenCrimsonBorder(2.dp),
+            tonalElevation = 0.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp)
+            ) {
+                Text(
+                    text = "Translation modes guide",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = cs.onSurface
+                )
+                entries.forEach { (mode, desc) ->
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = mode,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.primary
+                        )
+                        Text(
+                            text = desc,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                            lineHeight = 18.sp
+                        )
+                    }
+                }
+                Row(
+                    horizontalArrangement = Arrangement.End,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text(text = "Got it", color = cs.primary, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun StudioAiTranslationScreen(
@@ -697,11 +945,14 @@ fun StudioAiTranslationScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val preset: AiProviderPreset? = remember(snapshot.aiProvider) {
         StudioCatalogs.findAiPreset(snapshot.aiProvider)
     }
     val isDeepL = snapshot.aiProvider.equals("DeepL", ignoreCase = true)
+    val apiKeyHelpUrl = remember(snapshot.aiProvider) { aiProviderApiKeyUrl(snapshot.aiProvider) }
 
     var showProviderDialog by remember { mutableStateOf(false) }
     var showBaseUrlDialog by remember { mutableStateOf(false) }
@@ -710,6 +961,7 @@ fun StudioAiTranslationScreen(
     var showDeepLFormalityDialog by remember { mutableStateOf(false) }
     var showModelDialog by remember { mutableStateOf(false) }
     var showModeDialog by remember { mutableStateOf(false) }
+    var showModesGuideDialog by remember { mutableStateOf(false) }
     var showPromptDialog by remember { mutableStateOf(false) }
     var showTargetLangDialog by remember { mutableStateOf(false) }
 
@@ -731,30 +983,51 @@ fun StudioAiTranslationScreen(
         modifier = modifier
     ) {
         item {
-            StudioExpressiveGroup(
-                title = "Provider",
-                items = listOf(
+            val providerItems = buildList {
+                add(
                     StudioExpressiveItem(
                         icon = Icons.Rounded.AutoAwesome,
                         title = "AI provider",
                         subtitle = preset?.label ?: snapshot.aiProvider,
                         onClick = { showProviderDialog = true },
                         trailing = { StudioChevron() }
-                    ),
+                    )
+                )
+                if (apiKeyHelpUrl != null) {
+                    add(
+                        StudioExpressiveItem(
+                            icon = Icons.Rounded.OpenInNew,
+                            title = "Get ${preset?.label ?: snapshot.aiProvider} API key",
+                            subtitle = apiKeyHelpUrl,
+                            onClick = {
+                                runCatching { uriHandler.openUri(apiKeyHelpUrl) }
+                                    .onFailure {
+                                        Toast.makeText(context, "Could not open link", Toast.LENGTH_SHORT).show()
+                                    }
+                            },
+                            trailing = { StudioChevron() }
+                        )
+                    )
+                }
+                add(
                     StudioExpressiveItem(
                         icon = Icons.Rounded.Link,
                         title = "Custom base URL",
                         subtitle = snapshot.aiBaseUrl.ifBlank { "Not configured" },
                         onClick = { showBaseUrlDialog = true },
                         trailing = { StudioChevron() }
-                    ),
+                    )
+                )
+                add(
                     StudioExpressiveItem(
                         icon = Icons.Rounded.Key,
                         title = "API key",
                         subtitle = maskApiKey(snapshot.aiApiKey),
                         onClick = { showApiKeyDialog = true },
                         trailing = { StudioChevron() }
-                    ),
+                    )
+                )
+                add(
                     StudioExpressiveItem(
                         icon = Icons.Rounded.Memory,
                         title = "Model",
@@ -764,13 +1037,16 @@ fun StudioAiTranslationScreen(
                         trailing = { StudioChevron() }
                     )
                 )
+            }
+            StudioExpressiveGroup(
+                title = "Provider",
+                items = providerItems
             )
         }
 
         item {
-            StudioExpressiveGroup(
-                title = "DeepL",
-                items = listOf(
+            val deeplItems = buildList {
+                add(
                     StudioExpressiveItem(
                         icon = Icons.Rounded.Key,
                         title = "DeepL API key",
@@ -778,7 +1054,25 @@ fun StudioAiTranslationScreen(
                         isHighlighted = isDeepL,
                         onClick = { showDeepLApiKeyDialog = true },
                         trailing = { StudioChevron() }
-                    ),
+                    )
+                )
+                if (!isDeepL) {
+                    add(
+                        StudioExpressiveItem(
+                            icon = Icons.Rounded.OpenInNew,
+                            title = "Get DeepL API key",
+                            subtitle = "https://www.deepl.com/pro-api",
+                            onClick = {
+                                runCatching { uriHandler.openUri("https://www.deepl.com/pro-api") }
+                                    .onFailure {
+                                        Toast.makeText(context, "Could not open link", Toast.LENGTH_SHORT).show()
+                                    }
+                            },
+                            trailing = { StudioChevron() }
+                        )
+                    )
+                }
+                add(
                     StudioExpressiveItem(
                         icon = Icons.Rounded.Tune,
                         title = "Formality",
@@ -787,6 +1081,10 @@ fun StudioAiTranslationScreen(
                         trailing = { StudioChevron() }
                     )
                 )
+            }
+            StudioExpressiveGroup(
+                title = "DeepL",
+                items = deeplItems
             )
         }
 
@@ -809,6 +1107,13 @@ fun StudioAiTranslationScreen(
                         trailing = { StudioChevron() }
                     ),
                     StudioExpressiveItem(
+                        icon = Icons.Rounded.MenuBook,
+                        title = "Translation modes guide",
+                        subtitle = "Compare Literal, Transliterate, Poetic, and Natural",
+                        onClick = { showModesGuideDialog = true },
+                        trailing = { StudioChevron() }
+                    ),
+                    StudioExpressiveItem(
                         icon = Icons.Rounded.Code,
                         title = "System prompt",
                         subtitle = snapshot.aiSystemPrompt.ifBlank { "Using built-in translation prompt" },
@@ -820,7 +1125,13 @@ fun StudioAiTranslationScreen(
                         title = "Reset system prompt",
                         subtitle = "Restore default instructions for line-by-line accuracy",
                         enabled = snapshot.aiSystemPrompt.isNotBlank(),
-                        onClick = { scope.launch { store.setAiSystemPrompt("") } }
+                        onClick = {
+                            StudioRuntimeBridge.syncSnapshot(
+                                context,
+                                StudioRuntimeBridge.snapshot.copy(aiSystemPrompt = "")
+                            )
+                            scope.launch { store.setAiSystemPrompt("") }
+                        }
                     )
                 )
             )
@@ -828,9 +1139,13 @@ fun StudioAiTranslationScreen(
 
         item {
             StudioNoteBanner(
-                text = "API keys are stored only on this device. Choose Literal for faithful meaning or Transcribed for phonetic output."
+                text = "API keys are stored only on this device. Open the Translation modes guide to compare output styles."
             )
         }
+    }
+
+    if (showModesGuideDialog) {
+        StudioTranslationModesGuideDialog(onDismiss = { showModesGuideDialog = false })
     }
 
     if (showProviderDialog) {
@@ -840,6 +1155,19 @@ fun StudioAiTranslationScreen(
             selected = snapshot.aiProvider,
             onSelect = { selectedId ->
                 val selectedPreset = StudioCatalogs.findAiPreset(selectedId)
+                val current = StudioRuntimeBridge.snapshot
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    if (selectedPreset != null) {
+                        current.copy(
+                            aiProvider = selectedPreset.id,
+                            aiBaseUrl = selectedPreset.baseUrl.ifEmpty { current.aiBaseUrl },
+                            aiModel = selectedPreset.defaultModel.ifEmpty { current.aiModel }
+                        )
+                    } else {
+                        current.copy(aiProvider = selectedId)
+                    }
+                )
                 scope.launch {
                     if (selectedPreset != null) {
                         store.setAiProviderPreset(selectedPreset)
@@ -859,9 +1187,21 @@ fun StudioAiTranslationScreen(
             placeholder = "https://api.openai.com/v1/chat/completions",
             helperText = "OpenAI-compatible endpoint URL used for lyrics translation.",
             onReset = preset?.baseUrl?.takeIf { it.isNotEmpty() }?.let { defaultUrl ->
-                { scope.launch { store.setAiBaseUrl(defaultUrl) } }
+                {
+                    StudioRuntimeBridge.syncSnapshot(
+                        context,
+                        StudioRuntimeBridge.snapshot.copy(aiBaseUrl = defaultUrl)
+                    )
+                    scope.launch { store.setAiBaseUrl(defaultUrl) }
+                }
             },
-            onConfirm = { scope.launch { store.setAiBaseUrl(it) } },
+            onConfirm = { url ->
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(aiBaseUrl = url)
+                )
+                scope.launch { store.setAiBaseUrl(url) }
+            },
             onDismiss = { showBaseUrlDialog = false }
         )
     }
@@ -873,7 +1213,13 @@ fun StudioAiTranslationScreen(
             placeholder = "sk-...",
             helperText = "Stored locally and sent directly to ${preset?.label ?: snapshot.aiProvider}.",
             isSecret = true,
-            onConfirm = { scope.launch { store.setAiApiKey(it) } },
+            onConfirm = { key ->
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(aiApiKey = key)
+                )
+                scope.launch { store.setAiApiKey(key) }
+            },
             onDismiss = { showApiKeyDialog = false }
         )
     }
@@ -885,7 +1231,13 @@ fun StudioAiTranslationScreen(
             placeholder = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx:fx",
             helperText = "Supports both DeepL Free (:fx) and Pro keys.",
             isSecret = true,
-            onConfirm = { scope.launch { store.setDeeplApiKey(it) } },
+            onConfirm = { key ->
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(deeplApiKey = key)
+                )
+                scope.launch { store.setDeeplApiKey(key) }
+            },
             onDismiss = { showDeepLApiKeyDialog = false }
         )
     }
@@ -897,7 +1249,13 @@ fun StudioAiTranslationScreen(
                 key to key.replaceFirstChar { it.uppercase() }.replace('_', ' ')
             },
             selected = snapshot.deeplFormality,
-            onSelect = { scope.launch { store.setDeeplFormality(it) } },
+            onSelect = { formality ->
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(deeplFormality = formality)
+                )
+                scope.launch { store.setDeeplFormality(formality) }
+            },
             onDismiss = { showDeepLFormalityDialog = false }
         )
     }
@@ -910,9 +1268,21 @@ fun StudioAiTranslationScreen(
             helperText = "Tap a suggested model below or type a custom model identifier.",
             suggestions = preset?.suggestedModels.orEmpty(),
             onReset = preset?.defaultModel?.takeIf { it.isNotEmpty() }?.let { defaultModel ->
-                { scope.launch { store.setAiModel(defaultModel) } }
+                {
+                    StudioRuntimeBridge.syncSnapshot(
+                        context,
+                        StudioRuntimeBridge.snapshot.copy(aiModel = defaultModel)
+                    )
+                    scope.launch { store.setAiModel(defaultModel) }
+                }
             },
-            onConfirm = { scope.launch { store.setAiModel(it) } },
+            onConfirm = { model ->
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(aiModel = model)
+                )
+                scope.launch { store.setAiModel(model) }
+            },
             onDismiss = { showModelDialog = false }
         )
     }
@@ -922,7 +1292,13 @@ fun StudioAiTranslationScreen(
             title = "Translation mode",
             options = translateModes.map { it to it },
             selected = snapshot.translateMode,
-            onSelect = { scope.launch { store.setTranslateMode(it) } },
+            onSelect = { mode ->
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(translateMode = mode)
+                )
+                scope.launch { store.setTranslateMode(mode) }
+            },
             onDismiss = { showModeDialog = false }
         )
     }
@@ -934,8 +1310,20 @@ fun StudioAiTranslationScreen(
             placeholder = "Translate each lyric line accurately while preserving rhythm and line breaks.",
             helperText = "Leave blank to use the built-in default prompt.",
             singleLine = false,
-            onReset = { scope.launch { store.setAiSystemPrompt("") } },
-            onConfirm = { scope.launch { store.setAiSystemPrompt(it) } },
+            onReset = {
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(aiSystemPrompt = "")
+                )
+                scope.launch { store.setAiSystemPrompt("") }
+            },
+            onConfirm = { prompt ->
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(aiSystemPrompt = prompt)
+                )
+                scope.launch { store.setAiSystemPrompt(prompt) }
+            },
             onDismiss = { showPromptDialog = false }
         )
     }
@@ -945,7 +1333,13 @@ fun StudioAiTranslationScreen(
             title = "Target language",
             options = targetLanguageOptions,
             selected = snapshot.translateLanguage,
-            onSelect = { scope.launch { store.setTranslateLanguage(it) } },
+            onSelect = { lang ->
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(translateLanguage = lang)
+                )
+                scope.launch { store.setTranslateLanguage(lang) }
+            },
             onDismiss = { showTargetLangDialog = false }
         )
     }
@@ -960,6 +1354,7 @@ fun StudioRomanizationScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val cs = MaterialTheme.colorScheme
     val isCrimson = ThemeState.isCrimsonTheme
@@ -983,7 +1378,13 @@ fun StudioRomanizationScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.lyricsRomanizeAsMain,
-                                onCheckedChange = { scope.launch { store.setLyricsRomanizeAsMain(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(lyricsRomanizeAsMain = enabled)
+                                    )
+                                    scope.launch { store.setLyricsRomanizeAsMain(enabled) }
+                                }
                             )
                         }
                     ),
@@ -994,7 +1395,13 @@ fun StudioRomanizationScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.lyricsRomanizeCyrillicByLine,
-                                onCheckedChange = { scope.launch { store.setLyricsRomanizeCyrillicByLine(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(lyricsRomanizeCyrillicByLine = enabled)
+                                    )
+                                    scope.launch { store.setLyricsRomanizeCyrillicByLine(enabled) }
+                                }
                             )
                         }
                     )
@@ -1019,6 +1426,10 @@ fun StudioRomanizationScreen(
                     onClick = {
                         val next = !allSelected
                         val updated = languages.associateWith { next }
+                        StudioRuntimeBridge.syncSnapshot(
+                            context,
+                            StudioRuntimeBridge.snapshot.copy(romanizeLanguages = updated)
+                        )
                         scope.launch { store.setRomanizeLanguages(updated) }
                     }
                 ) {
@@ -1056,6 +1467,13 @@ fun StudioRomanizationScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
+                                    val nextMap = StudioRuntimeBridge.snapshot.romanizeLanguages.toMutableMap().apply {
+                                        put(language, !checked)
+                                    }
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(romanizeLanguages = nextMap)
+                                    )
                                     scope.launch { store.setRomanizeLanguage(language, !checked) }
                                 }
                                 .padding(horizontal = 16.dp, vertical = 10.dp)
@@ -1063,6 +1481,13 @@ fun StudioRomanizationScreen(
                             Checkbox(
                                 checked = checked,
                                 onCheckedChange = { isChecked ->
+                                    val nextMap = StudioRuntimeBridge.snapshot.romanizeLanguages.toMutableMap().apply {
+                                        put(language, isChecked)
+                                    }
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(romanizeLanguages = nextMap)
+                                    )
                                     scope.launch { store.setRomanizeLanguage(language, isChecked) }
                                 },
                                 colors = CheckboxDefaults.colors(

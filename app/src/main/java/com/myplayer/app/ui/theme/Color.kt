@@ -394,14 +394,10 @@ val Primary: Color
                 Color(customArgb)
             } else {
                 val chosen = com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.accentOption
-                if (ThemeState.isDarkMode) {
-                    chosen.color
+                if (chosen == com.myplayer.app.ui.myplayer.MyPlayerAccentOption.PURE_EDITORIAL) {
+                    ExpressiveDefaultSeedColor
                 } else {
-                    if (chosen == com.myplayer.app.ui.myplayer.MyPlayerAccentOption.PURE_EDITORIAL) {
-                        MyPlayerDayTextPrimary
-                    } else {
-                        chosen.color
-                    }
+                    chosen.color
                 }
             }
         }
@@ -517,35 +513,35 @@ val Background: Color
     get() = when {
         ThemeState.isCrimsonTheme -> CrimsonDayBg
         ThemeState.isLiquidGlassTheme -> Color.Transparent
-        else -> if (ThemeState.isDarkMode) (if (isAmoledDark) PureBlack else MyPlayerBlack) else MyPlayerDayBackground
+        else -> if (ThemeState.isDarkMode) (if (isAmoledDark) PureBlack else Color(0xFF111114)) else Color(0xFFFDFCFF)
     }
 
 val OnBackground: Color
     get() = when {
         ThemeState.isCrimsonTheme -> contrastInkFor(CrimsonDayBg)
         ThemeState.isLiquidGlassTheme -> PureWhite
-        else -> if (ThemeState.isDarkMode) MyPlayerTextPrimary else MyPlayerDayTextPrimary
+        else -> if (ThemeState.isDarkMode) Color(0xFFECE9F0) else Color(0xFF1C1B1F)
     }
 
 val Surface: Color
     get() = when {
         ThemeState.isCrimsonTheme -> CrimsonDaySurface
         ThemeState.isLiquidGlassTheme -> Color(0x660E1712)
-        else -> if (ThemeState.isDarkMode) (if (isAmoledDark) PureBlack else MyPlayerSurface) else MyPlayerDaySurface
+        else -> if (ThemeState.isDarkMode) (if (isAmoledDark) PureBlack else Color(0xFF111114)) else Color(0xFFFDFCFF)
     }
 
 val SurfaceVariant: Color
     get() = when {
         ThemeState.isCrimsonTheme -> CrimsonDaySurfaceLow
         ThemeState.isLiquidGlassTheme -> Color(0x5C131F18)
-        else -> if (ThemeState.isDarkMode) MyPlayerSurfaceHigh else MyPlayerDaySurfaceHigh
+        else -> if (ThemeState.isDarkMode) (if (isAmoledDark) Color(0xFF1F1F1F) else Color(0xFF23222A)) else Color(0xFFEAE7EF)
     }
 
 val Outline: Color
     get() = when {
         ThemeState.isCrimsonTheme -> CrimsonDayInk
         ThemeState.isLiquidGlassTheme -> Color(0x55FFFFFF)
-        else -> if (ThemeState.isDarkMode) MyPlayerCardBorder else MyPlayerDayCardBorder
+        else -> if (ThemeState.isDarkMode) Color(0xFF47444F) else Color(0xFFCAC4D0)
     }
 
 val CardBorderOlive: Color      get() = Outline
@@ -571,26 +567,26 @@ val SurfaceContainerLowest: Color
     get() = when {
         ThemeState.isCrimsonTheme -> CrimsonDaySurface
         ThemeState.isLiquidGlassTheme -> Color(0x400A100C)
-        else -> if (ThemeState.isDarkMode) (if (isAmoledDark) PureBlack else MyPlayerBlack) else MyPlayerDayBackground
+        else -> if (ThemeState.isDarkMode) (if (isAmoledDark) PureBlack else Color(0xFF0C0C0F)) else PureWhite
     }
 val SurfaceContainerLow: Color
     get() = when {
         ThemeState.isCrimsonTheme -> CrimsonDaySurfaceLow
         ThemeState.isLiquidGlassTheme -> Color(0x520E1712)
-        else -> if (ThemeState.isDarkMode) Color(0xFF101014) else MyPlayerDaySurface
+        else -> if (ThemeState.isDarkMode) (if (isAmoledDark) Color(0xFF141414) else Color(0xFF15151A)) else Color(0xFFF6F3FA)
     }
 val SurfaceContainer: Color
     get() = when {
         ThemeState.isCrimsonTheme -> CrimsonDaySurface
         ThemeState.isLiquidGlassTheme -> Color(0x66121C16)
-        else -> if (ThemeState.isDarkMode) MyPlayerSurface else Color(0xFFF2F2F4)
+        else -> if (ThemeState.isDarkMode) (if (isAmoledDark) Color(0xFF141414) else Color(0xFF1A1A20)) else Color(0xFFF0EDF4)
     }
 val SurfaceContainerHigh: Color   get() = SurfaceVariant
 val SurfaceContainerHighest: Color
-    get() = if (ThemeState.isCrimsonTheme) {
-        CrimsonDaySurfaceHigh
-    } else {
-        Outline
+    get() = when {
+        ThemeState.isCrimsonTheme -> CrimsonDaySurfaceHigh
+        ThemeState.isLiquidGlassTheme -> Color(0x8C203028)
+        else -> if (ThemeState.isDarkMode) (if (isAmoledDark) Color(0xFF1F1F1F) else Color(0xFF2C2B34)) else Color(0xFFE4E1E9)
     }
 
 // ── Text & Content ────────────────────────────────────────────────────────

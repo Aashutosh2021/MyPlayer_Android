@@ -91,12 +91,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import android.os.Build
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.platform.LocalContext
+import com.myplayer.app.ui.theme.ExpressiveDefaultSeedColor
+import com.myplayer.app.ui.theme.applyExpressivePureBlack
+import com.myplayer.app.ui.theme.buildExpressiveColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -335,7 +341,7 @@ fun LookAndFeelScreen(
                                     title = "Use Studio mini-player",
                                     subtitle = "Enable customizable mini-player designs & action slots",
                                     trailing = {
-                                        Switch(
+                                        StudioExpressiveSwitch(
                                             checked = snapshot.useStudioMiniPlayer,
                                             onCheckedChange = { enabled ->
                                                 com.myplayer.app.data.preferences.StudioRuntimeBridge.applyUseStudioMiniPlayer(context, enabled)
@@ -354,7 +360,7 @@ fun LookAndFeelScreen(
                                     title = "Pure Black MiniPlayer",
                                     subtitle = "Use true #000000 OLED surface for the mini-player",
                                     trailing = {
-                                        Switch(
+                                        StudioExpressiveSwitch(
                                             checked = snapshot.pureBlackMiniPlayer,
                                             onCheckedChange = { enabled ->
                                                 com.myplayer.app.data.preferences.StudioRuntimeBridge.syncSnapshot(
@@ -463,7 +469,7 @@ fun LookAndFeelScreen(
                                 title = "Slim bottom navigation bar",
                                 subtitle = "Tighter bar with compact indicators",
                                 trailing = {
-                                    Switch(
+                                    StudioExpressiveSwitch(
                                         checked = snapshot.slimNavBar,
                                         onCheckedChange = { enabled ->
                                             com.myplayer.app.data.preferences.StudioRuntimeBridge.syncSnapshot(
@@ -488,7 +494,7 @@ fun LookAndFeelScreen(
                                 title = "Show greeting card",
                                 subtitle = "Display time-aware banner on Home",
                                 trailing = {
-                                    Switch(
+                                    StudioExpressiveSwitch(
                                         checked = snapshot.showHomeGreeting,
                                         onCheckedChange = { enabled ->
                                             com.myplayer.app.data.preferences.StudioRuntimeBridge.syncSnapshot(
@@ -513,7 +519,7 @@ fun LookAndFeelScreen(
                                 title = "Show search bar on Home",
                                 subtitle = "Quick search pill right on your Home feed",
                                 trailing = {
-                                    Switch(
+                                    StudioExpressiveSwitch(
                                         checked = snapshot.showHomeSearchBar,
                                         onCheckedChange = { enabled ->
                                             com.myplayer.app.data.preferences.StudioRuntimeBridge.syncSnapshot(
@@ -538,7 +544,7 @@ fun LookAndFeelScreen(
                                 title = "Festival touches",
                                 subtitle = "Subtle seasonal accents across Home",
                                 trailing = {
-                                    Switch(
+                                    StudioExpressiveSwitch(
                                         checked = snapshot.festivalTouches,
                                         onCheckedChange = { enabled ->
                                             com.myplayer.app.data.preferences.StudioRuntimeBridge.syncSnapshot(
@@ -831,80 +837,41 @@ private fun rememberPreviewColorScheme(
     pureBlack: Boolean,
     dynamicTheme: Boolean,
     selectedThemeColorArgb: Int,
-    baseScheme: ColorScheme
+    @Suppress("UNUSED_PARAMETER") baseScheme: ColorScheme
 ): ColorScheme {
+    val context = LocalContext.current
     val systemDark = isSystemInDarkTheme()
     val useDark = when (darkMode) {
         StudioDarkMode.AUTO -> systemDark
         StudioDarkMode.ON -> true
         StudioDarkMode.OFF -> false
     }
-    return remember(useDark, pureBlack, dynamicTheme, selectedThemeColorArgb, baseScheme) {
-        val hasCustomSeed = !dynamicTheme && selectedThemeColorArgb != 0
-        val seed = if (hasCustomSeed) Color(selectedThemeColorArgb) else baseScheme.primary
-        val accent = if (hasCustomSeed || dynamicTheme) seed else if (useDark) Color(0xFFE2E8F0) else Color(0xFF17171C)
-        val onAccent = if (accent.luminance() > 0.5f) Color(0xFF101014) else Color.White
-        val tertiary = if (hasCustomSeed || dynamicTheme) lerp(accent, Color(0xFF22D3EE), 0.35f) else Color(0xFF8B5CF6)
+    return remember(useDark, pureBlack, dynamicTheme, selectedThemeColorArgb, context) {
+        val customArgb = selectedThemeColorArgb.takeIf { !dynamicTheme && it != 0 }
+        val useDynamicColor = dynamicTheme &&
+            customArgb == null &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        val bridgeAccent = com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.accentOption
+        val seedColor = customArgb?.let { Color(it) }
+            ?: if (bridgeAccent == com.myplayer.app.ui.myplayer.MyPlayerAccentOption.PURE_EDITORIAL) {
+                ExpressiveDefaultSeedColor
+            } else {
+                bridgeAccent.color
+            }
+        val effectivePureBlack = useDark && pureBlack
 
-        if (useDark) {
-            val bg = if (pureBlack) Color.Black else Color(0xFF0B0B0F)
-            val surf = if (pureBlack) Color(0xFF08080A) else Color(0xFF141419)
-            val surfHigh = if (pureBlack) Color(0xFF121216) else Color(0xFF1E1E26)
-            val surfHighest = if (pureBlack) Color(0xFF1B1B20) else Color(0xFF282832)
-            darkColorScheme(
-                primary = accent,
-                onPrimary = onAccent,
-                primaryContainer = lerp(accent, Color.Black, 0.55f),
-                onPrimaryContainer = Color.White,
-                secondary = lerp(accent, Color.White, 0.35f),
-                onSecondary = Color(0xFF101014),
-                secondaryContainer = surfHigh,
-                onSecondaryContainer = Color.White,
-                tertiary = tertiary,
-                onTertiary = if (tertiary.luminance() > 0.5f) Color.Black else Color.White,
-                background = bg,
-                onBackground = Color(0xFFF5F5F7),
-                surface = surf,
-                onSurface = Color(0xFFF5F5F7),
-                surfaceVariant = surfHigh,
-                onSurfaceVariant = Color(0xFFA0A0AE),
-                surfaceContainerLowest = bg,
-                surfaceContainerLow = surf,
-                surfaceContainer = surf,
-                surfaceContainerHigh = surfHigh,
-                surfaceContainerHighest = surfHighest,
-                outline = Color(0xFF34343E),
-                outlineVariant = Color(0xFF26262E)
-            )
+        if (useDynamicColor) {
+            if (useDark) {
+                val base = dynamicDarkColorScheme(context)
+                if (effectivePureBlack) base.applyExpressivePureBlack() else base
+            } else {
+                dynamicLightColorScheme(context)
+            }
         } else {
-            val bg = Color(0xFFF9F9FB)
-            val surf = Color(0xFFFFFFFF)
-            val surfHigh = Color(0xFFF0F0F5)
-            val surfHighest = Color(0xFFE4E4EC)
-            lightColorScheme(
-                primary = accent,
-                onPrimary = onAccent,
-                primaryContainer = lerp(accent, Color.White, 0.78f),
-                onPrimaryContainer = Color(0xFF17171C),
-                secondary = lerp(accent, Color.Black, 0.25f),
-                onSecondary = Color.White,
-                secondaryContainer = surfHigh,
-                onSecondaryContainer = Color(0xFF17171C),
-                tertiary = tertiary,
-                onTertiary = Color.White,
-                background = bg,
-                onBackground = Color(0xFF17171C),
-                surface = surf,
-                onSurface = Color(0xFF17171C),
-                surfaceVariant = surfHigh,
-                onSurfaceVariant = Color(0xFF5F5F6D),
-                surfaceContainerLowest = surf,
-                surfaceContainerLow = Color(0xFFF5F5F8),
-                surfaceContainer = surfHigh,
-                surfaceContainerHigh = surfHigh,
-                surfaceContainerHighest = surfHighest,
-                outline = Color(0xFFD6D6E0),
-                outlineVariant = Color(0xFFE4E4EC)
+            buildExpressiveColorScheme(
+                seedColor = seedColor,
+                darkTheme = useDark,
+                pureBlack = effectivePureBlack
             )
         }
     }

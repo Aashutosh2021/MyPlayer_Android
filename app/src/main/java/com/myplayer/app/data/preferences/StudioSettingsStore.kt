@@ -572,6 +572,8 @@ data class StudioSettingsSnapshot(
     val discordUserStatus: String = "online",
     val lastfmUseNowPlaying: Boolean = false,
     val lastfmUseSendLikes: Boolean = false,
+    val lastfmCustomApiKey: String = "",
+    val lastfmCustomApiSecret: String = "",
     val scrobbleMinDurationSec: Int = 30,
     val scrobbleDelayPercent: Float = 0.5f,
     val scrobbleDelaySeconds: Int = 180
@@ -753,6 +755,8 @@ class StudioSettingsStore @Inject constructor(
         val DISCORD_USER_STATUS = stringPreferencesKey("discord_user_status")
         val LASTFM_USE_NOW_PLAYING = booleanPreferencesKey("lastfm_use_now_playing")
         val LASTFM_USE_SEND_LIKES = booleanPreferencesKey("lastfm_use_send_likes")
+        val LASTFM_CUSTOM_API_KEY = stringPreferencesKey("lastfm_custom_api_key")
+        val LASTFM_CUSTOM_API_SECRET = stringPreferencesKey("lastfm_custom_api_secret")
         val SCROBBLE_MIN_DURATION_SEC = intPreferencesKey("scrobble_min_duration_sec")
         val SCROBBLE_DELAY_PERCENT = floatPreferencesKey("scrobble_delay_percent")
         val SCROBBLE_DELAY_SECONDS = intPreferencesKey("scrobble_delay_seconds")
@@ -931,6 +935,8 @@ class StudioSettingsStore @Inject constructor(
         discordUserStatus = this[Keys.DISCORD_USER_STATUS] ?: "online",
         lastfmUseNowPlaying = this[Keys.LASTFM_USE_NOW_PLAYING] ?: false,
         lastfmUseSendLikes = this[Keys.LASTFM_USE_SEND_LIKES] ?: false,
+        lastfmCustomApiKey = this[Keys.LASTFM_CUSTOM_API_KEY] ?: "",
+        lastfmCustomApiSecret = this[Keys.LASTFM_CUSTOM_API_SECRET] ?: "",
         scrobbleMinDurationSec = (this[Keys.SCROBBLE_MIN_DURATION_SEC] ?: 30).coerceIn(0, 600),
         scrobbleDelayPercent = (this[Keys.SCROBBLE_DELAY_PERCENT] ?: 0.5f).coerceIn(0.1f, 1.0f),
         scrobbleDelaySeconds = (this[Keys.SCROBBLE_DELAY_SECONDS] ?: 180).coerceIn(10, 600)
@@ -1232,6 +1238,8 @@ class StudioSettingsStore @Inject constructor(
     suspend fun setDiscordUserStatus(value: String) = editPrefs { it[Keys.DISCORD_USER_STATUS] = value }
     suspend fun setLastfmUseNowPlaying(value: Boolean) = editPrefs { it[Keys.LASTFM_USE_NOW_PLAYING] = value }
     suspend fun setLastfmUseSendLikes(value: Boolean) = editPrefs { it[Keys.LASTFM_USE_SEND_LIKES] = value }
+    suspend fun setLastfmCustomApiKey(value: String) = editPrefs { it[Keys.LASTFM_CUSTOM_API_KEY] = value.trim() }
+    suspend fun setLastfmCustomApiSecret(value: String) = editPrefs { it[Keys.LASTFM_CUSTOM_API_SECRET] = value.trim() }
     suspend fun setScrobbleMinDurationSec(value: Int) = editPrefs { it[Keys.SCROBBLE_MIN_DURATION_SEC] = value.coerceIn(0, 600) }
     suspend fun setScrobbleDelayPercent(value: Float) = editPrefs { it[Keys.SCROBBLE_DELAY_PERCENT] = value.coerceIn(0.1f, 1.0f) }
     suspend fun setScrobbleDelaySeconds(value: Int) = editPrefs { it[Keys.SCROBBLE_DELAY_SECONDS] = value.coerceIn(10, 600) }

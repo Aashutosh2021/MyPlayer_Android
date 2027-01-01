@@ -411,28 +411,28 @@ object MyPlayerAppearanceThemeBridge {
 val MyPlayerBlack: Color get() = when {
     ThemeState.isCrimsonTheme -> CrimsonDayBg
     ThemeState.isLiquidGlassTheme -> Color.Transparent
-    ThemeState.isDarkMode -> if (MyPlayerAppearanceThemeBridge.amoledBlack) Color(0xFF000000) else Color(0xFF070709)
+    ThemeState.isDarkMode -> if (MyPlayerAppearanceThemeBridge.amoledBlack || com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.pureBlack) Color(0xFF000000) else Color(0xFF111114)
     else -> Color(0xFFF7F8FA)
 }
 
 val MyPlayerSurface: Color get() = when {
     ThemeState.isCrimsonTheme -> CrimsonDaySurface
     ThemeState.isLiquidGlassTheme -> Color(0x5C0E1712)
-    ThemeState.isDarkMode -> if (MyPlayerAppearanceThemeBridge.amoledBlack) Color(0xFF09090C) else Color(0xFF131318)
+    ThemeState.isDarkMode -> if (MyPlayerAppearanceThemeBridge.amoledBlack || com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.pureBlack) Color(0xFF141414) else Color(0xFF1A1A20)
     else -> Color(0xFFFFFFFF)
 }
 
 val MyPlayerSurfaceHigh: Color get() = when {
     ThemeState.isCrimsonTheme -> CrimsonDaySurfaceHigh
     ThemeState.isLiquidGlassTheme -> Color(0x7016241C)
-    ThemeState.isDarkMode -> if (MyPlayerAppearanceThemeBridge.amoledBlack) Color(0xFF121218) else Color(0xFF1E1E26)
+    ThemeState.isDarkMode -> if (MyPlayerAppearanceThemeBridge.amoledBlack || com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.pureBlack) Color(0xFF1F1F1F) else Color(0xFF23222A)
     else -> Color(0xFFEFEFF2)
 }
 
 val MyPlayerCardBorder: Color get() = when {
     ThemeState.isCrimsonTheme -> CrimsonDayInk
     ThemeState.isLiquidGlassTheme -> Color(0x4DFFFFFF)
-    ThemeState.isDarkMode -> if (MyPlayerAppearanceThemeBridge.amoledBlack) Color(0xFF1A1A22) else Color(0xFF1F1F27)
+    ThemeState.isDarkMode -> if (MyPlayerAppearanceThemeBridge.amoledBlack || com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.pureBlack) Color(0xFF1F1F1F) else Color(0xFF47444F)
     else -> Color(0xFFE2E2E8)
 }
 
@@ -1692,6 +1692,8 @@ fun MyPlayerProfileIdCard(
 
 
 
+    val isOriginalProfile = !ThemeState.isCrimsonTheme && !ThemeState.isLiquidGlassTheme
+
     val bgBrush = if (metallicLight) {
 
 
@@ -1701,6 +1703,46 @@ fun MyPlayerProfileIdCard(
 
 
             colors = listOf(Color(0xFFE6E8EC), Color(0xFFBDC2C9), Color(0xFFD8DCE2)),
+
+
+
+            start = Offset.Zero,
+
+
+
+            end = Offset(700f, 350f)
+
+
+
+        )
+
+
+
+    } else if (isOriginalProfile) {
+
+
+
+        Brush.linearGradient(
+
+
+
+            colors = listOf(
+
+
+
+                MaterialTheme.colorScheme.surfaceContainerHigh,
+
+
+
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+
+
+
+                MaterialTheme.colorScheme.surfaceContainerHigh
+
+
+
+            ),
 
 
 
@@ -1744,11 +1786,19 @@ fun MyPlayerProfileIdCard(
 
 
 
-    val textColor = if (metallicLight) Color(0xFF121215) else Color.White
+    val textColor = when {
+        metallicLight -> Color(0xFF121215)
+        isOriginalProfile -> MaterialTheme.colorScheme.onSurface
+        else -> Color.White
+    }
 
 
 
-    val subTextColor = if (metallicLight) Color(0xFF494B52) else Color(0xFF9A9AA6)
+    val subTextColor = when {
+        metallicLight -> Color(0xFF494B52)
+        isOriginalProfile -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> Color(0xFF9A9AA6)
+    }
 
 
 
@@ -1772,7 +1822,7 @@ fun MyPlayerProfileIdCard(
 
 
 
-            .shadow(16.dp, themeShape(22.dp))
+            .shadow(if (isOriginalProfile) 4.dp else 16.dp, themeShape(22.dp))
 
 
 
@@ -1784,7 +1834,10 @@ fun MyPlayerProfileIdCard(
 
 
 
-            .border(1.dp, Color.White.copy(alpha = if (metallicLight) 0.6f else 0.12f), themeShape(22.dp))
+            .then(
+                if (isOriginalProfile && !metallicLight) Modifier
+                else Modifier.border(1.dp, Color.White.copy(alpha = if (metallicLight) 0.6f else 0.12f), themeShape(22.dp))
+            )
 
 
 

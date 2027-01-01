@@ -389,12 +389,18 @@ fun MyPlayerPrimaryPillButton(
             containerColor = when {
                 isLiquidGlass -> Color.Transparent
                 ThemeState.isCrimsonTheme -> CrimsonHeroRed
-                isDark -> Color(0xFF3A3A42)
-                else -> Color(0xFF1E1E24)
+                else -> MaterialTheme.colorScheme.primary
             },
-            contentColor = Color.White,
-            disabledContainerColor = if (isLiquidGlass) Color(0x380E1712) else if (isDark) Color(0xFF222228) else Color(0xFFE4E4EB),
-            disabledContentColor = MyPlayerTextSecondary
+            contentColor = when {
+                isLiquidGlass || ThemeState.isCrimsonTheme -> Color.White
+                else -> MaterialTheme.colorScheme.onPrimary
+            },
+            disabledContainerColor = when {
+                isLiquidGlass -> Color(0x380E1712)
+                ThemeState.isCrimsonTheme -> if (isDark) Color(0xFF222228) else Color(0xFFE4E4EB)
+                else -> MaterialTheme.colorScheme.surfaceContainerHigh
+            },
+            disabledContentColor = if (isLiquidGlass || ThemeState.isCrimsonTheme) MyPlayerTextSecondary else MaterialTheme.colorScheme.onSurfaceVariant
         ),
         border = if (ThemeState.isCrimsonTheme) BorderStroke(2.dp, CrimsonDayInk) else null,
         modifier = modifier
@@ -460,10 +466,13 @@ fun MyPlayerSecondaryPillButton(
             containerColor = when {
                 isLiquidGlass -> Color.Transparent
                 ThemeState.isCrimsonTheme -> CrimsonDaySurface
-                isDark -> Color(0xFF1B1B20)
-                else -> Color(0xFFEAEBED)
+                else -> MaterialTheme.colorScheme.secondaryContainer
             },
-            contentColor = if (isDark || isLiquidGlass) Color.White else Color(0xFF17171C)
+            contentColor = when {
+                isLiquidGlass -> Color.White
+                ThemeState.isCrimsonTheme -> if (isDark) Color.White else Color(0xFF17171C)
+                else -> MaterialTheme.colorScheme.onSecondaryContainer
+            }
         ),
         border = if (ThemeState.isCrimsonTheme) BorderStroke(2.dp, CrimsonDayInk) else null,
         modifier = modifier
@@ -978,13 +987,13 @@ fun MyPlayerAppearanceSettingsScreen(
             val blurRatio = if (myplayerState.glassBlur || myplayerState.progressiveBlur) {
                 (myplayerState.blurStrengthPx / 50f).coerceIn(0f, 1f)
             } else 0f
-            val previewShape = themeShape(26.dp)
+            val previewShape = if (isCrimson) themeShape(26.dp) else RoundedCornerShape(24.dp)
             Surface(
                 shape = previewShape,
-                color = if (isLiquidGlass) Color.Transparent else if (isCrimson) CrimsonRoyalBlue else MyPlayerSurface,
-                border = if (isLiquidGlass) null else BorderStroke(
-                    width = if (isCrimson) 2.5.dp else 1.dp,
-                    color = if (isCrimson) CrimsonDayInk else MyPlayerAccentGreen.copy(alpha = 0.45f)
+                color = if (isLiquidGlass) Color.Transparent else if (isCrimson) CrimsonRoyalBlue else MaterialTheme.colorScheme.surfaceContainer,
+                border = if (isLiquidGlass || !isCrimson) null else BorderStroke(
+                    width = 2.5.dp,
+                    color = CrimsonDayInk
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1175,9 +1184,9 @@ fun MyPlayerAppearanceSettingsScreen(
             )
             Spacer(Modifier.height(6.dp))
             Surface(
-                shape = themeShape(22.dp),
-                color = if (isLiquidGlass) Color.Transparent else MyPlayerSurface,
-                border = if (isLiquidGlass) null else BorderStroke(cardBorderWidth, MyPlayerCardBorder),
+                shape = if (isCrimson) themeShape(22.dp) else RoundedCornerShape(24.dp),
+                color = if (isLiquidGlass) Color.Transparent else if (isCrimson) MyPlayerSurface else MaterialTheme.colorScheme.surfaceContainer,
+                border = if (isLiquidGlass || !isCrimson) null else BorderStroke(cardBorderWidth, MyPlayerCardBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
@@ -1233,8 +1242,8 @@ fun MyPlayerAppearanceSettingsScreen(
         item {
             Surface(
                 shape = cardShape,
-                color = if (isLiquidGlass) Color.Transparent else MyPlayerSurface,
-                border = if (isLiquidGlass) null else BorderStroke(cardBorderWidth, MyPlayerCardBorder),
+                color = if (isLiquidGlass) Color.Transparent else if (isCrimson) MyPlayerSurface else MaterialTheme.colorScheme.surfaceContainer,
+                border = if (isLiquidGlass || !isCrimson) null else BorderStroke(cardBorderWidth, MyPlayerCardBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
@@ -1301,8 +1310,8 @@ fun MyPlayerAppearanceSettingsScreen(
             Spacer(Modifier.height(6.dp))
             Surface(
                 shape = cardShape,
-                color = if (isLiquidGlass) Color.Transparent else MyPlayerSurface,
-                border = if (isLiquidGlass) null else BorderStroke(cardBorderWidth, MyPlayerCardBorder),
+                color = if (isLiquidGlass) Color.Transparent else if (isCrimson) MyPlayerSurface else MaterialTheme.colorScheme.surfaceContainer,
+                border = if (isLiquidGlass || !isCrimson) null else BorderStroke(cardBorderWidth, MyPlayerCardBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)
@@ -1441,8 +1450,8 @@ fun MyPlayerAppearanceSettingsScreen(
             Spacer(Modifier.height(6.dp))
             Surface(
                 shape = cardShape,
-                color = if (isLiquidGlass) Color.Transparent else MyPlayerSurface,
-                border = if (isLiquidGlass) null else BorderStroke(cardBorderWidth, MyPlayerCardBorder),
+                color = if (isLiquidGlass) Color.Transparent else if (isCrimson) MyPlayerSurface else MaterialTheme.colorScheme.surfaceContainer,
+                border = if (isLiquidGlass || !isCrimson) null else BorderStroke(cardBorderWidth, MyPlayerCardBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .brutalistShadow(offsetX = 4.dp, offsetY = 4.dp)

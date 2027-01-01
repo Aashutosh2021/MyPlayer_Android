@@ -2,6 +2,7 @@ package com.myplayer.app.data.integrations
 
 import android.content.Context
 import android.util.Log
+import com.myplayer.app.BuildConfig
 import com.myplayer.app.data.preferences.StudioRuntimeBridge
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -69,6 +70,7 @@ class ScrobbleManager @Inject constructor(
     @Volatile private var activeTrackScrobbled: Boolean = false
 
     init {
+        StudioRuntimeBridge.initFromPrefs(context)
         scope.launch {
             _pendingQueueCount.value = loadQueue().size
         }
@@ -165,13 +167,27 @@ class ScrobbleManager @Inject constructor(
         }
     }
 
+    private fun resolveLastFmCredentials(
+        fallbackApiKey: String? = prefs.getString(KEY_LFM_API_KEY, null),
+        fallbackApiSecret: String? = prefs.getString(KEY_LFM_API_SECRET, null)
+    ): Pair<String, String>? {
+        val customKey = StudioRuntimeBridge.snapshot.lastfmCustomApiKey.trim()
+        val customSecret = StudioRuntimeBridge.snapshot.lastfmCustomApiSecret.trim()
+        if (customKey.isNotBlank() && customSecret.isNotBlank()) {
+            return customKey to customSecret
+        }
+        val key = fallbackApiKey?.trim().orEmpty().ifBlank { BuildConfig.LASTFM_API_KEY.trim() }
+        val secret = fallbackApiSecret?.trim().orEmpty()
+        if (key.isBlank() || secret.isBlank()) return null
+        return key to secret
+    }
+
     fun loveTrack(title: String, artist: String, unlove: Boolean = false) {
         if (title.isBlank()) return
         if (!_lastFmEnabled.value || !StudioRuntimeBridge.snapshot.lastfmUseSendLikes) return
         val sk = prefs.getString(KEY_LFM_SESSION, null)
-        val key = prefs.getString(KEY_LFM_API_KEY, null)
-        val secret = prefs.getString(KEY_LFM_API_SECRET, null)
-        if (sk.isNullOrBlank() || key.isNullOrBlank() || secret.isNullOrBlank()) return
+        val (key, secret) = resolveLastFmCredentials() ?: return
+        if (sk.isNullOrBlank()) return
         val cleanArtist = artist.ifBlank { "Unknown Artist" }
         scope.launch {
             runCatching {
@@ -195,13 +211,15 @@ class ScrobbleManager @Inject constructor(
         apiKey: String,
         apiSecret: String
     ): Result<String> = runCatching {
+        val (effectiveKey, effectiveSecret) = resolveLastFmCredentials(apiKey, apiSecret)
+            ?: throw IllegalStateException("Missing Last.fm API key or secret")
         val params = mapOf(
             "method" to "auth.getMobileSession",
             "username" to username.trim(),
             "password" to password,
-            "api_key" to apiKey.trim()
+            "api_key" to effectiveKey
         )
-        val sig = buildLastFmSignature(params, apiSecret.trim())
+        val sig = buildLastFmSignature(params, effectiveSecret)
         val form = FormBody.Builder()
             .apply {
                 params.forEach { (k, v) -> add(k, v) }
@@ -218,7 +236,7 @@ class ScrobbleManager @Inject constructor(
             val key = session.optString("key")
             val name = session.optString("name", username.trim())
             if (key.isBlank()) throw IllegalStateException("Missing Last.fm session key")
-            saveLastFmSession(name, key, apiKey, apiSecret)
+            saveLastFmSession(name, key, effectiveKey, effectiveSecret)
             name
         }
     }
@@ -232,9 +250,9 @@ class ScrobbleManager @Inject constructor(
         }
         if (_lastFmEnabled.value && StudioRuntimeBridge.snapshot.lastfmUseNowPlaying) {
             val sk = prefs.getString(KEY_LFM_SESSION, null)
-            val key = prefs.getString(KEY_LFM_API_KEY, null)
-            val secret = prefs.getString(KEY_LFM_API_SECRET, null)
-            if (!sk.isNullOrBlank() && !key.isNullOrBlank() && !secret.isNullOrBlank()) {
+            val creds = resolveLastFmCredentials()
+            if (!sk.isNullOrBlank() && creds != null) {
+                val (key, secret) = creds
                 runCatching {
                     val params = mutableMapOf(
                         "method" to "track.updateNowPlaying",
@@ -263,9 +281,9 @@ class ScrobbleManager @Inject constructor(
         }
         if (_lastFmEnabled.value && StudioRuntimeBridge.snapshot.lastfmUseNowPlaying) {
             val sk = prefs.getString(KEY_LFM_SESSION, null)
-            val key = prefs.getString(KEY_LFM_API_KEY, null)
-            val secret = prefs.getString(KEY_LFM_API_SECRET, null)
-            if (!sk.isNullOrBlank() && !key.isNullOrBlank() && !secret.isNullOrBlank()) {
+            val creds = resolveLastFmCredentials()
+            if (!sk.isNullOrBlank() && creds != null) {
+                val (key, secret) = creds
                 val ok = runCatching {
                     val params = mapOf(
                         "method" to "track.scrobble",

@@ -134,9 +134,6 @@ import com.myplayer.app.ui.opentune.OpenTuneSpeedDialFullDialog
 import com.myplayer.app.ui.opentune.OpenTuneSpeedDialItem
 import com.myplayer.app.ui.opentune.OpenTuneSpeedDialSection
 import com.myplayer.app.ui.opentune.OpenTuneUiPrefs
-import com.myplayer.app.ui.theme.CardBorderOlive
-import com.myplayer.app.ui.theme.NeonLimePrimary
-import com.myplayer.app.ui.theme.SurfaceContainerHigh
 import com.myplayer.app.ui.theme.ThemeState
 import com.myplayer.app.ui.theme.CrimsonDayInk
 import com.myplayer.app.ui.theme.CrimsonGold
@@ -662,7 +659,10 @@ fun HomeScreen(
                                         Modifier
                                             .clip(CircleShape)
                                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                            .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
+                                            .then(
+                                                if (ThemeState.isCrimsonTheme) Modifier.border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
+                                                else Modifier
+                                            )
                                     }
                                 )
                                 .clickable { MyPlayerDeepLinkRouter.dispatch("myplayer://syncplay") },
@@ -695,7 +695,10 @@ fun HomeScreen(
                                         Modifier
                                             .clip(CircleShape)
                                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                            .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
+                                            .then(
+                                                if (ThemeState.isCrimsonTheme) Modifier.border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
+                                                else Modifier
+                                            )
                                     }
                                 )
                                 .clickable { showRecognizeDialog = true },
@@ -728,7 +731,10 @@ fun HomeScreen(
                                     Modifier
                                         .clip(CircleShape)
                                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                        .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
+                                        .then(
+                                            if (ThemeState.isCrimsonTheme) Modifier.border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
+                                            else Modifier
+                                        )
                                 }
                             )
                             .clickable(enabled = !isLoadingRecommendations) { viewModel.refreshHomeFeed() },
@@ -769,7 +775,10 @@ fun HomeScreen(
                                         Modifier
                                             .clip(CircleShape)
                                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                            .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
+                                            .then(
+                                                if (ThemeState.isCrimsonTheme) Modifier.border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
+                                                else Modifier
+                                            )
                                     }
                                 )
                                 .clickable { ThemeState.toggle() },
@@ -800,7 +809,7 @@ fun HomeScreen(
                         .clip(searchShape)
                         .background(if (isLiquidGlassSearch) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh)
                         .then(
-                            if (isLiquidGlassSearch) Modifier
+                            if (isLiquidGlassSearch || !ThemeState.isCrimsonTheme) Modifier
                             else Modifier.border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), searchShape)
                         )
                         .clickable { MyPlayerDeepLinkRouter.dispatch("myplayer://search") }
@@ -844,8 +853,8 @@ fun HomeScreen(
                         Surface(
                             shape = streakShape,
                             color = if (isLiquidGlassStreak) Color.Transparent else (streakBlock?.bg ?: MaterialTheme.colorScheme.surfaceContainerHigh),
-                            border = if (isLiquidGlassStreak) null else BorderStroke(
-                                if (isCrimsonStreak) 2.dp else 1.dp,
+                            border = if (isLiquidGlassStreak || !isCrimsonStreak) null else BorderStroke(
+                                2.dp,
                                 streakBlock?.border ?: MaterialTheme.colorScheme.outlineVariant
                             ),
                             modifier = if (isLiquidGlassStreak) {
@@ -907,17 +916,17 @@ fun HomeScreen(
                             Icon(
                                 Icons.Filled.AutoAwesome,
                                 contentDescription = "Customize Music Taste",
-                                tint = tasteBlock?.fg ?: NeonLimePrimary,
+                                tint = tasteBlock?.fg ?: MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(16.dp)
                             )
                         },
                         colors = AssistChipDefaults.assistChipColors(
-                            containerColor = if (isLiquidGlassChip) Color.Transparent else (tasteBlock?.bg ?: MaterialTheme.colorScheme.surface),
+                            containerColor = if (isLiquidGlassChip) Color.Transparent else (tasteBlock?.bg ?: MaterialTheme.colorScheme.surfaceContainerHigh),
                             labelColor = tasteBlock?.fg ?: MaterialTheme.colorScheme.onSurface
                         ),
-                        border = if (isLiquidGlassChip) null else BorderStroke(
-                            if (isCrimson) 2.dp else 1.dp,
-                            tasteBlock?.border ?: CardBorderOlive
+                        border = if (isLiquidGlassChip || !isCrimson) null else BorderStroke(
+                            2.dp,
+                            tasteBlock?.border ?: MaterialTheme.colorScheme.outlineVariant
                         ),
                         shape = chipShape,
                         modifier = if (isLiquidGlassChip) {
@@ -943,7 +952,7 @@ fun HomeScreen(
                             catBlock != null && isSelected -> CrimsonGold
                             catBlock != null -> Color.White
                             isSelected -> MaterialTheme.colorScheme.primary
-                            else -> MaterialTheme.colorScheme.surface
+                            else -> MaterialTheme.colorScheme.surfaceContainerHigh
                         },
                         label = "pillBg_$category"
                     )
@@ -978,10 +987,6 @@ fun HomeScreen(
                                             when {
                                                 isCrimson -> Modifier.border(
                                                     BorderStroke(2.dp, CrimsonDayInk),
-                                                    chipShape
-                                                )
-                                                !isSelected -> Modifier.border(
-                                                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                                     chipShape
                                                 )
                                                 else -> Modifier
@@ -1440,9 +1445,9 @@ fun HomeScreen(
                             .padding(horizontal = 20.dp, vertical = 8.dp)
                             .liquidGlassIfActive(borderRadius = 18.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surface)
+                            .background(if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer)
                             .then(
-                                if (ThemeState.isLiquidGlassTheme) Modifier
+                                if (ThemeState.isLiquidGlassTheme || !ThemeState.isCrimsonTheme) Modifier
                                 else Modifier.border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(16.dp))
                             )
                             .padding(16.dp)
@@ -1599,9 +1604,9 @@ private fun RecommendationPlaceholderCard(compact: Boolean = false) {
             .width(cardW)
             .liquidGlassIfActive(borderRadius = 20.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surface)
+            .background(if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer)
             .then(
-                if (ThemeState.isLiquidGlassTheme) Modifier
+                if (ThemeState.isLiquidGlassTheme || !ThemeState.isCrimsonTheme) Modifier
                 else Modifier.border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(20.dp))
             )
             .padding(12.dp)
@@ -1652,16 +1657,20 @@ private fun RecommendedSongCard(
                 tintColor = if (isPlaying) ThemeState.liquidGlassBackdrop.primaryAccent.copy(alpha = 0.24f) else Color(0x520B150E)
             )
             .clip(RoundedCornerShape(20.dp))
-            .background(if (isLiquidGlass) Color.Transparent else MaterialTheme.colorScheme.surface)
+            .background(if (isLiquidGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer)
             .then(
-                if (isLiquidGlass) Modifier
-                else Modifier.border(
-                    BorderStroke(
-                        1.dp,
-                        if (isPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant
-                    ),
-                    RoundedCornerShape(20.dp)
-                )
+                when {
+                    isLiquidGlass -> Modifier
+                    isPlaying -> Modifier.border(
+                        BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
+                        RoundedCornerShape(20.dp)
+                    )
+                    ThemeState.isCrimsonTheme -> Modifier.border(
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        RoundedCornerShape(20.dp)
+                    )
+                    else -> Modifier
+                }
             )
             .bouncyPopClick(onClick = onClick)
             .padding(12.dp)
@@ -1817,16 +1826,20 @@ private fun PopularSongCard(
                 tintColor = if (isPlaying) ThemeState.liquidGlassBackdrop.primaryAccent.copy(alpha = 0.24f) else Color(0x520B150E)
             )
             .clip(RoundedCornerShape(20.dp))
-            .background(if (isLiquidGlass) Color.Transparent else MaterialTheme.colorScheme.surface)
+            .background(if (isLiquidGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer)
             .then(
-                if (isLiquidGlass) Modifier
-                else Modifier.border(
-                    BorderStroke(
-                        1.dp,
-                        if (isPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant
-                    ),
-                    RoundedCornerShape(20.dp)
-                )
+                when {
+                    isLiquidGlass -> Modifier
+                    isPlaying -> Modifier.border(
+                        BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
+                        RoundedCornerShape(20.dp)
+                    )
+                    ThemeState.isCrimsonTheme -> Modifier.border(
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        RoundedCornerShape(20.dp)
+                    )
+                    else -> Modifier
+                }
             )
             .bouncyPopClick(onClick = onClick)
             .padding(12.dp)
@@ -1898,8 +1911,11 @@ private fun DarkEmptyState() {
             modifier = Modifier
                 .size(80.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surface)
-                .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape),
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .then(
+                    if (ThemeState.isCrimsonTheme) Modifier.border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
+                    else Modifier
+                ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -1988,7 +2004,7 @@ private fun JumpBackInCard(
                     }
                 )
                 .clip(cardShape)
-                .background(SurfaceContainerHigh)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .then(
                     if (isCrimson) {
                         Modifier.border(BorderStroke(2.5.dp, CrimsonDayInk), cardShape)

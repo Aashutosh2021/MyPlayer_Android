@@ -230,7 +230,7 @@ fun OnlineSearchScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .claySurface(borderRadius = 12.dp, backgroundColor = MaterialTheme.colorScheme.surface)
+                                    .claySurface(borderRadius = 12.dp, backgroundColor = if (ThemeState.isCrimsonTheme) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainer)
                                     .clickable {
                                         viewModel.addSongToPlaylist(playlist.id, songToAddToPlaylist!!)
                                         songToAddToPlaylist = null
@@ -238,7 +238,7 @@ fun OnlineSearchScreen(
                                     .padding(16.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.QueueMusic, null, tint = ClayPrimary)
+                                Icon(Icons.AutoMirrored.Filled.QueueMusic, null, tint = MaterialTheme.colorScheme.primary)
                                 Spacer(Modifier.width(16.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
@@ -265,7 +265,7 @@ fun OnlineSearchScreen(
             confirmButton = {
                 TextButton(
                     onClick = { songToAddToPlaylist = null },
-                    colors = ButtonDefaults.textButtonColors(contentColor = ClayPrimary)
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
                 ) {
                     Text("Cancel")
                 }
@@ -289,7 +289,7 @@ fun OnlineSearchScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .claySurface(borderRadius = 12.dp, backgroundColor = MaterialTheme.colorScheme.surface)
+                                    .claySurface(borderRadius = 12.dp, backgroundColor = if (ThemeState.isCrimsonTheme) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainer)
                                     .clickable {
                                         val items = searchResults.itemSnapshotList.items.filterNotNull()
                                         viewModel.addSongsToPlaylist(playlist.id, items)
@@ -298,7 +298,7 @@ fun OnlineSearchScreen(
                                     .padding(16.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.QueueMusic, null, tint = ClayPrimary)
+                                Icon(Icons.AutoMirrored.Filled.QueueMusic, null, tint = MaterialTheme.colorScheme.primary)
                                 Spacer(Modifier.width(16.dp))
                                 Text(
                                     text = playlist.name,
@@ -313,7 +313,7 @@ fun OnlineSearchScreen(
             confirmButton = {
                 TextButton(
                     onClick = { showAddAllDialog = false },
-                    colors = ButtonDefaults.textButtonColors(contentColor = ClayPrimary)
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
                 ) {
                     Text("Cancel")
                 }
@@ -538,7 +538,7 @@ fun SearchHistorySection(
                     modifier = Modifier
                         .fillMaxWidth()
                         .slidePopIn(i)
-                        .claySurface(borderRadius = 16.dp, backgroundColor = MaterialTheme.colorScheme.surface)
+                        .claySurface(borderRadius = 16.dp, backgroundColor = if (ThemeState.isCrimsonTheme) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainer)
                         .bouncyPopClick { onSearchClick(s.query) }
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -599,7 +599,7 @@ fun OnlineResultsList(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .claySurface(borderRadius = 20.dp, backgroundColor = MaterialTheme.colorScheme.surface)
+                            .claySurface(borderRadius = 20.dp, backgroundColor = if (ThemeState.isCrimsonTheme) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainer)
                             .clickable { onArtistClick(topArtist) }
                             .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -659,7 +659,7 @@ fun OnlineResultsList(
                                 Surface(
                                     shape = themeShape(18.dp),
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    border = if (ThemeState.isCrimsonTheme) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
                                     modifier = Modifier.clickable { onArtistClick(artist) }
                                 ) {
                                     Row(
@@ -711,7 +711,7 @@ fun OnlineResultsList(
                     modifier = Modifier.fillMaxWidth().padding(32.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = ClayPrimary)
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 }
             }
         }
@@ -733,7 +733,7 @@ fun OnlineResultsList(
                     )
                     TextButton(
                         onClick = onAddAllClick,
-                        colors = ButtonDefaults.textButtonColors(contentColor = ClayPrimary)
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
                     ) {
                         Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
@@ -779,7 +779,7 @@ fun OnlineResultsList(
                     Spacer(Modifier.height(16.dp))
                     Button(
                         onClick = { results.retry() },
-                        colors = ButtonDefaults.buttonColors(containerColor = ClayPrimary)
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                     ) {
                         Text("Retry")
                     }
@@ -801,7 +801,7 @@ fun OnlineResultsList(
                             .clayConcave(borderRadius = 40.dp, backgroundColor = MaterialTheme.colorScheme.surface),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Filled.WifiOff, contentDescription = null, tint = TextMuted, modifier = Modifier.size(36.dp))
+                        Icon(Icons.Filled.WifiOff, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(36.dp))
                     }
                     Spacer(Modifier.height(24.dp))
                     Text("Couldn't reach server", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
@@ -812,7 +812,7 @@ fun OnlineResultsList(
                         color = MaterialTheme.colorScheme.error
                     )
                     Spacer(Modifier.height(16.dp))
-                    Button(onClick = { results.retry() }, colors = ButtonDefaults.buttonColors(containerColor = ClayPrimary)) { Text("Retry") }
+                    Button(onClick = { results.retry() }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) { Text("Retry") }
                 }
             }
         }
@@ -854,7 +854,7 @@ fun OnlineResultsList(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(24.dp), color = ClayPrimary)
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp), color = MaterialTheme.colorScheme.primary)
                 }
             }
         }
@@ -884,7 +884,7 @@ fun OnlineSongCard(
             .fillMaxWidth()
             .slidePopIn(index)
             .bouncyPopClick(onClick = onPlayClick)
-            .claySurface(borderRadius = 20.dp, backgroundColor = MaterialTheme.colorScheme.surface)
+            .claySurface(borderRadius = 20.dp, backgroundColor = if (ThemeState.isCrimsonTheme) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainer)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -986,12 +986,12 @@ fun OnlineSongCard(
                     Icon(
                         Icons.Filled.CheckCircle,
                         contentDescription = "Downloaded",
-                        tint = ClayPrimary,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp).padding(2.dp)
                     )
                 }
                 isDownloading -> {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = ClayPrimary)
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
                 }
                 else -> {
                     ClayIconButton(onClick = onDownloadClick, size = 36.dp) {
@@ -1011,7 +1011,7 @@ fun OnlineSongCard(
                     Icon(
                         Icons.Filled.PlayArrow,
                         contentDescription = "Stream",
-                        tint = ClayPrimary,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -1073,7 +1073,7 @@ fun OnlineSongCard(
                         if (!isDownloaded && !isDownloading) {
                             DropdownMenuItem(
                                 text = { Text("Download Offline (In-App)", color = MaterialTheme.colorScheme.onSurface) },
-                                leadingIcon = { Icon(Icons.Filled.Download, null, tint = ClayPrimary) },
+                                leadingIcon = { Icon(Icons.Filled.Download, null, tint = MaterialTheme.colorScheme.primary) },
                                 onClick = {
                                     showMenu = false
                                     onDownloadClick()
@@ -1082,7 +1082,7 @@ fun OnlineSongCard(
                         }
                         DropdownMenuItem(
                             text = { Text("Download MP3 File (Save to Phone)", color = MaterialTheme.colorScheme.onSurface) },
-                            leadingIcon = { Icon(Icons.Filled.AudioFile, null, tint = ClayPrimary) },
+                            leadingIcon = { Icon(Icons.Filled.AudioFile, null, tint = MaterialTheme.colorScheme.primary) },
                             onClick = {
                                 showMenu = false
                                 onExportFileClick("mp3")
@@ -1090,7 +1090,7 @@ fun OnlineSongCard(
                         )
                         DropdownMenuItem(
                             text = { Text("Download M4A File (Save to Phone)", color = MaterialTheme.colorScheme.onSurface) },
-                            leadingIcon = { Icon(Icons.Filled.SaveAlt, null, tint = ClayPrimary) },
+                            leadingIcon = { Icon(Icons.Filled.SaveAlt, null, tint = MaterialTheme.colorScheme.primary) },
                             onClick = {
                                 showMenu = false
                                 onExportFileClick("m4a")

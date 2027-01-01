@@ -1,5 +1,14 @@
 package com.myplayer.app.ui.screens.settings.studio
 
+import android.app.AlarmManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.os.PowerManager
+import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
@@ -8,6 +17,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +37,8 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.Cached
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DataSaverOn
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DirectionsCar
@@ -33,6 +46,7 @@ import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
@@ -62,6 +76,7 @@ import androidx.compose.material.icons.rounded.VolumeMute
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.VpnLock
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -69,6 +84,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -77,6 +94,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -88,23 +106,37 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.myplayer.app.data.alarm.MusicAlarmEntry
+import com.myplayer.app.data.alarm.MusicAlarmScheduler
 import com.myplayer.app.data.alarm.MusicAlarmStore
+import com.myplayer.app.data.local.dao.DownloadedSongDao
+import com.myplayer.app.data.local.dao.PlaylistDao
 import com.myplayer.app.data.network.NetworkRouteDns
 import com.myplayer.app.data.preferences.StudioCatalogs
 import com.myplayer.app.data.preferences.StudioLoudnessLevel
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
 import com.myplayer.app.data.preferences.StudioSecureDns
 import com.myplayer.app.data.preferences.StudioSettingsSnapshot
 import com.myplayer.app.data.preferences.StudioSettingsStore
 import com.myplayer.app.data.preferences.StudioSpatialSound
+import com.myplayer.app.data.repository.DownloadRepository
 import com.myplayer.app.ui.theme.ThemeState
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -112,6 +144,15 @@ import java.io.File
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface StudioSubScreenEntryPoint {
+    fun playlistDao(): PlaylistDao
+    fun downloadedSongDao(): DownloadedSongDao
+    fun downloadRepository(): DownloadRepository
+    fun studioSettingsStore(): StudioSettingsStore
+}
 
 // ─── 1. Connection Settings (Proxy + Secure DNS + Live Test) ─────────────────
 
@@ -691,6 +732,56 @@ private fun dirSizeBytes(dir: File?): Long {
     return total
 }
 
+private fun measureDownloadedBytes(context: Context): Long {
+    val seenPaths = HashSet<String>()
+    var total = 0L
+
+    fun countDir(dir: File?) {
+        if (dir == null || !dir.exists()) return
+        runCatching {
+            dir.walkTopDown().forEach { file ->
+                if (file.isFile) {
+                    val key = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
+                    if (seenPaths.add(key)) {
+                        total += file.length()
+                    }
+                }
+            }
+        }
+    }
+
+    countDir(File(context.filesDir, "downloads"))
+    countDir(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC))
+
+    runCatching {
+        val dao = EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            StudioSubScreenEntryPoint::class.java
+        ).downloadedSongDao()
+        dao.getAllDownloadsSync().forEach { entity ->
+            val path = entity.localPath
+            if (path.isNotBlank() && !path.startsWith("content://")) {
+                val file = File(path)
+                if (file.exists() && file.isFile) {
+                    val key = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
+                    if (seenPaths.add(key)) {
+                        total += file.length()
+                    }
+                }
+            }
+        }
+    }
+    return total
+}
+
+private fun deleteDirContents(dir: File?) {
+    if (dir == null || !dir.exists()) return
+    runCatching {
+        dir.listFiles()?.forEach { child -> child.deleteRecursively() }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StudioStorageSettingsScreen(
     snapshot: StudioSettingsSnapshot,
@@ -698,34 +789,41 @@ fun StudioStorageSettingsScreen(
     onBack: () -> Unit,
     songCacheUsedBytes: Long? = null,
     imageCacheUsedBytes: Long? = null,
+    downloadedSizeBytes: Long? = null,
     onClearSongCache: (() -> Unit)? = null,
     onClearImageCache: (() -> Unit)? = null,
+    onClearAllDownloads: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val cs = MaterialTheme.colorScheme
     val isCrimson = ThemeState.isCrimsonTheme
 
     var measuredSongBytes by remember { mutableLongStateOf(0L) }
     var measuredImageBytes by remember { mutableLongStateOf(0L) }
+    var measuredDownloadBytes by remember { mutableLongStateOf(0L) }
 
     var showMinDurationDialog by remember { mutableStateOf(false) }
     var showMinSizeDialog by remember { mutableStateOf(false) }
     var showSongCacheSizeDialog by remember { mutableStateOf(false) }
     var showImageCacheSizeDialog by remember { mutableStateOf(false) }
+    var showAddFolderDialog by remember { mutableStateOf(false) }
     var confirmClearSongCache by remember { mutableStateOf(false) }
     var confirmClearImageCache by remember { mutableStateOf(false) }
+    var confirmClearDownloads by remember { mutableStateOf(false) }
 
-    LaunchedEffect(songCacheUsedBytes, imageCacheUsedBytes) {
-        if (songCacheUsedBytes == null || imageCacheUsedBytes == null) {
+    LaunchedEffect(songCacheUsedBytes, imageCacheUsedBytes, downloadedSizeBytes) {
+        if (songCacheUsedBytes == null || imageCacheUsedBytes == null || downloadedSizeBytes == null) {
             withContext(Dispatchers.IO) {
                 if (songCacheUsedBytes == null) {
-                    measuredSongBytes = dirSizeBytes(File(context.cacheDir, "exoplayer")) +
-                        dirSizeBytes(File(context.cacheDir, "audio_cache"))
+                    measuredSongBytes = dirSizeBytes(File(context.cacheDir, "audio_streams"))
                 }
                 if (imageCacheUsedBytes == null) {
-                    measuredImageBytes = dirSizeBytes(File(context.cacheDir, "image_cache")) +
-                        dirSizeBytes(File(context.cacheDir, "coil_cache"))
+                    measuredImageBytes = dirSizeBytes(File(context.cacheDir, "image_cache"))
+                }
+                if (downloadedSizeBytes == null) {
+                    measuredDownloadBytes = measureDownloadedBytes(context)
                 }
             }
         }
@@ -733,12 +831,19 @@ fun StudioStorageSettingsScreen(
 
     val displayedSongBytes = songCacheUsedBytes ?: measuredSongBytes
     val displayedImageBytes = imageCacheUsedBytes ?: measuredImageBytes
+    val displayedDownloadBytes = downloadedSizeBytes ?: measuredDownloadBytes
     val songCacheCapBytes = if (snapshot.maxSongCacheSizeMb >= 8192) {
         Long.MAX_VALUE
     } else {
         snapshot.maxSongCacheSizeMb.toLong() * 1024L * 1024L
     }
     val imageCacheCapBytes = snapshot.maxImageCacheSizeMb.toLong() * 1024L * 1024L
+    val isSongCacheOverLimit = snapshot.enableSongCache &&
+        songCacheCapBytes != Long.MAX_VALUE &&
+        displayedSongBytes > songCacheCapBytes
+    val sortedFolders = remember(snapshot.localMusicFolders) {
+        snapshot.localMusicFolders.sorted()
+    }
 
     StudioSubScreenScaffold(
         title = "Storage",
@@ -776,6 +881,164 @@ fun StudioStorageSettingsScreen(
         }
 
         item {
+            Surface(
+                shape = subScreenShape(20.dp, isCrimson),
+                color = cs.surfaceContainerHigh,
+                border = subScreenCrimsonBorder(1.dp),
+                tonalElevation = 0.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Folder,
+                            contentDescription = null,
+                            tint = cs.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Local music folders",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.onSurface
+                            )
+                            Text(
+                                text = if (sortedFolders.isEmpty()) {
+                                    "Scanning all default device music folders"
+                                } else {
+                                    "${sortedFolders.size} custom folder${if (sortedFolders.size == 1) "" else "s"} configured"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
+                        TextButton(onClick = { showAddFolderDialog = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.CreateNewFolder,
+                                contentDescription = null,
+                                tint = cs.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Add",
+                                color = cs.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
+                    if (sortedFolders.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            sortedFolders.forEach { folder ->
+                                InputChip(
+                                    selected = false,
+                                    onClick = {
+                                        val next = StudioRuntimeBridge.snapshot.localMusicFolders - folder
+                                        StudioRuntimeBridge.syncSnapshot(
+                                            context,
+                                            StudioRuntimeBridge.snapshot.copy(localMusicFolders = next)
+                                        )
+                                        scope.launch { store.removeLocalMusicFolder(folder) }
+                                    },
+                                    label = {
+                                        Text(
+                                            text = folder,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    trailingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Remove folder",
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    shape = subScreenShape(12.dp, isCrimson),
+                                    colors = InputChipDefaults.inputChipColors(
+                                        containerColor = cs.surfaceContainer,
+                                        labelColor = cs.onSurface,
+                                        trailingIconColor = cs.onSurfaceVariant
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Tip: Rescan your local library after adding or removing folders.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        item {
+            Surface(
+                shape = subScreenShape(20.dp, isCrimson),
+                color = cs.surfaceContainerHigh,
+                border = subScreenCrimsonBorder(1.dp),
+                tonalElevation = 0.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 14.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = null,
+                        tint = cs.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Downloaded songs",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface
+                        )
+                        Text(
+                            text = "${formatBytesCompact(displayedDownloadBytes)} stored offline",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
+                    TextButton(
+                        onClick = { confirmClearDownloads = true },
+                        enabled = displayedDownloadBytes > 0L || onClearAllDownloads != null
+                    ) {
+                        Text(
+                            text = "Clear all",
+                            color = if (displayedDownloadBytes > 0L || onClearAllDownloads != null) {
+                                cs.error
+                            } else {
+                                cs.onSurfaceVariant.copy(alpha = 0.45f)
+                            },
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
             StudioCacheProgressCard(
                 title = "Song cache",
                 usedBytes = displayedSongBytes,
@@ -787,24 +1050,57 @@ fun StudioStorageSettingsScreen(
                 },
                 onClear = { confirmClearSongCache = true }
             )
+            if (isSongCacheOverLimit) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Surface(
+                    shape = subScreenShape(14.dp, isCrimson),
+                    color = Color(0xFF4A3100).copy(alpha = 0.14f),
+                    border = subScreenCrimsonBorder(1.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = Color(0xFFD97706),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Current song cache (${formatBytesCompact(displayedSongBytes)}) is larger than the ${formatCacheCapMb(snapshot.maxSongCacheSizeMb)} limit. Excess files will trim on next restart or after clearing.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurface
+                        )
+                    }
+                }
+            }
             Spacer(modifier = Modifier.height(8.dp))
             StudioExpressiveGroup(
                 items = listOf(
                     StudioExpressiveItem(
                         icon = Icons.Rounded.Cached,
                         title = "Enable song cache",
-                        subtitle = "Keep recently streamed songs cached for instant replay",
+                        subtitle = "Keep recently streamed songs cached • Applies on next restart",
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.enableSongCache,
-                                onCheckedChange = { scope.launch { store.setEnableSongCache(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(enableSongCache = enabled)
+                                    )
+                                    scope.launch { store.setEnableSongCache(enabled) }
+                                }
                             )
                         }
                     ),
                     StudioExpressiveItem(
                         icon = Icons.Rounded.Storage,
                         title = "Max song cache size",
-                        subtitle = formatCacheCapMb(snapshot.maxSongCacheSizeMb),
+                        subtitle = "${formatCacheCapMb(snapshot.maxSongCacheSizeMb)} • Applies on next restart",
                         enabled = snapshot.enableSongCache,
                         onClick = { showSongCacheSizeDialog = true },
                         trailing = { StudioChevron() }
@@ -827,7 +1123,7 @@ fun StudioStorageSettingsScreen(
                     StudioExpressiveItem(
                         icon = Icons.Rounded.Image,
                         title = "Max image cache size",
-                        subtitle = formatCacheCapMb(snapshot.maxImageCacheSizeMb),
+                        subtitle = "${formatCacheCapMb(snapshot.maxImageCacheSizeMb)} • Applies on next restart",
                         onClick = { showImageCacheSizeDialog = true },
                         trailing = { StudioChevron() }
                     )
@@ -850,8 +1146,21 @@ fun StudioStorageSettingsScreen(
                 val v = sec.roundToInt()
                 if (v == 0) "Off" else "$v s"
             },
-            onReset = { scope.launch { store.setLocalMusicMinDurationSec(0) } },
-            onConfirm = { scope.launch { store.setLocalMusicMinDurationSec(it.roundToInt()) } },
+            onReset = {
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(localMusicMinDurationSec = 0)
+                )
+                scope.launch { store.setLocalMusicMinDurationSec(0) }
+            },
+            onConfirm = {
+                val sec = it.roundToInt()
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(localMusicMinDurationSec = sec)
+                )
+                scope.launch { store.setLocalMusicMinDurationSec(sec) }
+            },
             onDismiss = { showMinDurationDialog = false }
         )
     }
@@ -866,9 +1175,43 @@ fun StudioStorageSettingsScreen(
                 val v = kb.roundToInt()
                 if (v == 0) "Off" else "$v KB"
             },
-            onReset = { scope.launch { store.setLocalMusicMinSizeKb(0) } },
-            onConfirm = { scope.launch { store.setLocalMusicMinSizeKb(it.roundToInt()) } },
+            onReset = {
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(localMusicMinSizeKb = 0)
+                )
+                scope.launch { store.setLocalMusicMinSizeKb(0) }
+            },
+            onConfirm = {
+                val kb = it.roundToInt()
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(localMusicMinSizeKb = kb)
+                )
+                scope.launch { store.setLocalMusicMinSizeKb(kb) }
+            },
             onDismiss = { showMinSizeDialog = false }
+        )
+    }
+
+    if (showAddFolderDialog) {
+        StudioTextInputDialog(
+            title = "Add local music folder",
+            initialValue = "",
+            placeholder = "/storage/emulated/0/Music",
+            helperText = "Enter a folder path containing audio files. Rescan your local library after updating folders.",
+            onConfirm = { raw ->
+                val cleaned = raw.trim()
+                if (cleaned.isNotEmpty()) {
+                    val next = StudioRuntimeBridge.snapshot.localMusicFolders + cleaned
+                    StudioRuntimeBridge.syncSnapshot(
+                        context,
+                        StudioRuntimeBridge.snapshot.copy(localMusicFolders = next)
+                    )
+                    scope.launch { store.addLocalMusicFolder(cleaned) }
+                }
+            },
+            onDismiss = { showAddFolderDialog = false }
         )
     }
 
@@ -881,10 +1224,27 @@ fun StudioStorageSettingsScreen(
             range = 0f..stops.lastIndex.toFloat(),
             steps = stops.size - 2,
             valueLabel = { idx -> formatCacheCapMb(stops[idx.roundToInt().coerceIn(0, stops.lastIndex)]) },
-            onReset = { scope.launch { store.setMaxSongCacheSizeMb(1024) } },
+            onReset = {
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(maxSongCacheSizeMb = 1024)
+                )
+                scope.launch { store.setMaxSongCacheSizeMb(1024) }
+            },
             onConfirm = { idx ->
                 val mb = stops[idx.roundToInt().coerceIn(0, stops.lastIndex)]
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(maxSongCacheSizeMb = mb)
+                )
                 scope.launch { store.setMaxSongCacheSizeMb(mb) }
+                if (mb < 8192 && displayedSongBytes > mb.toLong() * 1024L * 1024L) {
+                    Toast.makeText(
+                        context,
+                        "Limit is below current cache (${formatBytesCompact(displayedSongBytes)}). Takes effect on next restart or clear.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
             },
             onDismiss = { showSongCacheSizeDialog = false }
         )
@@ -899,9 +1259,19 @@ fun StudioStorageSettingsScreen(
             range = 0f..stops.lastIndex.toFloat(),
             steps = stops.size - 2,
             valueLabel = { idx -> formatCacheCapMb(stops[idx.roundToInt().coerceIn(0, stops.lastIndex)]) },
-            onReset = { scope.launch { store.setMaxImageCacheSizeMb(512) } },
+            onReset = {
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(maxImageCacheSizeMb = 512)
+                )
+                scope.launch { store.setMaxImageCacheSizeMb(512) }
+            },
             onConfirm = { idx ->
                 val mb = stops[idx.roundToInt().coerceIn(0, stops.lastIndex)]
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(maxImageCacheSizeMb = mb)
+                )
                 scope.launch { store.setMaxImageCacheSizeMb(mb) }
             },
             onDismiss = { showImageCacheSizeDialog = false }
@@ -911,16 +1281,20 @@ fun StudioStorageSettingsScreen(
     if (confirmClearSongCache) {
         StudioConfirmDialog(
             title = "Clear song cache?",
-            message = "Cached streams will be deleted. Downloaded offline tracks are not affected.",
+            message = "Cached streams in audio_streams will be deleted. Downloaded offline tracks are not affected.",
             confirmLabel = "Clear",
             onConfirm = {
                 if (onClearSongCache != null) {
                     onClearSongCache()
                 } else {
                     scope.launch(Dispatchers.IO) {
-                        File(context.cacheDir, "exoplayer").deleteRecursively()
-                        File(context.cacheDir, "audio_cache").deleteRecursively()
-                        measuredSongBytes = 0L
+                        val cacheDir = File(context.cacheDir, "audio_streams")
+                        deleteDirContents(cacheDir)
+                        val remaining = dirSizeBytes(cacheDir)
+                        withContext(Dispatchers.Main) {
+                            measuredSongBytes = remaining
+                            Toast.makeText(context, "Song cache cleared", Toast.LENGTH_SHORT).show()
+                        }
                     }
                 }
             },
@@ -938,13 +1312,51 @@ fun StudioStorageSettingsScreen(
                     onClearImageCache()
                 } else {
                     scope.launch(Dispatchers.IO) {
-                        File(context.cacheDir, "image_cache").deleteRecursively()
-                        File(context.cacheDir, "coil_cache").deleteRecursively()
-                        measuredImageBytes = 0L
+                        val cacheDir = File(context.cacheDir, "image_cache")
+                        deleteDirContents(cacheDir)
+                        val remaining = dirSizeBytes(cacheDir)
+                        withContext(Dispatchers.Main) {
+                            measuredImageBytes = remaining
+                            Toast.makeText(context, "Image cache cleared", Toast.LENGTH_SHORT).show()
+                        }
                     }
                 }
             },
             onDismiss = { confirmClearImageCache = false }
+        )
+    }
+
+    if (confirmClearDownloads) {
+        StudioConfirmDialog(
+            title = "Clear all downloads?",
+            message = "This permanently deletes all downloaded offline songs (${formatBytesCompact(displayedDownloadBytes)}) from this device.",
+            confirmLabel = "Clear all",
+            onConfirm = {
+                if (onClearAllDownloads != null) {
+                    onClearAllDownloads()
+                } else {
+                    scope.launch(Dispatchers.IO) {
+                        runCatching {
+                            val entry = EntryPointAccessors.fromApplication(
+                                context.applicationContext,
+                                StudioSubScreenEntryPoint::class.java
+                            )
+                            val repo = entry.downloadRepository()
+                            entry.downloadedSongDao().getAllDownloadsSync().forEach { song ->
+                                runCatching { repo.deleteDownload(song) }
+                            }
+                        }
+                        deleteDirContents(File(context.filesDir, "downloads"))
+                        deleteDirContents(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC))
+                        val remaining = measureDownloadedBytes(context)
+                        withContext(Dispatchers.Main) {
+                            measuredDownloadBytes = remaining
+                            Toast.makeText(context, "All downloads cleared", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            },
+            onDismiss = { confirmClearDownloads = false }
         )
     }
 }
@@ -1014,11 +1426,13 @@ fun StudioPlaybackExtrasSection(
     store: StudioSettingsStore,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     var showLoudnessDialog by remember { mutableStateOf(false) }
     var showSpatialDialog by remember { mutableStateOf(false) }
     var showSeekDialog by remember { mutableStateOf(false) }
+    var showHistoryDurationDialog by remember { mutableStateOf(false) }
 
     Column(
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -1116,11 +1530,17 @@ fun StudioPlaybackExtrasSection(
                 StudioExpressiveItem(
                     icon = Icons.Rounded.BatterySaver,
                     title = "Audio offload",
-                    subtitle = "Use hardware DSP offload for lower battery usage",
+                    subtitle = "Use hardware DSP offload for lower battery usage • Applies on next restart",
                     trailing = {
                         StudioSwitch(
                             checked = snapshot.audioOffload,
-                            onCheckedChange = { scope.launch { store.setAudioOffload(it) } }
+                            onCheckedChange = { enabled ->
+                                StudioRuntimeBridge.syncSnapshot(
+                                    context,
+                                    StudioRuntimeBridge.snapshot.copy(audioOffload = enabled)
+                                )
+                                scope.launch { store.setAudioOffload(enabled) }
+                            }
                         )
                     }
                 ),
@@ -1131,29 +1551,47 @@ fun StudioPlaybackExtrasSection(
                     trailing = {
                         StudioSwitch(
                             checked = snapshot.ignoreAudioFocus,
-                            onCheckedChange = { scope.launch { store.setIgnoreAudioFocus(it) } }
+                            onCheckedChange = { enabled ->
+                                StudioRuntimeBridge.syncSnapshot(
+                                    context,
+                                    StudioRuntimeBridge.snapshot.copy(ignoreAudioFocus = enabled)
+                                )
+                                scope.launch { store.setIgnoreAudioFocus(enabled) }
+                            }
                         )
                     }
                 ),
                 StudioExpressiveItem(
                     icon = Icons.Rounded.Speed,
                     title = "Varispeed",
-                    subtitle = "Link pitch with playback speed for tape-style tempo",
+                    subtitle = "Link pitch with playback speed for tape-style tempo • Applies on next restart",
                     trailing = {
                         StudioSwitch(
                             checked = snapshot.varispeed,
-                            onCheckedChange = { scope.launch { store.setVarispeed(it) } }
+                            onCheckedChange = { enabled ->
+                                StudioRuntimeBridge.syncSnapshot(
+                                    context,
+                                    StudioRuntimeBridge.snapshot.copy(varispeed = enabled)
+                                )
+                                scope.launch { store.setVarispeed(enabled) }
+                            }
                         )
                     }
                 ),
                 StudioExpressiveItem(
                     icon = Icons.Rounded.Memory,
                     title = "Hardware AudioTrack params",
-                    subtitle = "Use native AudioTrack playback parameters when supported",
+                    subtitle = "Use native AudioTrack playback parameters • Applies on next restart",
                     trailing = {
                         StudioSwitch(
                             checked = snapshot.audioTrackPlaybackParams,
-                            onCheckedChange = { scope.launch { store.setAudioTrackPlaybackParams(it) } }
+                            onCheckedChange = { enabled ->
+                                StudioRuntimeBridge.syncSnapshot(
+                                    context,
+                                    StudioRuntimeBridge.snapshot.copy(audioTrackPlaybackParams = enabled)
+                                )
+                                scope.launch { store.setAudioTrackPlaybackParams(enabled) }
+                            }
                         )
                     }
                 )
@@ -1315,13 +1753,30 @@ fun StudioPlaybackExtrasSection(
                     }
                 ),
                 StudioExpressiveItem(
+                    icon = Icons.Rounded.History,
+                    title = "History duration",
+                    subtitle = if (snapshot.historyDuration <= 0f) {
+                        "Record immediately (0s)"
+                    } else {
+                        "Log track to history after ${snapshot.historyDuration.roundToInt()} seconds"
+                    },
+                    onClick = { showHistoryDurationDialog = true },
+                    trailing = { StudioChevron() }
+                ),
+                StudioExpressiveItem(
                     icon = Icons.Rounded.ScreenLockPortrait,
                     title = "Keep screen on",
                     subtitle = "Prevent the display from sleeping while player is visible",
                     trailing = {
                         StudioSwitch(
                             checked = snapshot.keepScreenOn,
-                            onCheckedChange = { scope.launch { store.setKeepScreenOn(it) } }
+                            onCheckedChange = { enabled ->
+                                StudioRuntimeBridge.syncSnapshot(
+                                    context,
+                                    StudioRuntimeBridge.snapshot.copy(keepScreenOn = enabled)
+                                )
+                                scope.launch { store.setKeepScreenOn(enabled) }
+                            }
                         )
                     }
                 )
@@ -1334,7 +1789,13 @@ fun StudioPlaybackExtrasSection(
             title = "Loudness level",
             options = StudioLoudnessLevel.entries.map { it to it.label },
             selected = snapshot.loudnessLevel,
-            onSelect = { scope.launch { store.setLoudnessLevel(it) } },
+            onSelect = { level ->
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(loudnessLevel = level)
+                )
+                scope.launch { store.setLoudnessLevel(level) }
+            },
             onDismiss = { showLoudnessDialog = false }
         )
     }
@@ -1344,7 +1805,13 @@ fun StudioPlaybackExtrasSection(
             title = "3D sound mode",
             options = StudioSpatialSound.entries.map { it to it.label },
             selected = snapshot.spatialSound,
-            onSelect = { scope.launch { store.setSpatialSound(it) } },
+            onSelect = { mode ->
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(spatialSound = mode)
+                )
+                scope.launch { store.setSpatialSound(mode) }
+            },
             onDismiss = { showSpatialDialog = false }
         )
     }
@@ -1354,8 +1821,43 @@ fun StudioPlaybackExtrasSection(
             title = "Seek amount",
             options = listOf(5, 10, 15, 30).map { it to "$it seconds" },
             selected = snapshot.seekAmountSeconds,
-            onSelect = { scope.launch { store.setSeekAmountSeconds(it) } },
+            onSelect = { sec ->
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(seekAmountSeconds = sec)
+                )
+                scope.launch { store.setSeekAmountSeconds(sec) }
+            },
             onDismiss = { showSeekDialog = false }
+        )
+    }
+
+    if (showHistoryDurationDialog) {
+        StudioSliderDialog(
+            title = "History duration",
+            value = snapshot.historyDuration.coerceIn(0f, 120f),
+            range = 0f..120f,
+            steps = 23,
+            valueLabel = { sec ->
+                val v = sec.roundToInt()
+                if (v == 0) "Immediate (0s)" else "$v s"
+            },
+            onReset = {
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(historyDuration = 30f)
+                )
+                scope.launch { store.setHistoryDuration(30f) }
+            },
+            onConfirm = { sec ->
+                val snapped = sec.roundToInt().toFloat().coerceIn(0f, 120f)
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(historyDuration = snapped)
+                )
+                scope.launch { store.setHistoryDuration(snapped) }
+            },
+            onDismiss = { showHistoryDurationDialog = false }
         )
     }
 }
@@ -1384,17 +1886,61 @@ private fun formatAlarmDays(mask: Int): String = when (mask) {
     }
 }
 
+private fun canScheduleExactAlarmsCompat(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+    val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return true
+    return runCatching { am.canScheduleExactAlarms() }.getOrDefault(true)
+}
+
+private fun isIgnoringBatteryOptimizationsCompat(context: Context): Boolean {
+    val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
+    return runCatching { pm.isIgnoringBatteryOptimizations(context.packageName) }.getOrDefault(true)
+}
+
 @Composable
 fun StudioAlarmSection(
     modifier: Modifier = Modifier,
+    availablePlaylists: List<Pair<String, String>> = emptyList(),
     onAlarmsChanged: (List<MusicAlarmEntry>) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val cs = MaterialTheme.colorScheme
     val isCrimson = ThemeState.isCrimsonTheme
 
     var alarms by remember { mutableStateOf(MusicAlarmStore.loadAll(context)) }
     var editingAlarm by remember { mutableStateOf<MusicAlarmEntry?>(null) }
+    var canScheduleExact by remember { mutableStateOf(canScheduleExactAlarmsCompat(context)) }
+    var ignoringBatteryOpt by remember { mutableStateOf(isIgnoringBatteryOptimizationsCompat(context)) }
+    var loadedPlaylists by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                canScheduleExact = canScheduleExactAlarmsCompat(context)
+                ignoringBatteryOpt = isIgnoringBatteryOptimizationsCompat(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(availablePlaylists) {
+        if (availablePlaylists.isEmpty()) {
+            loadedPlaylists = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dao = EntryPointAccessors.fromApplication(
+                        context.applicationContext,
+                        StudioSubScreenEntryPoint::class.java
+                    ).playlistDao()
+                    dao.getAllPlaylists().firstOrNull().orEmpty()
+                        .map { it.id.toString() to it.name }
+                }.getOrDefault(emptyList())
+            }
+        }
+    }
+
+    val resolvedPlaylists = if (availablePlaylists.isNotEmpty()) availablePlaylists else loadedPlaylists
 
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1425,6 +1971,104 @@ fun StudioAlarmSection(
                     color = cs.primary,
                     fontWeight = FontWeight.SemiBold
                 )
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !canScheduleExact) {
+            Surface(
+                shape = subScreenShape(18.dp, isCrimson),
+                color = cs.errorContainer.copy(alpha = 0.72f),
+                border = subScreenCrimsonBorder(1.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = cs.onErrorContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Exact alarm permission needed",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.onErrorContainer
+                            )
+                            Text(
+                                text = "Grant Alarms & reminders access so music alarms fire on time.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onErrorContainer.copy(alpha = 0.88f)
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            runCatching {
+                                val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                                    data = Uri.fromParts("package", context.packageName, null)
+                                }
+                                context.startActivity(intent)
+                            }.onFailure {
+                                Toast.makeText(context, "Unable to open alarm settings", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        shape = subScreenShape(12.dp, isCrimson),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = cs.error,
+                            contentColor = cs.onError
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Allow exact alarms")
+                    }
+                }
+            }
+        }
+
+        if (!ignoringBatteryOpt) {
+            Surface(
+                shape = subScreenShape(16.dp, isCrimson),
+                color = cs.surfaceContainerHigh,
+                border = subScreenCrimsonBorder(1.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.BatterySaver,
+                        contentDescription = null,
+                        tint = cs.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Tip: Set battery usage to Unrestricted for reliable alarms.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                            }.onFailure {
+                                Toast.makeText(context, "Unable to open battery settings", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    ) {
+                        Text("Settings", color = cs.primary, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
         }
 
@@ -1487,8 +2131,12 @@ fun StudioAlarmSection(
                                 Text(
                                     text = buildString {
                                         append(formatAlarmDays(alarm.daysMask))
-                                        if (alarm.randomSong) append(" • Random song")
-                                        else if (alarm.playlistName.isNotBlank()) append(" • ${alarm.playlistName}")
+                                        when {
+                                            alarm.randomSong -> append(" • Random song")
+                                            alarm.playlistName.isNotBlank() -> append(" • ${alarm.playlistName}")
+                                            alarm.playlistId.isNotBlank() -> append(" • Playlist ${alarm.playlistId}")
+                                            else -> append(" • Resume Last Queue")
+                                        }
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = cs.onSurfaceVariant,
@@ -1500,6 +2148,7 @@ fun StudioAlarmSection(
                                 onClick = {
                                     val updated = MusicAlarmStore.delete(context, alarm.id)
                                     alarms = updated
+                                    MusicAlarmScheduler.syncAll(context)
                                     onAlarmsChanged(updated)
                                 }
                             ) {
@@ -1514,6 +2163,7 @@ fun StudioAlarmSection(
                                 onCheckedChange = { enabled ->
                                     val updated = MusicAlarmStore.setEnabled(context, alarm.id, enabled)
                                     alarms = updated
+                                    MusicAlarmScheduler.syncAll(context)
                                     onAlarmsChanged(updated)
                                 }
                             )
@@ -1527,9 +2177,11 @@ fun StudioAlarmSection(
     editingAlarm?.let { entry ->
         StudioAlarmEditorDialog(
             initialEntry = entry,
+            availablePlaylists = resolvedPlaylists,
             onSave = { saved ->
                 val updated = MusicAlarmStore.upsert(context, saved)
                 alarms = updated
+                MusicAlarmScheduler.syncAll(context)
                 onAlarmsChanged(updated)
                 editingAlarm = null
             },
@@ -1542,6 +2194,7 @@ fun StudioAlarmSection(
 @Composable
 private fun StudioAlarmEditorDialog(
     initialEntry: MusicAlarmEntry,
+    availablePlaylists: List<Pair<String, String>>,
     onSave: (MusicAlarmEntry) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1554,6 +2207,16 @@ private fun StudioAlarmEditorDialog(
     )
     var daysMask by remember(initialEntry.id) { mutableIntStateOf(initialEntry.daysMask) }
     var randomSong by remember(initialEntry.id) { mutableStateOf(initialEntry.randomSong) }
+    var playlistId by remember(initialEntry.id) { mutableStateOf(initialEntry.playlistId) }
+    var playlistName by remember(initialEntry.id) { mutableStateOf(initialEntry.playlistName) }
+    var showPlaylistPicker by remember { mutableStateOf(false) }
+    var showManualPlaylistDialog by remember { mutableStateOf(false) }
+
+    val selectedPlaylistLabel = when {
+        playlistId.isBlank() && playlistName.isBlank() -> "Resume Last Queue"
+        playlistName.isNotBlank() -> playlistName
+        else -> availablePlaylists.firstOrNull { it.first == playlistId }?.second ?: playlistId
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -1636,6 +2299,49 @@ private fun StudioAlarmEditorDialog(
                     StudioSwitch(checked = randomSong, onCheckedChange = { randomSong = it })
                 }
 
+                if (!randomSong) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        shape = subScreenShape(14.dp, isCrimson),
+                        color = cs.surfaceContainer,
+                        border = subScreenCrimsonBorder(1.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showPlaylistPicker = true }
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlaylistPlay,
+                                contentDescription = null,
+                                tint = cs.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Wake-up source",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = cs.onSurfaceVariant
+                                )
+                                Text(
+                                    text = selectedPlaylistLabel,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = cs.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            StudioChevron()
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(
                     horizontalArrangement = Arrangement.End,
@@ -1651,6 +2357,8 @@ private fun StudioAlarmEditorDialog(
                                 hour = timePickerState.hour,
                                 minute = timePickerState.minute,
                                 daysMask = daysMask,
+                                playlistId = if (randomSong) "" else playlistId,
+                                playlistName = if (randomSong) "" else playlistName,
                                 randomSong = randomSong,
                                 enabled = true
                             )
@@ -1661,5 +2369,50 @@ private fun StudioAlarmEditorDialog(
                 }
             }
         }
+    }
+
+    if (showPlaylistPicker) {
+        val manualToken = "__manual__"
+        val options = buildList {
+            add("" to "Resume Last Queue")
+            availablePlaylists.forEach { add(it) }
+            add(manualToken to "Enter playlist ID / name manually…")
+        }
+        StudioRadioPickerDialog(
+            title = "Wake-up playlist",
+            options = options,
+            selected = if (playlistId.isBlank() && playlistName.isBlank()) "" else playlistId,
+            onSelect = { selected ->
+                when (selected) {
+                    "" -> {
+                        playlistId = ""
+                        playlistName = ""
+                    }
+                    manualToken -> {
+                        showManualPlaylistDialog = true
+                    }
+                    else -> {
+                        playlistId = selected
+                        playlistName = availablePlaylists.firstOrNull { it.first == selected }?.second ?: selected
+                    }
+                }
+            },
+            onDismiss = { showPlaylistPicker = false }
+        )
+    }
+
+    if (showManualPlaylistDialog) {
+        StudioTextInputDialog(
+            title = "Playlist ID or name",
+            initialValue = playlistName.ifBlank { playlistId },
+            placeholder = "e.g. Morning Vibes or 42",
+            helperText = "Enter a saved playlist ID or exact playlist name. Leave blank to resume the last queue.",
+            onConfirm = { input ->
+                val trimmed = input.trim()
+                playlistId = trimmed
+                playlistName = trimmed
+            },
+            onDismiss = { showManualPlaylistDialog = false }
+        )
     }
 }

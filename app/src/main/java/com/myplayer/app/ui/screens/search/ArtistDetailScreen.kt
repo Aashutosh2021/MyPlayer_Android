@@ -72,7 +72,6 @@ import com.myplayer.app.data.artist.ArtistSearchRepository
 import com.myplayer.app.data.online.InnertubeApi
 import com.myplayer.app.data.online.model.OnlineSong
 import com.myplayer.app.data.preferences.StudioRuntimeBridge
-import com.myplayer.app.ui.theme.ClayPrimary
 import com.myplayer.app.ui.theme.ThemeState
 import com.myplayer.app.ui.theme.clayConcave
 import com.myplayer.app.ui.theme.claySurface
@@ -333,7 +332,7 @@ fun ArtistDetailScreen(
                 Surface(
                     shape = themeCircleOrSquare(),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    border = if (ThemeState.isCrimsonTheme) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
                     modifier = Modifier
                         .size(40.dp)
                         .clickable(onClick = onBack)
@@ -422,7 +421,7 @@ fun ArtistDetailScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .claySurface(borderRadius = 24.dp, backgroundColor = MaterialTheme.colorScheme.surface)
+                        .claySurface(borderRadius = 24.dp, backgroundColor = if (ThemeState.isCrimsonTheme) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainer)
                         .background(
                             Brush.verticalGradient(
                                 listOf(
@@ -500,7 +499,7 @@ fun ArtistDetailScreen(
                                     Surface(
                                         shape = themeShape(12.dp),
                                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                        border = if (ThemeState.isCrimsonTheme) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null
                                     ) {
                                         Text(
                                             text = "${blockedFilteredSongs.size} Artist Tracks",
@@ -539,7 +538,7 @@ fun ArtistDetailScreen(
                                     }
                                 },
                                 enabled = displayedSongs.isNotEmpty(),
-                                colors = ButtonDefaults.buttonColors(containerColor = ClayPrimary),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -580,7 +579,7 @@ fun ArtistDetailScreen(
                         Surface(
                             shape = themeShape(14.dp),
                             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            border = if (selected || !ThemeState.isCrimsonTheme) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier
                                 .weight(1f)
                                 .clickable { activeTab = tab }
@@ -608,7 +607,7 @@ fun ArtistDetailScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clayConcave(borderRadius = 16.dp, backgroundColor = MaterialTheme.colorScheme.surface)
+                            .clayConcave(borderRadius = 16.dp, backgroundColor = if (ThemeState.isCrimsonTheme) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainer)
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -665,7 +664,7 @@ fun ArtistDetailScreen(
                                 .padding(vertical = 42.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            CircularProgressIndicator(color = ClayPrimary)
+                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.height(12.dp))
                             Text(
                                 text = "Gathering $cleanArtistName's catalog...",
@@ -700,7 +699,7 @@ fun ArtistDetailScreen(
                             Spacer(Modifier.height(12.dp))
                             Button(
                                 onClick = { scope.launch { refreshTrigger++ } },
-                                colors = ButtonDefaults.buttonColors(containerColor = ClayPrimary)
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                             ) {
                                 Text("Retry")
                             }

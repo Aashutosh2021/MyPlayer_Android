@@ -44,6 +44,13 @@ import com.myplayer.app.playback.AudioQualityInfo
 import com.myplayer.app.ui.common.AlbumArtImage
 import com.myplayer.app.ui.myplayer.*
 import com.myplayer.app.ui.theme.*
+import kotlinx.coroutines.launch
+
+@dagger.hilt.EntryPoint
+@dagger.hilt.InstallIn(dagger.hilt.components.SingletonComponent::class)
+interface NowPlayingStudioSettingsEntryPoint {
+    fun studioSettingsStore(): com.myplayer.app.data.preferences.StudioSettingsStore
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -255,6 +262,28 @@ fun NowPlayingScreen(
     val studioSnapshot = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
     val localView = androidx.compose.ui.platform.LocalView.current
     val localContext = androidx.compose.ui.platform.LocalContext.current
+    val nowPlayingScope = rememberCoroutineScope()
+    val studioSettingsStore = remember(localContext) {
+        runCatching {
+            dagger.hilt.android.EntryPointAccessors.fromApplication(
+                localContext.applicationContext,
+                NowPlayingStudioSettingsEntryPoint::class.java
+            ).studioSettingsStore()
+        }.getOrNull()
+    }
+    val activeQueueSong = remember(queue, title, artist, currentLocalPath) {
+        queue.firstOrNull { song ->
+            (!currentLocalPath.isNullOrBlank() && song.path == currentLocalPath) ||
+                (!title.isNullOrBlank() && song.title == title && (artist.isNullOrBlank() || song.artist == artist))
+        }
+    }
+    val hideSongId = remember(activeQueueSong, currentLocalPath, title) {
+        activeQueueSong?.let { it.videoId?.takeIf { v -> v.isNotBlank() } ?: it.id }
+            ?.takeIf { it.isNotBlank() }
+            ?: currentLocalPath?.takeIf { it.isNotBlank() }
+            ?: title?.trim()?.takeIf { it.isNotBlank() }
+    }
+    val cleanArtistName = artist?.trim().orEmpty()
     val shouldKeepScreenOn = keepAwakeLyrics || studioSnapshot.keepScreenOn
     DisposableEffect(shouldKeepScreenOn) {
         localView.keepScreenOn = shouldKeepScreenOn
@@ -561,6 +590,52 @@ fun NowPlayingScreen(
                         leadingIcon = { Icon(Icons.Filled.GraphicEq, null, tint = MaterialTheme.colorScheme.onSurface) },
                         onClick = { showMoreSheet = false; showQualityDetails = true }
                     )
+                    if (hasSong && !hideSongId.isNullOrBlank()) {
+                        DropdownMenuItem(
+                            text = { Text("Hide Song", color = MaterialTheme.colorScheme.onSurface) },
+                            leadingIcon = { Icon(Icons.Filled.VisibilityOff, null, tint = MaterialTheme.colorScheme.onSurface) },
+                            onClick = {
+                                showMoreSheet = false
+                                val targetId = hideSongId
+                                val currentSnap = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
+                                com.myplayer.app.data.preferences.StudioRuntimeBridge.syncSnapshot(
+                                    localContext,
+                                    currentSnap.copy(hiddenSongIds = currentSnap.hiddenSongIds + targetId)
+                                )
+                                nowPlayingScope.launch {
+                                    runCatching { studioSettingsStore?.addHiddenSongId(targetId) }
+                                }
+                                android.widget.Toast.makeText(
+                                    localContext,
+                                    "Song hidden",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                                onNextClick()
+                            }
+                        )
+                    }
+                    if (hasSong && cleanArtistName.isNotBlank() && !cleanArtistName.equals("Unknown Artist", ignoreCase = true)) {
+                        DropdownMenuItem(
+                            text = { Text("Block Artist", color = MaterialTheme.colorScheme.error) },
+                            leadingIcon = { Icon(Icons.Filled.Block, null, tint = MaterialTheme.colorScheme.error) },
+                            onClick = {
+                                showMoreSheet = false
+                                val currentSnap = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
+                                com.myplayer.app.data.preferences.StudioRuntimeBridge.syncSnapshot(
+                                    localContext,
+                                    currentSnap.copy(blockedArtists = currentSnap.blockedArtists + cleanArtistName)
+                                )
+                                nowPlayingScope.launch {
+                                    runCatching { studioSettingsStore?.addBlockedArtist(cleanArtistName) }
+                                }
+                                android.widget.Toast.makeText(
+                                    localContext,
+                                    "Blocked $cleanArtistName",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text("Settings", color = MaterialTheme.colorScheme.onSurface) },
                         leadingIcon = { Icon(Icons.Filled.Settings, null, tint = MaterialTheme.colorScheme.onSurface) },

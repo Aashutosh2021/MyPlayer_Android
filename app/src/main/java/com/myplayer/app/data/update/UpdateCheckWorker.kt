@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import java.io.IOException
@@ -28,6 +29,10 @@ class UpdateCheckWorker @AssistedInject constructor(
     }
 
     override suspend fun doWork(): Result {
+        StudioRuntimeBridge.initFromPrefs(applicationContext)
+        if (!StudioRuntimeBridge.snapshot.autoCheckUpdates) {
+            return Result.success()
+        }
         return try {
             val update = updateChecker.checkForUpdate()
             if (update != null && updateChecker.shouldNotifyFor(update)) {

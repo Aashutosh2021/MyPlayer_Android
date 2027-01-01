@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
@@ -13,7 +14,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -21,70 +22,137 @@ import androidx.core.view.WindowCompat
 import com.myplayer.app.data.preferences.StudioDarkMode
 import com.myplayer.app.data.preferences.StudioRuntimeBridge
 
-/**
- * App-wide MyPlayer theme with Dual UI Theme support:
- * - Original UI: Smooth rounded Material3 glass (Light & Dark)
- * - Crimson UI: Light-Mode-ONLY Neo-Brutalist Poster UI (sharp 0.dp square edges, solid black ink borders, multi-color bands)
- */
-private val MyPlayerNightColorScheme = darkColorScheme(
-    primary                 = PureWhite,                 // white accent on dark
-    onPrimary               = CharcoalPrimary,           // dark text/icon on white
-    primaryContainer        = Color(0xFF3A3A42),         // MyPlayer primary pill
-    onPrimaryContainer      = Color(0xFFFFFFFF),
-    secondary               = Color(0xFF9A9AA6),         // MyPlayer secondary text
-    onSecondary             = CharcoalPrimary,
-    secondaryContainer      = Color(0xFF1B1B20),         // MyPlayer secondary pill
-    onSecondaryContainer    = Color(0xFFFFFFFF),
-    tertiary                = Color(0xFF8B5CF6),         // MyPlayer accent purple
-    onTertiary              = Color(0xFFFFFFFF),
-    background              = Color(0xFF070709),         // MyPlayerBlack
-    onBackground            = Color(0xFFF5F5F7),         // MyPlayerTextPrimary
-    surface                 = Color(0xFF141418),         // MyPlayerSurface
-    onSurface               = Color(0xFFF5F5F7),
-    surfaceVariant          = Color(0xFF1E1E24),         // MyPlayerSurfaceHigh
-    onSurfaceVariant        = Color(0xFF9A9AA6),         // MyPlayerTextSecondary
-    surfaceContainerLowest  = Color(0xFF070709),
-    surfaceContainerLow     = Color(0xFF101014),
-    surfaceContainer        = Color(0xFF141418),
-    surfaceContainerHigh    = Color(0xFF1E1E24),
-    surfaceContainerHighest = Color(0xFF282830),
-    outline                 = Color(0xFF282830),         // MyPlayerCardBorder
-    outlineVariant          = Color(0xFF282830),
-    error                   = Color(0xFFFF5252),
-    onError                 = PureWhite,
-    errorContainer          = Color(0xFF3A1A1C),
-    onErrorContainer        = Color(0xFFFFB4AB)
+/** Default Material 3 Expressive primary seed (warm amber) when dynamic color is off and no custom swatch is chosen. */
+val ExpressiveDefaultSeedColor = Color(0xFFFFA726)
+
+/** Expressive rounded shapes applied globally in AppUiTheme.ORIGINAL. */
+val StudioExpressiveShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(28.dp)
 )
 
-private val MyPlayerDayColorScheme = lightColorScheme(
-    primary                 = Color(0xFF17171C),         // near-black accent on light
-    onPrimary               = Color(0xFFFFFFFF),
-    primaryContainer        = Color(0xFFEDEDEF),         // light primary pill
-    onPrimaryContainer      = Color(0xFF17171C),
-    secondary               = Color(0xFF6B6B76),         // light secondary text
-    onSecondary             = Color(0xFFFFFFFF),
-    secondaryContainer      = Color(0xFFF5F5F7),         // light secondary pill
-    onSecondaryContainer    = Color(0xFF17171C),
-    tertiary                = Color(0xFF8B5CF6),
-    onTertiary              = Color(0xFFFFFFFF),
-    background              = Color(0xFFFFFFFF),
-    onBackground            = Color(0xFF17171C),
-    surface                 = Color(0xFFF7F7F9),
-    onSurface               = Color(0xFF17171C),
-    surfaceVariant          = Color(0xFFEFEFF2),
-    onSurfaceVariant        = Color(0xFF6B6B76),
-    surfaceContainerLowest  = Color(0xFFFFFFFF),
-    surfaceContainerLow     = Color(0xFFF7F7F9),
-    surfaceContainer        = Color(0xFFF2F2F4),
-    surfaceContainerHigh    = Color(0xFFEFEFF2),
-    surfaceContainerHighest = Color(0xFFE2E2E8),
-    outline                 = Color(0xFFE2E2E8),
-    outlineVariant          = Color(0xFFE2E2E8),
-    error                   = Color(0xFFD32F2F),
-    onError                 = Color(0xFFFFFFFF),
-    errorContainer          = Color(0xFFFFDAD6),
-    onErrorContainer        = Color(0xFF93000A)
+/** Exact 3-step neutral AMOLED surface ladder applied over any dark ColorScheme when Pure Black is enabled. */
+fun ColorScheme.applyExpressivePureBlack(): ColorScheme = copy(
+    background = Color(0xFF000000),
+    surface = Color(0xFF000000),
+    surfaceDim = Color(0xFF000000),
+    surfaceContainerLowest = Color(0xFF000000),
+    surfaceContainerLow = Color(0xFF141414),
+    surfaceContainer = Color(0xFF141414),
+    surfaceContainerHigh = Color(0xFF1F1F1F),
+    surfaceContainerHighest = Color(0xFF1F1F1F),
+    surfaceBright = Color(0xFF1F1F1F),
+    surfaceVariant = Color(0xFF1F1F1F)
 )
+
+/** Pure-Kotlin tonal-spot Material 3 Expressive palette generator (zero extra dependencies, opaque containers). */
+fun buildExpressiveColorScheme(
+    seedColor: Color,
+    darkTheme: Boolean,
+    pureBlack: Boolean
+): ColorScheme {
+    val tertiarySeed = lerp(seedColor, Color(0xFFFF7043), 0.42f)
+    val secondarySeed = lerp(seedColor, if (darkTheme) Color(0xFF9C98A6) else Color(0xFF6B6575), 0.58f)
+
+    val scheme = if (darkTheme) {
+        val bgBase = lerp(Color(0xFF111114), seedColor, 0.035f)
+        val primary = lerp(seedColor, PureWhite, 0.24f)
+        val primaryContainer = lerp(seedColor, Color(0xFF171412), 0.62f)
+        val onPrimaryContainer = lerp(seedColor, PureWhite, 0.78f)
+        val secondary = lerp(secondarySeed, PureWhite, 0.28f)
+        val secondaryContainer = lerp(secondarySeed, Color(0xFF17161B), 0.66f)
+        val onSecondaryContainer = lerp(secondarySeed, PureWhite, 0.80f)
+        val tertiary = lerp(tertiarySeed, PureWhite, 0.22f)
+        val tertiaryContainer = lerp(tertiarySeed, Color(0xFF1A1412), 0.64f)
+        val onTertiaryContainer = lerp(tertiarySeed, PureWhite, 0.80f)
+
+        darkColorScheme(
+            primary = primary,
+            onPrimary = contrastInkFor(primary),
+            primaryContainer = primaryContainer,
+            onPrimaryContainer = onPrimaryContainer,
+            inversePrimary = lerp(seedColor, Color(0xFF2B2216), 0.35f),
+            secondary = secondary,
+            onSecondary = contrastInkFor(secondary),
+            secondaryContainer = secondaryContainer,
+            onSecondaryContainer = onSecondaryContainer,
+            tertiary = tertiary,
+            onTertiary = contrastInkFor(tertiary),
+            tertiaryContainer = tertiaryContainer,
+            onTertiaryContainer = onTertiaryContainer,
+            background = bgBase,
+            onBackground = Color(0xFFECE9F0),
+            surface = bgBase,
+            onSurface = Color(0xFFECE9F0),
+            surfaceVariant = lerp(Color(0xFF2A2932), seedColor, 0.06f),
+            onSurfaceVariant = Color(0xFFC8C3CF),
+            surfaceDim = lerp(Color(0xFF0E0E11), seedColor, 0.03f),
+            surfaceBright = lerp(Color(0xFF34333C), seedColor, 0.07f),
+            surfaceContainerLowest = lerp(Color(0xFF0C0C0F), seedColor, 0.02f),
+            surfaceContainerLow = lerp(Color(0xFF15151A), seedColor, 0.04f),
+            surfaceContainer = lerp(Color(0xFF1A1A20), seedColor, 0.05f),
+            surfaceContainerHigh = lerp(Color(0xFF23222A), seedColor, 0.06f),
+            surfaceContainerHighest = lerp(Color(0xFF2C2B34), seedColor, 0.07f),
+            outline = Color(0xFF918C99),
+            outlineVariant = Color(0xFF47444F),
+            error = Color(0xFFFFB4AB),
+            onError = Color(0xFF690005),
+            errorContainer = Color(0xFF93000A),
+            onErrorContainer = Color(0xFFFFDAD6)
+        )
+    } else {
+        val bgBase = lerp(Color(0xFFFDFCFF), seedColor, 0.025f)
+        val primary = lerp(seedColor, Color(0xFF1F160C), 0.30f)
+        val primaryContainer = lerp(seedColor, PureWhite, 0.72f)
+        val onPrimaryContainer = lerp(seedColor, Color(0xFF1B1206), 0.74f)
+        val secondary = lerp(secondarySeed, Color(0xFF231E29), 0.25f)
+        val secondaryContainer = lerp(secondarySeed, PureWhite, 0.78f)
+        val onSecondaryContainer = lerp(secondarySeed, Color(0xFF1D1822), 0.76f)
+        val tertiary = lerp(tertiarySeed, Color(0xFF2A140B), 0.30f)
+        val tertiaryContainer = lerp(tertiarySeed, PureWhite, 0.74f)
+        val onTertiaryContainer = lerp(tertiarySeed, Color(0xFF230F07), 0.76f)
+
+        lightColorScheme(
+            primary = primary,
+            onPrimary = contrastInkFor(primary),
+            primaryContainer = primaryContainer,
+            onPrimaryContainer = onPrimaryContainer,
+            inversePrimary = lerp(seedColor, PureWhite, 0.35f),
+            secondary = secondary,
+            onSecondary = contrastInkFor(secondary),
+            secondaryContainer = secondaryContainer,
+            onSecondaryContainer = onSecondaryContainer,
+            tertiary = tertiary,
+            onTertiary = contrastInkFor(tertiary),
+            tertiaryContainer = tertiaryContainer,
+            onTertiaryContainer = onTertiaryContainer,
+            background = bgBase,
+            onBackground = Color(0xFF1C1B1F),
+            surface = bgBase,
+            onSurface = Color(0xFF1C1B1F),
+            surfaceVariant = lerp(Color(0xFFE9E6EE), seedColor, 0.05f),
+            onSurfaceVariant = Color(0xFF49454F),
+            surfaceDim = lerp(Color(0xFFDCD9E1), seedColor, 0.04f),
+            surfaceBright = bgBase,
+            surfaceContainerLowest = Color(0xFFFFFFFF),
+            surfaceContainerLow = lerp(Color(0xFFF6F3FA), seedColor, 0.03f),
+            surfaceContainer = lerp(Color(0xFFF0EDF4), seedColor, 0.04f),
+            surfaceContainerHigh = lerp(Color(0xFFEAE7EF), seedColor, 0.05f),
+            surfaceContainerHighest = lerp(Color(0xFFE4E1E9), seedColor, 0.06f),
+            outline = Color(0xFF79747E),
+            outlineVariant = Color(0xFFCAC4D0),
+            error = Color(0xFFB3261E),
+            onError = PureWhite,
+            errorContainer = Color(0xFFFFDAD6),
+            onErrorContainer = Color(0xFF410E0B)
+        )
+    }
+
+    return if (darkTheme && pureBlack) scheme.applyExpressivePureBlack() else scheme
+}
 
 // ── Crimson Neo-Brutalist UI — Strictly Light Mode Only ──
 private fun crimsonPosterColorScheme(p: CrimsonCustomPalette) = lightColorScheme(
@@ -198,7 +266,6 @@ fun MyPlayerTheme(
         SideEffect {
             val window = (view.context as? Activity)?.window ?: return@SideEffect
             val controller = WindowCompat.getInsetsController(window, view)
-            // Night = light icons, day = dark icons.
             controller.isAppearanceLightStatusBars = !effectiveDarkTheme
             controller.isAppearanceLightNavigationBars = !effectiveDarkTheme
         }
@@ -209,50 +276,29 @@ fun MyPlayerTheme(
     val useDynamicColor = studioSnap.dynamicTheme &&
         studioCustomArgb == null &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val userAccent = studioCustomArgb?.let { Color(it) }
-        ?: com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.accentOption.color
-    val isAmoled = effectiveDarkTheme && (com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.amoledBlack || studioSnap.pureBlack)
+    val bridgeAccent = com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.accentOption
+    val seedColor = studioCustomArgb?.let { Color(it) }
+        ?: if (bridgeAccent == com.myplayer.app.ui.myplayer.MyPlayerAccentOption.PURE_EDITORIAL) {
+            ExpressiveDefaultSeedColor
+        } else {
+            bridgeAccent.color
+        }
+    val isAmoled = effectiveDarkTheme &&
+        (com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.amoledBlack || studioSnap.pureBlack)
+
     val colorScheme = when (resolvedUiTheme) {
         AppUiTheme.ORIGINAL -> if (useDynamicColor) {
             if (effectiveDarkTheme) {
                 val base = dynamicDarkColorScheme(context)
-                if (isAmoled) {
-                    base.copy(
-                        background = Color(0xFF000000),
-                        surface = Color(0xFF000000),
-                        surfaceContainerLowest = Color(0xFF000000)
-                    )
-                } else base
+                if (isAmoled) base.applyExpressivePureBlack() else base
             } else {
                 dynamicLightColorScheme(context)
             }
-        } else if (effectiveDarkTheme) {
-            val onAccent = contrastInkFor(userAccent)
-            MyPlayerNightColorScheme.copy(
-                primary = userAccent,
-                onPrimary = onAccent,
-                primaryContainer = userAccent.copy(alpha = 0.22f),
-                onPrimaryContainer = Color.White,
-                tertiary = userAccent,
-                onTertiary = onAccent,
-                background = if (isAmoled) Color(0xFF000000) else Color(0xFF070709),
-                surface = if (isAmoled) Color(0xFF000000) else Color(0xFF141418),
-                surfaceContainerLowest = if (isAmoled) Color(0xFF000000) else Color(0xFF070709)
-            )
         } else {
-            val dayPrimary = if (studioCustomArgb == null &&
-                com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.accentOption ==
-                com.myplayer.app.ui.myplayer.MyPlayerAccentOption.PURE_EDITORIAL
-            ) Color(0xFF17171C) else userAccent
-            val dayPrimaryContainer = dayPrimary.copy(alpha = 0.14f)
-            val blendedDayContainer = dayPrimaryContainer.compositeOver(MyPlayerDayColorScheme.surface)
-            MyPlayerDayColorScheme.copy(
-                primary = dayPrimary,
-                onPrimary = contrastInkFor(dayPrimary),
-                primaryContainer = dayPrimaryContainer,
-                onPrimaryContainer = contrastInkFor(blendedDayContainer),
-                tertiary = dayPrimary,
-                onTertiary = contrastInkFor(dayPrimary)
+            buildExpressiveColorScheme(
+                seedColor = seedColor,
+                darkTheme = effectiveDarkTheme,
+                pureBlack = isAmoled
             )
         }
         AppUiTheme.CRIMSON_POSTER -> crimsonPosterColorScheme(crimsonPalette)
@@ -260,15 +306,15 @@ fun MyPlayerTheme(
     }
 
     val shapes = when (resolvedUiTheme) {
-        AppUiTheme.ORIGINAL -> MaterialTheme.shapes
+        AppUiTheme.ORIGINAL -> StudioExpressiveShapes
         AppUiTheme.CRIMSON_POSTER -> CrimsonBrutalistShapes
         AppUiTheme.LIQUID_GLASS -> LiquidGlassShapes
     }
 
     MaterialTheme(
         colorScheme = colorScheme,
-        shapes      = shapes,
-        typography  = Typography,
-        content     = content
+        shapes = shapes,
+        typography = Typography,
+        content = content
     )
 }

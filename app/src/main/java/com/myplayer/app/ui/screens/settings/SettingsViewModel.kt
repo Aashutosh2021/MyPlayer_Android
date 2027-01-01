@@ -27,6 +27,9 @@ import com.myplayer.app.playback.dsp.AutoEqManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -34,8 +37,27 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
+
+data class PlaylistImportSummary(
+    val playlistName: String,
+    val total: Int,
+    val matched: Int,
+    val missing: List<String>
+)
+
+data class ReleaseNoteEntry(
+    val tagName: String,
+    val name: String,
+    val body: String,
+    val publishedAt: String,
+    val isPrerelease: Boolean = false
+)
 
 sealed interface BackupRestoreState {
     object Idle : BackupRestoreState
@@ -98,6 +120,38 @@ class SettingsViewModel @Inject constructor(
         musicRepository.getAllPlaylists()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val playlists: StateFlow<List<com.myplayer.app.data.local.entity.PlaylistEntity>> = allPlaylists
+
+    private val _importProgress = MutableStateFlow<String?>(null)
+    val importProgress: StateFlow<String?> = _importProgress.asStateFlow()
+
+    private val _importSummary = MutableStateFlow<PlaylistImportSummary?>(null)
+    val importSummary: StateFlow<PlaylistImportSummary?> = _importSummary.asStateFlow()
+
+    fun clearImportSummary() {
+        _importSummary.value = null
+    }
+
+    private val _savedAccounts = MutableStateFlow(
+        com.myplayer.app.data.account.SavedAccountsStore.getAll(context)
+    )
+    val savedAccounts: StateFlow<List<com.myplayer.app.data.account.SavedAccount>> =
+        _savedAccounts.asStateFlow()
+
+    private val _activeAccountKey = MutableStateFlow(
+        com.myplayer.app.data.account.SavedAccountsStore.getActiveKey(context)
+    )
+    val activeAccountKey: StateFlow<String?> = _activeAccountKey.asStateFlow()
+
+    private val _releaseChangelog = MutableStateFlow<List<ReleaseNoteEntry>>(emptyList())
+    val releaseChangelog: StateFlow<List<ReleaseNoteEntry>> = _releaseChangelog.asStateFlow()
+
+    private val _isLoadingChangelog = MutableStateFlow(false)
+    val isLoadingChangelog: StateFlow<Boolean> = _isLoadingChangelog.asStateFlow()
+
+    private val _changelogError = MutableStateFlow<String?>(null)
+    val changelogError: StateFlow<String?> = _changelogError.asStateFlow()
+
     fun updateStudioSettings(block: suspend com.myplayer.app.data.preferences.StudioSettingsStore.() -> Unit) {
         viewModelScope.launch {
             studioSettingsStore.block()
@@ -119,19 +173,214 @@ class SettingsViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
-            _spotifySyncMessage.value = "Reading ${source.label} playlist..."
+            _importProgress.value = "Reading ${source.label} playlist..."
             val result = com.myplayer.app.data.`import`.MultiSourcePlaylistImporter.read(source, trimmed, okHttpClient)
             result.onSuccess { imported ->
-                val suffix = if (imported.truncated) " (first ${imported.tracks.size} tracks)" else ""
-                _spotifySyncMessage.value =
-                    "Imported \"${imported.name}\" from ${imported.source.label}: ${imported.tracks.size} tracks found$suffix."
+                matchAndCreateImportedPlaylist(imported.name, imported.tracks)
             }.onFailure { err ->
+                _importProgress.value = null
                 _spotifySyncMessage.value = com.myplayer.app.playback.userErrorMessage(
                     "Couldn't import from ${source.label}. Check the link and try again.",
                     err
                 )
             }
         }
+    }
+
+    fun importPlaylistFile(context: Context, uri: Uri, displayName: String) {
+        viewModelScope.launch {
+            _importProgress.value = "Reading $displayName..."
+            try {
+                val text = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        stream.bufferedReader(Charsets.UTF_8).readText()
+                    } ?: throw IOException("Could not open playlist file")
+                }
+                val fallbackName = displayName
+                    .substringBeforeLast('.')
+                    .trim()
+                    .ifBlank { "Imported Playlist" }
+                val lowerName = displayName.lowercase()
+                val isM3u = lowerName.endsWith(".m3u") ||
+                    lowerName.endsWith(".m3u8") ||
+                    text.trimStart().startsWith("#EXTM3U", ignoreCase = true) ||
+                    text.contains("#EXTINF", ignoreCase = true)
+                val parsed = if (isM3u) {
+                    com.myplayer.app.data.`import`.MultiSourcePlaylistImporter.parseM3u(text, fallbackName)
+                } else {
+                    com.myplayer.app.data.`import`.MultiSourcePlaylistImporter.parseCsv(text, fallbackName)
+                }
+                if (parsed.tracks.isEmpty()) {
+                    _importProgress.value = null
+                    _spotifySyncMessage.value = "No playable tracks found in \"$displayName\"."
+                    return@launch
+                }
+                matchAndCreateImportedPlaylist(parsed.name, parsed.tracks)
+            } catch (e: Exception) {
+                _importProgress.value = null
+                _spotifySyncMessage.value = com.myplayer.app.playback.userErrorMessage(
+                    "Failed to import playlist file \"$displayName\".",
+                    e
+                )
+            }
+        }
+    }
+
+    private suspend fun matchAndCreateImportedPlaylist(
+        playlistName: String,
+        tracks: List<com.myplayer.app.data.`import`.ImportedSourceTrack>
+    ) {
+        val total = tracks.size
+        if (total == 0) {
+            _importProgress.value = null
+            _importSummary.value = PlaylistImportSummary(playlistName, 0, 0, emptyList())
+            return
+        }
+        try {
+            val semaphore = Semaphore(3)
+            val completed = AtomicInteger(0)
+            val matchedResults = withContext(Dispatchers.IO) {
+                coroutineScope {
+                    tracks.mapIndexed { index, track ->
+                        async {
+                            semaphore.withPermit {
+                                val query = listOf(track.title, track.artist)
+                                    .filter { it.isNotBlank() }
+                                    .joinToString(" ")
+                                    .trim()
+                                val found = if (query.isBlank()) {
+                                    null
+                                } else {
+                                    withTimeoutOrNull(8_000L) {
+                                        runCatching {
+                                            innertubeApi.search(query, filtered = true).songs.firstOrNull()
+                                                ?: innertubeApi.search(query, filtered = false).songs.firstOrNull()
+                                        }.getOrNull()
+                                    }
+                                }
+                                val done = completed.incrementAndGet()
+                                _importProgress.value = "Matching $done/$total: ${track.title}"
+                                Triple(index, track, found)
+                            }
+                        }
+                    }.awaitAll()
+                }
+            }.sortedBy { it.first }
+
+            val matchedSongs = matchedResults.mapNotNull { it.third }
+            val missingTitles = matchedResults
+                .filter { it.third == null }
+                .map { (_, track, _) ->
+                    if (track.artist.isNotBlank()) "${track.title} — ${track.artist}" else track.title
+                }
+
+            if (matchedSongs.isNotEmpty()) {
+                _importProgress.value = "Saving \"${playlistName}\" (${matchedSongs.size} tracks)..."
+                val playlistId = musicRepository.createPlaylist(playlistName)
+                if (playlistId > 0L) {
+                    matchedSongs.forEachIndexed { idx, online ->
+                        musicRepository.addSongToPlaylist(
+                            playlistId = playlistId,
+                            song = com.myplayer.app.data.repository.PlayableSong.Online(
+                                id = online.videoId,
+                                title = online.title,
+                                artist = online.artist,
+                                durationMs = online.durationMs,
+                                thumbnailUrl = online.thumbnailUrl.ifBlank { null }
+                            ),
+                            position = idx
+                        )
+                    }
+                }
+            }
+
+            _importSummary.value = PlaylistImportSummary(
+                playlistName = playlistName,
+                total = total,
+                matched = matchedSongs.size,
+                missing = missingTitles
+            )
+        } finally {
+            _importProgress.value = null
+        }
+    }
+
+    fun refreshSavedAccounts() {
+        _savedAccounts.value = com.myplayer.app.data.account.SavedAccountsStore.getAll(context)
+        _activeAccountKey.value = com.myplayer.app.data.account.SavedAccountsStore.getActiveKey(context)
+    }
+
+    fun switchSavedAccount(accountId: String) {
+        viewModelScope.launch {
+            runCatching { youtubeManager.switchSavedAccount(accountId) }
+                .onSuccess {
+                    refreshSavedAccounts()
+                    _spotifySyncMessage.value = "Switched YouTube Music account."
+                }
+                .onFailure { e ->
+                    _spotifySyncMessage.value = com.myplayer.app.playback.userErrorMessage(
+                        "Failed to switch account.",
+                        e
+                    )
+                }
+        }
+    }
+
+    fun removeSavedAccount(accountId: String) {
+        com.myplayer.app.data.account.SavedAccountsStore.remove(context, accountId)
+        refreshSavedAccounts()
+    }
+
+    fun fetchReleaseChangelog(): StateFlow<List<ReleaseNoteEntry>> {
+        if (_isLoadingChangelog.value) return _releaseChangelog.asStateFlow()
+        _isLoadingChangelog.value = true
+        _changelogError.value = null
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val request = okhttp3.Request.Builder()
+                    .url("https://api.github.com/repos/Aashutosh2021/MyPlayer_Android/releases?per_page=10")
+                    .header("Accept", "application/vnd.github+json")
+                    .header("User-Agent", "MyPlayer-Android")
+                    .build()
+                okHttpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        throw IOException("HTTP ${response.code}")
+                    }
+                    val body = response.body?.string().orEmpty()
+                    val array = org.json.JSONArray(body)
+                    val entries = buildList(array.length()) {
+                        for (i in 0 until array.length()) {
+                            val obj = array.optJSONObject(i) ?: continue
+                            val tag = obj.optString("tag_name").trim()
+                            val name = obj.optString("name").trim().ifBlank { tag }
+                            val notes = obj.optString("body").trim()
+                            val published = obj.optString("published_at").take(10)
+                            val prerelease = obj.optBoolean("prerelease", false)
+                            if (tag.isNotBlank() || name.isNotBlank()) {
+                                add(
+                                    ReleaseNoteEntry(
+                                        tagName = tag,
+                                        name = name,
+                                        body = notes,
+                                        publishedAt = published,
+                                        isPrerelease = prerelease
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    _releaseChangelog.value = entries
+                }
+            } catch (e: Exception) {
+                _changelogError.value = com.myplayer.app.playback.userErrorMessage(
+                    "Couldn't load release changelog. Check your connection and try again.",
+                    e
+                )
+            } finally {
+                _isLoadingChangelog.value = false
+            }
+        }
+        return _releaseChangelog.asStateFlow()
     }
 
     val audioConfig = audioSettingsRepository.configFlow
@@ -160,6 +409,29 @@ class SettingsViewModel @Inject constructor(
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val downloadedSongsSizeBytes: StateFlow<Long> = downloadRepository.getAllDownloads()
+        .map { list ->
+            list.sumOf { d ->
+                if (d.fileSizeBytes > 0L) d.fileSizeBytes
+                else runCatching { java.io.File(d.localPath).length() }.getOrDefault(0L)
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
+
+    fun clearAllDownloads() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val all = downloadedSongDao.getAllDownloadsSync()
+            all.forEach { entity ->
+                runCatching { downloadRepository.deleteDownloadById(entity.id) }
+            }
+            _spotifySyncMessage.value = if (all.isEmpty()) {
+                "No downloaded songs to clear."
+            } else {
+                "Cleared ${all.size} downloaded song(s)."
+            }
+        }
+    }
 
     fun playSong(song: SongEntity) {
         musicController.playSongs(listOf(song), 0)
@@ -327,8 +599,11 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun logoutYouTube() {
-        youtubeManager.logout()
+    fun logoutYouTube(clearLibrary: Boolean = false) {
+        viewModelScope.launch {
+            youtubeManager.logout(clearLibrary = clearLibrary)
+            refreshSavedAccounts()
+        }
     }
 
     private val _backupState = MutableStateFlow<BackupRestoreState>(BackupRestoreState.Idle)
@@ -550,6 +825,11 @@ class SettingsViewModel @Inject constructor(
             }
         }
     }
+
+    suspend fun inspectBackup(uri: Uri): com.myplayer.app.data.backup.BackupPreview? =
+        withContext(Dispatchers.IO) {
+            backupRestoreManager.inspectBackup(uri).getOrNull()
+        }
 
     fun importBackup(uri: Uri) {
         _restoreState.value = BackupRestoreState.Loading()

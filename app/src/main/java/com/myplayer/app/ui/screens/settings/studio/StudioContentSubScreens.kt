@@ -1,5 +1,9 @@
 package com.myplayer.app.ui.screens.settings.studio
 
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -85,6 +89,7 @@ fun StudioContentSettingsScreen(
     onOpenPlaylistImport: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     var showContentLangDialog by remember { mutableStateOf(false) }
@@ -98,6 +103,19 @@ fun StudioContentSettingsScreen(
     val contentLangLabel = StudioCatalogs.LanguageOptions[snapshot.contentLanguage] ?: snapshot.contentLanguage
     val contentCountryLabel = StudioCatalogs.CountryOptions[snapshot.contentCountry] ?: snapshot.contentCountry
     val appLangLabel = StudioCatalogs.LanguageOptions[snapshot.appLanguage] ?: snapshot.appLanguage
+    val openAppLanguage = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val opened = runCatching {
+                val intent = Intent(Settings.ACTION_APP_LOCALE_SETTINGS).apply {
+                    data = Uri.fromParts("package", context.packageName, null)
+                }
+                context.startActivity(intent)
+            }.isSuccess
+            if (!opened) showAppLangDialog = true
+        } else {
+            showAppLangDialog = true
+        }
+    }
 
     StudioSubScreenScaffold(
         title = "Content",
@@ -125,8 +143,12 @@ fun StudioContentSettingsScreen(
                     StudioExpressiveItem(
                         icon = Icons.Rounded.Language,
                         title = "App language",
-                        subtitle = appLangLabel,
-                        onClick = { showAppLangDialog = true },
+                        subtitle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            "$appLangLabel • System app language"
+                        } else {
+                            appLangLabel
+                        },
+                        onClick = openAppLanguage,
                         trailing = { StudioChevron() }
                     )
                 )
@@ -144,7 +166,13 @@ fun StudioContentSettingsScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.hideExplicit,
-                                onCheckedChange = { scope.launch { store.setHideExplicit(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(hideExplicit = enabled)
+                                    )
+                                    scope.launch { store.setHideExplicit(enabled) }
+                                }
                             )
                         }
                     ),
@@ -155,7 +183,13 @@ fun StudioContentSettingsScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.hideVideoSongs,
-                                onCheckedChange = { scope.launch { store.setHideVideoSongs(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(hideVideoSongs = enabled)
+                                    )
+                                    scope.launch { store.setHideVideoSongs(enabled) }
+                                }
                             )
                         }
                     ),
@@ -166,7 +200,13 @@ fun StudioContentSettingsScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.hideYoutubeShorts,
-                                onCheckedChange = { scope.launch { store.setHideYoutubeShorts(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(hideYoutubeShorts = enabled)
+                                    )
+                                    scope.launch { store.setHideYoutubeShorts(enabled) }
+                                }
                             )
                         }
                     ),
@@ -207,7 +247,13 @@ fun StudioContentSettingsScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.addToPlaylistAtTop,
-                                onCheckedChange = { scope.launch { store.setAddToPlaylistAtTop(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(addToPlaylistAtTop = enabled)
+                                    )
+                                    scope.launch { store.setAddToPlaylistAtTop(enabled) }
+                                }
                             )
                         }
                     ),
@@ -234,7 +280,13 @@ fun StudioContentSettingsScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.showArtistDescription,
-                                onCheckedChange = { scope.launch { store.setShowArtistDescription(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(showArtistDescription = enabled)
+                                    )
+                                    scope.launch { store.setShowArtistDescription(enabled) }
+                                }
                             )
                         }
                     ),
@@ -245,7 +297,13 @@ fun StudioContentSettingsScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.showArtistSubscriberCount,
-                                onCheckedChange = { scope.launch { store.setShowArtistSubscriberCount(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(showArtistSubscriberCount = enabled)
+                                    )
+                                    scope.launch { store.setShowArtistSubscriberCount(enabled) }
+                                }
                             )
                         }
                     ),
@@ -256,7 +314,13 @@ fun StudioContentSettingsScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.showMonthlyListeners,
-                                onCheckedChange = { scope.launch { store.setShowMonthlyListeners(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(showMonthlyListeners = enabled)
+                                    )
+                                    scope.launch { store.setShowMonthlyListeners(enabled) }
+                                }
                             )
                         }
                     )
@@ -275,7 +339,13 @@ fun StudioContentSettingsScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.showMostStatsPlaylists,
-                                onCheckedChange = { scope.launch { store.setShowMostStatsPlaylists(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(showMostStatsPlaylists = enabled)
+                                    )
+                                    scope.launch { store.setShowMostStatsPlaylists(enabled) }
+                                }
                             )
                         }
                     ),
@@ -286,7 +356,13 @@ fun StudioContentSettingsScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.showWrappedCard,
-                                onCheckedChange = { scope.launch { store.setShowWrappedCard(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(showWrappedCard = enabled)
+                                    )
+                                    scope.launch { store.setShowWrappedCard(enabled) }
+                                }
                             )
                         }
                     )
@@ -299,13 +375,36 @@ fun StudioContentSettingsScreen(
                 title = "Home & misc",
                 items = listOf(
                     StudioExpressiveItem(
+                        icon = Icons.Rounded.AutoAwesome,
+                        title = "Similar content",
+                        subtitle = "Include related tracks and artists in mixes and recommendations",
+                        trailing = {
+                            StudioSwitch(
+                                checked = snapshot.similarContent,
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(similarContent = enabled)
+                                    )
+                                    scope.launch { store.setSimilarContent(enabled) }
+                                }
+                            )
+                        }
+                    ),
+                    StudioExpressiveItem(
                         icon = Icons.Rounded.Shuffle,
                         title = "Randomize home order",
                         subtitle = "Shuffle shelves on Home each time you refresh",
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.randomizeHomeOrder,
-                                onCheckedChange = { scope.launch { store.setRandomizeHomeOrder(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(randomizeHomeOrder = enabled)
+                                    )
+                                    scope.launch { store.setRandomizeHomeOrder(enabled) }
+                                }
                             )
                         }
                     ),
@@ -338,7 +437,13 @@ fun StudioContentSettingsScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.offlineHomeCached,
-                                onCheckedChange = { scope.launch { store.setOfflineHomeCached(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(offlineHomeCached = enabled)
+                                    )
+                                    scope.launch { store.setOfflineHomeCached(enabled) }
+                                }
                             )
                         }
                     ),
@@ -349,7 +454,13 @@ fun StudioContentSettingsScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.offlineHomeDownloaded,
-                                onCheckedChange = { scope.launch { store.setOfflineHomeDownloaded(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(offlineHomeDownloaded = enabled)
+                                    )
+                                    scope.launch { store.setOfflineHomeDownloaded(enabled) }
+                                }
                             )
                         }
                     ),
@@ -360,7 +471,13 @@ fun StudioContentSettingsScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.offlineHomeDevice,
-                                onCheckedChange = { scope.launch { store.setOfflineHomeDevice(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(offlineHomeDevice = enabled)
+                                    )
+                                    scope.launch { store.setOfflineHomeDevice(enabled) }
+                                }
                             )
                         }
                     )
@@ -374,7 +491,13 @@ fun StudioContentSettingsScreen(
             title = "Content language",
             options = StudioCatalogs.LanguageOptions.entries.map { it.key to it.value },
             selected = snapshot.contentLanguage,
-            onSelect = { scope.launch { store.setContentLanguage(it) } },
+            onSelect = { lang ->
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(contentLanguage = lang)
+                )
+                scope.launch { store.setContentLanguage(lang) }
+            },
             onDismiss = { showContentLangDialog = false }
         )
     }
@@ -384,7 +507,13 @@ fun StudioContentSettingsScreen(
             title = "Content country",
             options = StudioCatalogs.CountryOptions.entries.map { it.key to it.value },
             selected = snapshot.contentCountry,
-            onSelect = { scope.launch { store.setContentCountry(it) } },
+            onSelect = { country ->
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(contentCountry = country)
+                )
+                scope.launch { store.setContentCountry(country) }
+            },
             onDismiss = { showContentCountryDialog = false }
         )
     }
@@ -394,7 +523,13 @@ fun StudioContentSettingsScreen(
             title = "App language",
             options = StudioCatalogs.LanguageOptions.entries.map { it.key to it.value },
             selected = snapshot.appLanguage,
-            onSelect = { scope.launch { store.setAppLanguage(it) } },
+            onSelect = { lang ->
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(appLanguage = lang)
+                )
+                scope.launch { store.setAppLanguage(lang) }
+            },
             onDismiss = { showAppLangDialog = false }
         )
     }
@@ -406,8 +541,25 @@ fun StudioContentSettingsScreen(
             actionLabel = "Unhide",
             addPlaceholder = "Song ID or title",
             items = snapshot.hiddenSongIds.sorted(),
-            onAdd = { scope.launch { store.addHiddenSongId(it) } },
-            onRemove = { scope.launch { store.removeHiddenSongId(it) } },
+            onAdd = { id ->
+                val cleaned = id.trim()
+                if (cleaned.isNotEmpty()) {
+                    val next = StudioRuntimeBridge.snapshot.hiddenSongIds + cleaned
+                    StudioRuntimeBridge.syncSnapshot(
+                        context,
+                        StudioRuntimeBridge.snapshot.copy(hiddenSongIds = next)
+                    )
+                    scope.launch { store.addHiddenSongId(cleaned) }
+                }
+            },
+            onRemove = { id ->
+                val next = StudioRuntimeBridge.snapshot.hiddenSongIds - id
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(hiddenSongIds = next)
+                )
+                scope.launch { store.removeHiddenSongId(id) }
+            },
             onDismiss = { showHiddenSongsDialog = false }
         )
     }
@@ -419,8 +571,25 @@ fun StudioContentSettingsScreen(
             actionLabel = "Unblock",
             addPlaceholder = "Artist name",
             items = snapshot.blockedArtists.sorted(),
-            onAdd = { scope.launch { store.addBlockedArtist(it) } },
-            onRemove = { scope.launch { store.removeBlockedArtist(it) } },
+            onAdd = { artist ->
+                val cleaned = artist.trim()
+                if (cleaned.isNotEmpty()) {
+                    val next = StudioRuntimeBridge.snapshot.blockedArtists + cleaned
+                    StudioRuntimeBridge.syncSnapshot(
+                        context,
+                        StudioRuntimeBridge.snapshot.copy(blockedArtists = next)
+                    )
+                    scope.launch { store.addBlockedArtist(cleaned) }
+                }
+            },
+            onRemove = { artist ->
+                val next = StudioRuntimeBridge.snapshot.blockedArtists - artist
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(blockedArtists = next)
+                )
+                scope.launch { store.removeBlockedArtist(artist) }
+            },
             onDismiss = { showBlockedArtistsDialog = false }
         )
     }
@@ -432,8 +601,21 @@ fun StudioContentSettingsScreen(
             range = 10f..100f,
             steps = 17,
             valueLabel = { "${it.roundToInt()} tracks" },
-            onReset = { scope.launch { store.setTopSize(50) } },
-            onConfirm = { scope.launch { store.setTopSize(it.roundToInt()) } },
+            onReset = {
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(topSize = 50)
+                )
+                scope.launch { store.setTopSize(50) }
+            },
+            onConfirm = { v ->
+                val size = v.roundToInt()
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(topSize = size)
+                )
+                scope.launch { store.setTopSize(size) }
+            },
             onDismiss = { showTopSizeDialog = false }
         )
     }
@@ -443,7 +625,13 @@ fun StudioContentSettingsScreen(
             title = "Quick picks source",
             options = StudioQuickPicksMode.entries.map { it to it.label },
             selected = snapshot.quickPicksMode,
-            onSelect = { scope.launch { store.setQuickPicksMode(it) } },
+            onSelect = { mode ->
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(quickPicksMode = mode)
+                )
+                scope.launch { store.setQuickPicksMode(mode) }
+            },
             onDismiss = { showQuickPicksDialog = false }
         )
     }
@@ -611,7 +799,13 @@ fun StudioAppearanceSubScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.enableHighRefreshRate,
-                                onCheckedChange = { scope.launch { store.setEnableHighRefreshRate(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(enableHighRefreshRate = enabled)
+                                    )
+                                    scope.launch { store.setEnableHighRefreshRate(enabled) }
+                                }
                             )
                         }
                     ),
@@ -622,7 +816,13 @@ fun StudioAppearanceSubScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.enableLandscapeScaling,
-                                onCheckedChange = { scope.launch { store.setEnableLandscapeScaling(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(enableLandscapeScaling = enabled)
+                                    )
+                                    scope.launch { store.setEnableLandscapeScaling(enabled) }
+                                }
                             )
                         }
                     ),
@@ -670,7 +870,13 @@ fun StudioAppearanceSubScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.hidePlayerThumbnail,
-                                onCheckedChange = { scope.launch { store.setHidePlayerThumbnail(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(hidePlayerThumbnail = enabled)
+                                    )
+                                    scope.launch { store.setHidePlayerThumbnail(enabled) }
+                                }
                             )
                         }
                     ),
@@ -681,7 +887,13 @@ fun StudioAppearanceSubScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.cropAlbumArt,
-                                onCheckedChange = { scope.launch { store.setCropAlbumArt(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(cropAlbumArt = enabled)
+                                    )
+                                    scope.launch { store.setCropAlbumArt(enabled) }
+                                }
                             )
                         }
                     ),
@@ -699,7 +911,13 @@ fun StudioAppearanceSubScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.listenTogetherInTopBar,
-                                onCheckedChange = { scope.launch { store.setListenTogetherInTopBar(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(listenTogetherInTopBar = enabled)
+                                    )
+                                    scope.launch { store.setListenTogetherInTopBar(enabled) }
+                                }
                             )
                         }
                     )
@@ -718,7 +936,13 @@ fun StudioAppearanceSubScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.swipeThumbnail,
-                                onCheckedChange = { scope.launch { store.setSwipeThumbnail(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(swipeThumbnail = enabled)
+                                    )
+                                    scope.launch { store.setSwipeThumbnail(enabled) }
+                                }
                             )
                         }
                     ),
@@ -731,13 +955,19 @@ fun StudioAppearanceSubScreen(
                         trailing = { StudioChevron() }
                     ),
                     StudioExpressiveItem(
-                        icon = Icons.Rounded.QueueMusic,
-                        title = "Swipe to queue / play next",
-                        subtitle = "Swipe track rows in lists to enqueue them",
+                        icon = Icons.Rounded.Swipe,
+                        title = "Swipe MiniPlayer to skip",
+                        subtitle = "Swipe horizontally on the MiniPlayer to skip to next or previous track",
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.swipeToSong,
-                                onCheckedChange = { scope.launch { store.setSwipeToSong(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(swipeToSong = enabled)
+                                    )
+                                    scope.launch { store.setSwipeToSong(enabled) }
+                                }
                             )
                         }
                     ),
@@ -748,7 +978,13 @@ fun StudioAppearanceSubScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.swipeToRemoveSong,
-                                onCheckedChange = { scope.launch { store.setSwipeToRemoveSong(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(swipeToRemoveSong = enabled)
+                                    )
+                                    scope.launch { store.setSwipeToRemoveSong(enabled) }
+                                }
                             )
                         }
                     )
@@ -767,7 +1003,13 @@ fun StudioAppearanceSubScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.showLikedPlaylist,
-                                onCheckedChange = { scope.launch { store.setShowLikedPlaylist(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(showLikedPlaylist = enabled)
+                                    )
+                                    scope.launch { store.setShowLikedPlaylist(enabled) }
+                                }
                             )
                         }
                     ),
@@ -778,7 +1020,13 @@ fun StudioAppearanceSubScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.showDownloadedPlaylist,
-                                onCheckedChange = { scope.launch { store.setShowDownloadedPlaylist(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(showDownloadedPlaylist = enabled)
+                                    )
+                                    scope.launch { store.setShowDownloadedPlaylist(enabled) }
+                                }
                             )
                         }
                     ),
@@ -789,7 +1037,13 @@ fun StudioAppearanceSubScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.showTopPlaylist,
-                                onCheckedChange = { scope.launch { store.setShowTopPlaylist(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(showTopPlaylist = enabled)
+                                    )
+                                    scope.launch { store.setShowTopPlaylist(enabled) }
+                                }
                             )
                         }
                     ),
@@ -800,7 +1054,13 @@ fun StudioAppearanceSubScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.showCachedPlaylist,
-                                onCheckedChange = { scope.launch { store.setShowCachedPlaylist(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(showCachedPlaylist = enabled)
+                                    )
+                                    scope.launch { store.setShowCachedPlaylist(enabled) }
+                                }
                             )
                         }
                     ),
@@ -811,7 +1071,13 @@ fun StudioAppearanceSubScreen(
                         trailing = {
                             StudioSwitch(
                                 checked = snapshot.showUploadedPlaylist,
-                                onCheckedChange = { scope.launch { store.setShowUploadedPlaylist(it) } }
+                                onCheckedChange = { enabled ->
+                                    StudioRuntimeBridge.syncSnapshot(
+                                        context,
+                                        StudioRuntimeBridge.snapshot.copy(showUploadedPlaylist = enabled)
+                                    )
+                                    scope.launch { store.setShowUploadedPlaylist(enabled) }
+                                }
                             )
                         }
                     )
@@ -825,7 +1091,13 @@ fun StudioAppearanceSubScreen(
             title = "Player background style",
             options = StudioPlayerBgStyle.entries.map { it to it.label },
             selected = snapshot.playerBgStyle,
-            onSelect = { scope.launch { store.setPlayerBgStyle(it) } },
+            onSelect = { style ->
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(playerBgStyle = style)
+                )
+                scope.launch { store.setPlayerBgStyle(style) }
+            },
             onDismiss = { showPlayerBgDialog = false }
         )
     }
@@ -835,7 +1107,13 @@ fun StudioAppearanceSubScreen(
             title = "Player button colors",
             options = StudioPlayerButtonsStyle.entries.map { it to it.label },
             selected = snapshot.playerButtonsStyle,
-            onSelect = { scope.launch { store.setPlayerButtonsStyle(it) } },
+            onSelect = { style ->
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(playerButtonsStyle = style)
+                )
+                scope.launch { store.setPlayerButtonsStyle(style) }
+            },
             onDismiss = { showButtonsStyleDialog = false }
         )
     }
@@ -847,8 +1125,21 @@ fun StudioAppearanceSubScreen(
             range = 0.1f..1.0f,
             steps = 17,
             valueLabel = { "${(it * 100f).roundToInt()}%" },
-            onReset = { scope.launch { store.setSwipeSensitivity(0.73f) } },
-            onConfirm = { scope.launch { store.setSwipeSensitivity(it.coerceIn(0.1f, 1.0f)) } },
+            onReset = {
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(swipeSensitivity = 0.73f)
+                )
+                scope.launch { store.setSwipeSensitivity(0.73f) }
+            },
+            onConfirm = { v ->
+                val clamped = v.coerceIn(0.1f, 1.0f)
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(swipeSensitivity = clamped)
+                )
+                scope.launch { store.setSwipeSensitivity(clamped) }
+            },
             onDismiss = { showSwipeSensitivityDialog = false }
         )
     }
@@ -858,7 +1149,13 @@ fun StudioAppearanceSubScreen(
             title = "Display density",
             options = StudioDensityScale.entries.map { it to it.label },
             selected = snapshot.densityScale,
-            onSelect = { scope.launch { store.setDensityScale(it) } },
+            onSelect = { scale ->
+                StudioRuntimeBridge.syncSnapshot(
+                    context,
+                    StudioRuntimeBridge.snapshot.copy(densityScale = scale)
+                )
+                scope.launch { store.setDensityScale(scale) }
+            },
             onDismiss = { showDensityDialog = false }
         )
     }

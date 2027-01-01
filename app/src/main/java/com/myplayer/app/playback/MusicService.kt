@@ -100,6 +100,8 @@ class MusicService : MediaLibraryService() {
     lateinit var songDao: com.myplayer.app.data.local.dao.SongDao
     @Inject
     lateinit var favoriteDao: com.myplayer.app.data.local.dao.FavoriteDao
+    @Inject
+    lateinit var playlistDao: dagger.Lazy<com.myplayer.app.data.local.dao.PlaylistDao>
 
     @Volatile private var currentAudioPlaybackState = AudioPlaybackState()
     @Volatile private var currentAudioConfig: com.myplayer.app.data.preferences.AudioPlaybackConfig? = null
@@ -926,8 +928,8 @@ class MusicService : MediaLibraryService() {
             ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
                 return ioFuture {
                     val studio = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot
-                    val items: List<MediaItem> = when (parentId) {
-                        "myplayer_root" -> buildList {
+                    val items: List<MediaItem> = when {
+                        parentId == "myplayer_root" -> buildList {
                             val seenIds = mutableSetOf<String>()
                             studio.androidAutoSections.forEach { (key, enabled) ->
                                 if (!enabled) return@forEach
@@ -935,6 +937,9 @@ class MusicService : MediaLibraryService() {
                                     "foryou" -> browsableTab("tab_recent", "Recently Played")
                                     "liked" -> browsableTab("tab_liked", "Liked Songs")
                                     "songs" -> browsableTab("tab_library", "Local Library")
+                                    "artists" -> browsableTab("artists", "Artists")
+                                    "albums" -> browsableTab("albums", "Albums")
+                                    "playlists" -> browsableTab("playlists", "Playlists")
                                     "downloaded" -> browsableTab("tab_downloaded", "Downloaded")
                                     else -> null
                                 }
@@ -955,26 +960,108 @@ class MusicService : MediaLibraryService() {
                                 add(browsableTab("tab_library", "Local Library"))
                             }
                         }
-                        "tab_recent" -> {
+                        parentId == "tab_recent" -> {
                             val cutoff = System.currentTimeMillis() - 30L * 86_400_000L
                             playedSongHistoryDao.getPlayedHistory(cutoff).firstOrNull().orEmpty()
                                 .take(50)
                                 .map { h -> playableItem(h.id, h.title, h.artist, null) }
                         }
-                        "tab_liked" -> {
+                        parentId == "tab_liked" -> {
                             favoriteDao.getFavoriteSongs().firstOrNull().orEmpty()
                                 .take(50)
                                 .map { song -> playableItem(song.id, song.title, song.artist, song.path) }
                         }
-                        "tab_downloaded" -> {
+                        parentId == "tab_downloaded" -> {
                             downloadedSongDao.getAllDownloads().firstOrNull().orEmpty()
                                 .take(50)
                                 .map { d -> playableItem(d.id, d.title, d.artist, d.localPath) }
                         }
-                        "tab_library", "tab_target_playlist" -> {
+                        parentId == "tab_library" -> {
                             songDao.getAllSongs().firstOrNull().orEmpty()
                                 .take(50)
                                 .map { song -> playableItem(song.id, song.title, song.artist, song.path) }
+                        }
+                        parentId == "artists" -> {
+                            songDao.getAllSongs().firstOrNull().orEmpty()
+                                .map { it.artist.trim().ifBlank { "Unknown Artist" } }
+                                .distinctBy { it.lowercase() }
+                                .sortedBy { it.lowercase() }
+                                .take(50)
+                                .map { artistName -> browsableTab("artist_${android.net.Uri.encode(artistName)}", artistName) }
+                        }
+                        parentId.startsWith("artist_") -> {
+                            val targetArtist = android.net.Uri.decode(parentId.removePrefix("artist_")).trim().lowercase()
+                            songDao.getAllSongs().firstOrNull().orEmpty()
+                                .filter { it.artist.trim().ifBlank { "Unknown Artist" }.lowercase() == targetArtist }
+                                .take(50)
+                                .map { song -> playableItem(song.id, song.title, song.artist, song.path) }
+                        }
+                        parentId == "albums" -> {
+                            songDao.getAllSongs().firstOrNull().orEmpty()
+                                .map { it.album.trim().ifBlank { "Unknown Album" } }
+                                .distinctBy { it.lowercase() }
+                                .sortedBy { it.lowercase() }
+                                .take(50)
+                                .map { albumName -> browsableTab("album_${android.net.Uri.encode(albumName)}", albumName) }
+                        }
+                        parentId.startsWith("album_") -> {
+                            val targetAlbum = android.net.Uri.decode(parentId.removePrefix("album_")).trim().lowercase()
+                            songDao.getAllSongs().firstOrNull().orEmpty()
+                                .filter { it.album.trim().ifBlank { "Unknown Album" }.lowercase() == targetAlbum }
+                                .take(50)
+                                .map { song -> playableItem(song.id, song.title, song.artist, song.path) }
+                        }
+                        parentId == "playlists" -> {
+                            playlistDao.get().getAllPlaylists().firstOrNull().orEmpty()
+                                .take(50)
+                                .map { p -> browsableTab("playlist_${p.id}", p.name) }
+                        }
+                        parentId == "tab_target_playlist" -> {
+                            val target = studio.androidAutoTargetPlaylist.trim()
+                            val pDao = playlistDao.get()
+                            val songs = when {
+                                target.equals("favorites", ignoreCase = true) -> {
+                                    favoriteDao.getFavoriteSongs().firstOrNull().orEmpty()
+                                }
+                                target.isNotBlank() && !target.equals("auto", ignoreCase = true) -> {
+                                    val allPlaylists = pDao.getAllPlaylists().firstOrNull().orEmpty()
+                                    val targetId = target.toLongOrNull()
+                                    val matched = allPlaylists.firstOrNull { p ->
+                                        (targetId != null && p.id == targetId) ||
+                                            p.name.equals(target, ignoreCase = true) ||
+                                            p.externalId.equals(target, ignoreCase = true)
+                                    }
+                                    if (matched != null) {
+                                        pDao.getSongsInPlaylist(matched.id).firstOrNull().orEmpty()
+                                    } else {
+                                        songDao.getAllSongs().firstOrNull().orEmpty()
+                                    }
+                                }
+                                else -> songDao.getAllSongs().firstOrNull().orEmpty()
+                            }
+                            songs.take(50)
+                                .map { song -> playableItem(song.id, song.title, song.artist, song.path) }
+                        }
+                        parentId == "tab_yt_playlists" -> {
+                            val pDao = playlistDao.get()
+                            val ytPlaylists = pDao.getPlaylistsBySourceSync(
+                                com.myplayer.app.data.local.entity.PlaylistEntity.SOURCE_YOUTUBE
+                            )
+                            val playlists = ytPlaylists.ifEmpty {
+                                pDao.getAllPlaylists().firstOrNull().orEmpty()
+                            }
+                            playlists.take(50)
+                                .map { p -> browsableTab("playlist_${p.id}", p.name) }
+                        }
+                        parentId.startsWith("playlist_") -> {
+                            val playlistId = parentId.removePrefix("playlist_").toLongOrNull()
+                            if (playlistId != null) {
+                                playlistDao.get().getSongsInPlaylist(playlistId).firstOrNull().orEmpty()
+                                    .take(50)
+                                    .map { song -> playableItem(song.id, song.title, song.artist, song.path) }
+                            } else {
+                                emptyList()
+                            }
                         }
                         else -> emptyList()
                     }

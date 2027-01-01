@@ -64,29 +64,29 @@ object WhatsNewRepository {
 
     fun getCurrentFeatures(): List<WhatsNewFeature> = listOf(
         WhatsNewFeature(
-            icon = Icons.Filled.AutoAwesome,
-            title = "Smart Reco v2 & Persistent Anti-Repeat",
-            description = "Added collaborative discovery (ListenBrainz & Last.fm) blended with YouTube Radio, persistent 7-day served / 14-day skipped cooldowns, permanent track/artist blacklist, and Discovery Mode presets."
+            icon = Icons.Filled.Palette,
+            title = "Material 3 Expressive Theme & 3-Step AMOLED",
+            description = "Upgraded tonal palettes, opaque containers, borderless cards, expressive typography/shapes, and crisp #000000 / #141414 / #1F1F1F pure-black surfaces across the app while keeping your NavBar, MiniPlayer, and layouts intact."
         ),
         WhatsNewFeature(
-            icon = Icons.Filled.Bolt,
-            title = "Instant Playback Startup & Faster DSP",
-            description = "Switched primary stream lookup to VISIONOS with cached visitorData, added SQLite WAL tuning, and eliminated allocations in Spatial, EQ, and LastWave DSP audio processors."
-        ),
-        WhatsNewFeature(
-            icon = Icons.Filled.Category,
-            title = "Pure Category, Mood & Genre Isolation",
-            description = "Playing a specific category (Energize, Chill, Sad, Party, Workout) now plays strictly category-matched songs without mixing saved taste or repeating recently heard tracks."
+            icon = Icons.Filled.Album,
+            title = "12 Now Playing Styles & 4 Seekbar Sliders",
+            description = "Combined 6 MyPlayer signature styles with 6 Studio designs (Classic, Full Art, Record, Cassette, Radio, Video) and 4 interactive seekbars (Capsule, Wavy, Slim, Squiggly) with live theme sync."
         ),
         WhatsNewFeature(
             icon = Icons.Filled.PauseCircle,
-            title = "Eliminated Spontaneous Auto-Pauses",
-            description = "Tokenized delayed stream-resolving pauses, aligned default Crossfade to Off, fixed crossfade EOF stalling, and debounced zero-volume auto-pause detection."
+            title = "Mid-Song Auto-Pause & MiniPlayer Flicker Fixes",
+            description = "Stopped spontaneous pauses (safe stream renewal without cache poisoning, play-only Bluetooth media keys, safer audio defaults, smarter retry recovery) and fixed MiniPlayer flickering & bleed-through."
         ),
         WhatsNewFeature(
-            icon = Icons.Filled.InstallMobile,
-            title = "Android 10/11 Install Fix & Smaller APK",
-            description = "Enabled compressed native libraries to shrink the APK (~30 MB), moved updater downloads to internal cache with strict integrity checks, and improved installation compatibility."
+            icon = Icons.Filled.Tune,
+            title = "Fully Wired Settings, Alarms & Importers",
+            description = "Scheduled Music Alarms (exact alarm + boot reschedule), M3U/CSV playlist import with track matching, full backup preview & restore, multi-account switcher, real cache/download manager, Updater Changelog viewer, Android Auto sections, and Hide Song / Block Artist."
+        ),
+        WhatsNewFeature(
+            icon = Icons.Filled.Bolt,
+            title = "Performance & Smart Playback Polish",
+            description = "Isolated MiniPlayer/slider/lyrics recompositions, offloaded snapshot persistence, added Save Data on Mobile, Swipe-to-Remove in playlists, and custom Last.fm API credential support."
         )
     )
 }

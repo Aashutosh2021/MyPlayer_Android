@@ -12,6 +12,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.myplayer.app.MainActivity
 import com.myplayer.app.R
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -38,6 +39,10 @@ class UpdateNotifier @Inject constructor(
     }
 
     fun show(update: UpdateInfo) {
+        StudioRuntimeBridge.initFromPrefs(context)
+        if (!StudioRuntimeBridge.snapshot.updateNotificationsEnabled) {
+            return
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED

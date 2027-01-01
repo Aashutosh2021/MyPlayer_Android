@@ -43,13 +43,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.myplayer.app.data.lyrics.BetterLyricsV2Client
 import com.myplayer.app.data.preferences.StudioDarkMode
 import com.myplayer.app.data.preferences.StudioRuntimeBridge
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import java.util.concurrent.atomic.AtomicBoolean
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -91,6 +95,7 @@ class MainActivity : ComponentActivity() {
     private var showWhatsNew by mutableStateOf(false)
     private var showStartupSplash by mutableStateOf(true)
     private var lastAppliedAppLanguage: String? = null
+    private val betterLyricsWarmupStarted = AtomicBoolean(false)
 
     private val requestNotificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
@@ -149,6 +154,7 @@ class MainActivity : ComponentActivity() {
         if (openedFromUpdateNotif || initialStudioSnap.autoCheckUpdates) {
             checkForUpdatesOnLaunch(forceShowEvenIfSnoozed = openedFromUpdateNotif)
         }
+        maybeWarmUpBetterLyrics(initialStudioSnap.enableBetterLyrics)
 
         // Fresh users get What's New right after onboarding (MainScreen shows it),
         // so skip the launch-time dialog until onboarding is done.
@@ -189,6 +195,7 @@ class MainActivity : ComponentActivity() {
                 }
                 applyRefreshRate(studioSnap.enableHighRefreshRate)
                 applyAppLanguage(studioSnap.appLanguage)
+                maybeWarmUpBetterLyrics(studioSnap.enableBetterLyrics)
                 if (studioSnap.pureBlack != com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.amoledBlack) {
                     com.myplayer.app.ui.myplayer.MyPlayerAppearanceThemeBridge.amoledBlack = studioSnap.pureBlack
                     getSharedPreferences("myplayer_ui_prefs", MODE_PRIVATE)
@@ -273,9 +280,11 @@ class MainActivity : ComponentActivity() {
             }
 
             val baseDensity = LocalDensity.current
-            val scaledDensity = remember(baseDensity, studioSnap.densityScale) {
+            val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val landscapeFactor = if (isLandscape && studioSnap.enableLandscapeScaling) 0.88f else 1f
+            val scaledDensity = remember(baseDensity, studioSnap.densityScale, landscapeFactor) {
                 Density(
-                    density = baseDensity.density * studioSnap.densityScale.scale,
+                    density = baseDensity.density * studioSnap.densityScale.scale * landscapeFactor,
                     fontScale = baseDensity.fontScale
                 )
             }
@@ -480,6 +489,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun maybeWarmUpBetterLyrics(enabled: Boolean) {
+        if (!enabled) return
+        if (!betterLyricsWarmupStarted.compareAndSet(false, true)) return
+        lifecycleScope.launch(Dispatchers.IO) {
+            delay(2500L)
+            runCatching {
+                BetterLyricsV2Client.warmUp(applicationContext)
+            }
+        }
+    }
+
     private fun checkForUpdatesOnLaunch(forceShowEvenIfSnoozed: Boolean = false) {
         lifecycleScope.launch {
             try {
@@ -519,6 +539,28 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleNotificationIntent(intent: Intent?) {
+        val action = intent?.action
+        val dataStr = intent?.dataString
+        val isAlarmIntent = action == "com.myplayer.app.ACTION_MUSIC_ALARM" ||
+            dataStr?.startsWith("myplayer://alarm_play", ignoreCase = true) == true
+        if (isAlarmIntent) {
+            val playlistId = intent?.getStringExtra("playlist_id")?.takeIf { it.isNotBlank() }
+                ?: intent?.getStringExtra("playlistId")?.takeIf { it.isNotBlank() }
+                ?: intent?.data?.getQueryParameter("playlist_id")?.takeIf { it.isNotBlank() }
+                ?: intent?.data?.getQueryParameter("playlistId")?.takeIf { it.isNotBlank() }
+                ?: intent?.data?.getQueryParameter("id")?.takeIf { it.isNotBlank() }
+            if (!playlistId.isNullOrBlank()) {
+                com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.dispatchExternalPlaybackAction(
+                    "PLAY_PLAYLIST:$playlistId"
+                )
+            } else {
+                com.myplayer.app.ui.navigation.MyPlayerDeepLinkRouter.dispatchExternalPlaybackAction(
+                    "PLAYPAUSE"
+                )
+            }
+            return
+        }
+
         if (intent?.getBooleanExtra("open_donate", false) == true ||
             intent?.getStringExtra("action_url")?.contains("donate", ignoreCase = true) == true) {
             com.myplayer.app.ui.myplayer.MyPlayerRemoteNotificationManager.highlightDonateSection = true

@@ -7,6 +7,7 @@ import android.util.Log
 import com.myplayer.app.data.local.entity.SongEntity
 import com.myplayer.app.data.local.datastore.SettingsDataStore
 import com.myplayer.app.data.online.model.OnlineSong
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
 import com.myplayer.app.data.recommendation.logging.RecommendationLogger
 import com.myplayer.app.data.recommendation.model.RecommendationSeed
 import com.myplayer.app.data.recommendation.queue.RecommendationQueueManager
@@ -154,6 +155,10 @@ open class RecommendationCoordinator internal constructor(
     }
 
     fun startRecommendationSession(seed: RecommendationSeed) {
+        if (!StudioRuntimeBridge.snapshot.similarContent) {
+            Log.d(TAG, "Skipping similar-content recommendation preload: disabled in settings")
+            return
+        }
         scope.launch {
             try {
                 logger.logEvent("PlaybackStarted", mapOf(
@@ -202,6 +207,12 @@ open class RecommendationCoordinator internal constructor(
             if (!isAutoplayEnabled) {
                 Log.d(TAG, "AUTOPLAY_SKIPPED: Autoplay is disabled by user settings")
                 logger.logEvent("AUTOPLAY_SKIPPED", mapOf("reason" to "DisabledInSettings"))
+                return
+            }
+
+            if (!StudioRuntimeBridge.snapshot.similarContent) {
+                Log.d(TAG, "AUTOPLAY_SKIPPED: Similar content discovery disabled in Studio settings")
+                logger.logEvent("AUTOPLAY_SKIPPED", mapOf("reason" to "SimilarContentDisabled"))
                 return
             }
 

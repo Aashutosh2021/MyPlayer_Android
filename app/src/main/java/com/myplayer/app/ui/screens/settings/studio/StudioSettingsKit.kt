@@ -40,6 +40,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Contrast
@@ -61,6 +62,8 @@ import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -113,10 +116,32 @@ private fun studioCrimsonBorder(width: Dp = 1.5.dp): BorderStroke? =
 private fun studioBadgeColors(tone: Int): Pair<Color, Color> {
     val cs = MaterialTheme.colorScheme
     return when (Math.floorMod(tone, 3)) {
-        0 -> cs.primaryContainer to cs.onPrimaryContainer
-        1 -> cs.secondaryContainer to cs.onSecondaryContainer
-        else -> cs.tertiaryContainer to cs.onTertiaryContainer
+        0 -> cs.primary to cs.onPrimary
+        1 -> cs.secondary to cs.onSecondary
+        else -> cs.tertiary to cs.onTertiary
     }
+}
+
+@Composable
+fun StudioExpressiveSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        enabled = enabled,
+        modifier = modifier,
+        thumbContent = {
+            Icon(
+                imageVector = if (checked) Icons.Rounded.Check else Icons.Rounded.Close,
+                contentDescription = null,
+                modifier = Modifier.size(SwitchDefaults.IconSize)
+            )
+        }
+    )
 }
 
 @Composable
@@ -695,7 +720,7 @@ private fun StudioExpressiveItemRow(
     val iconBadgeShape = studioShape(12.dp, isCrimson)
     val iconTint = when {
         !item.enabled -> cs.onSurface.copy(alpha = 0.38f)
-        else -> cs.primary
+        else -> cs.primary.copy(alpha = 0.90f)
     }
 
     Row(
@@ -712,7 +737,7 @@ private fun StudioExpressiveItemRow(
                     .size(40.dp)
                     .clip(iconBadgeShape)
                     .background(
-                        cs.primary.copy(alpha = if (item.isHighlighted) 0.16f else 0.12f),
+                        cs.primary.copy(alpha = if (item.isHighlighted) 0.16f else 0.10f),
                         iconBadgeShape
                     )
                     .then(

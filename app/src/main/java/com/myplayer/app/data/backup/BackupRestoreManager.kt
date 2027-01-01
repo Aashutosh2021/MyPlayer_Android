@@ -6,13 +6,17 @@ import android.os.Environment
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import androidx.room.withTransaction
+import com.myplayer.app.data.alarm.MusicAlarmScheduler
+import com.myplayer.app.data.alarm.MusicAlarmStore
 import com.myplayer.app.data.local.AppDatabase
 import com.myplayer.app.data.local.datastore.SettingsDataStore
 import com.myplayer.app.data.local.prefs.PreferencesManager
 import com.myplayer.app.data.local.entity.*
 import com.myplayer.app.data.online.InnertubeApi
+import com.myplayer.app.data.preferences.StudioRuntimeBridge
 import com.myplayer.app.data.repository.DownloadRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
@@ -20,6 +24,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -36,7 +41,17 @@ data class BackupData(
     val playlistSongs: List<BackupPlaylistSong>,
     val recentHistory: List<BackupRecentHistory>,
     val recentSearches: List<BackupRecentSearch>,
-    val cachedLyrics: List<BackupCachedLyrics> = emptyList()
+    val cachedLyrics: List<BackupCachedLyrics> = emptyList(),
+    val studioSettingsJson: String? = null,
+    val musicAlarmsJson: String? = null
+)
+
+data class BackupPreview(
+    val playlists: Int,
+    val favorites: Int,
+    val history: Int,
+    val hasStudioSettings: Boolean,
+    val alarmsCount: Int
 )
 
 @Serializable
@@ -303,6 +318,10 @@ class BackupRestoreManager @Inject constructor(
             BackupCachedLyrics(it.songId, it.plainLyrics, it.syncedLyrics, it.trackName, it.artistName, it.cachedAt)
         }
 
+        StudioRuntimeBridge.initFromPrefs(context)
+        val studioSettingsJson = StudioRuntimeBridge.encodeSnapshotToJson(StudioRuntimeBridge.snapshot)
+        val musicAlarmsJson = MusicAlarmStore.serialize(MusicAlarmStore.loadAll(context))
+
         val backupData = BackupData(
             settings = settings,
             folders = folders,
@@ -313,10 +332,38 @@ class BackupRestoreManager @Inject constructor(
             playlistSongs = playlistSongs,
             recentHistory = recentHistory,
             recentSearches = recentSearches,
-            cachedLyrics = cachedLyrics
+            cachedLyrics = cachedLyrics,
+            studioSettingsJson = studioSettingsJson,
+            musicAlarmsJson = musicAlarmsJson
         )
 
         jsonHelper.encodeToString(backupData)
+    }
+
+    /**
+     * Parses a backup JSON file from [uri] without modifying app state and returns summary counts.
+     */
+    suspend fun inspectBackup(uri: Uri): Result<BackupPreview> = withContext(Dispatchers.IO) {
+        try {
+            val raw = context.contentResolver.openInputStream(uri)?.use { input ->
+                input.bufferedReader().use { it.readText() }
+            } ?: throw IOException("Could not read backup file")
+            val data = jsonHelper.decodeFromString<BackupData>(raw)
+            val alarmsCount = MusicAlarmStore.parse(data.musicAlarmsJson).size
+            Result.success(
+                BackupPreview(
+                    playlists = data.playlists.size,
+                    favorites = data.favorites.size,
+                    history = data.recentHistory.size,
+                    hasStudioSettings = !data.studioSettingsJson.isNullOrBlank(),
+                    alarmsCount = alarmsCount
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
     }
 
     /**
@@ -529,7 +576,18 @@ class BackupRestoreManager @Inject constructor(
             }
         }
 
-        // 3. For any restored download whose file does not exist on disk, queue sequential
+        // 3. Restore Studio runtime settings and music alarms if present in backup
+        backupData.studioSettingsJson?.takeIf { it.isNotBlank() }?.let { rawStudio ->
+            val decoded = StudioRuntimeBridge.decodeSnapshotFromJson(rawStudio)
+            StudioRuntimeBridge.syncSnapshot(context, decoded)
+        }
+        backupData.musicAlarmsJson?.takeIf { it.isNotBlank() }?.let { rawAlarms ->
+            val alarms = MusicAlarmStore.parse(rawAlarms)
+            MusicAlarmStore.saveAll(context, alarms)
+            MusicAlarmScheduler.syncAll(context)
+        }
+
+        // 4. For any restored download whose file does not exist on disk, queue sequential
         //    background redownload (one song at a time; stream URL resolved per song first).
         val missingDownloads = backupData.downloads.filter { dl ->
             val resolved = resolveLocalPath(context, dl.localPath, "${dl.title}.m4a")

@@ -390,6 +390,8 @@ object StudioRuntimeBridge {
         o.put("discordUserStatus", s.discordUserStatus)
         o.put("lastfmUseNowPlaying", s.lastfmUseNowPlaying)
         o.put("lastfmUseSendLikes", s.lastfmUseSendLikes)
+        o.put("lastfmCustomApiKey", s.lastfmCustomApiKey)
+        o.put("lastfmCustomApiSecret", s.lastfmCustomApiSecret)
         o.put("scrobbleMinDurationSec", s.scrobbleMinDurationSec)
         o.put("scrobbleDelayPercent", s.scrobbleDelayPercent.toDouble())
         o.put("scrobbleDelaySeconds", s.scrobbleDelaySeconds)
@@ -607,6 +609,8 @@ object StudioRuntimeBridge {
             discordUserStatus = o.optString("discordUserStatus", d.discordUserStatus),
             lastfmUseNowPlaying = o.optBoolean("lastfmUseNowPlaying", d.lastfmUseNowPlaying),
             lastfmUseSendLikes = o.optBoolean("lastfmUseSendLikes", d.lastfmUseSendLikes),
+            lastfmCustomApiKey = o.optString("lastfmCustomApiKey", d.lastfmCustomApiKey),
+            lastfmCustomApiSecret = o.optString("lastfmCustomApiSecret", d.lastfmCustomApiSecret),
             scrobbleMinDurationSec = o.optInt("scrobbleMinDurationSec", d.scrobbleMinDurationSec).coerceIn(0, 600),
             scrobbleDelayPercent = o.optDouble("scrobbleDelayPercent", d.scrobbleDelayPercent.toDouble()).toFloat().coerceIn(0.1f, 1.0f),
             scrobbleDelaySeconds = o.optInt("scrobbleDelaySeconds", d.scrobbleDelaySeconds).coerceIn(10, 600)

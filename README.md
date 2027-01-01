@@ -5,7 +5,7 @@
 # 🎵 MyPlayer (Android)
 
 ![Platform](https://img.shields.io/badge/Platform-Android%20(API%2028--36)-3DDC84?style=for-the-badge&logo=android&logoColor=white)
-![Version](https://img.shields.io/badge/Version-v7.5%20(vc81)-D2F83A?style=for-the-badge&labelColor=1A2216&logoColor=black)
+![Version](https://img.shields.io/badge/Version-v7.5%20(vc83)-D2F83A?style=for-the-badge&labelColor=1A2216&logoColor=black)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.0+-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
 ![UI](https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)
 ![Architecture](https://img.shields.io/badge/Architecture-Clean%20%2B%20MVVM%20%2B%20UDF-FF6F00?style=for-the-badge)
@@ -17,7 +17,7 @@
 
 <p align="center">
   <a href="https://github.com/Aashutosh2021/MyPlayer_Android/releases/latest">
-    <img src="https://img.shields.io/badge/Download-Latest%20APK%20(v7.5%20vc81)-D2F83A?style=for-the-badge&labelColor=12160E&logo=android&logoColor=white" alt="Download Latest Release" />
+    <img src="https://img.shields.io/badge/Download-Latest%20APK%20(v7.5%20vc83)-D2F83A?style=for-the-badge&labelColor=12160E&logo=android&logoColor=white" alt="Download Latest Release" />
   </a>
   <a href="https://github.com/Aashutosh2021/Myplayer_Windows">
     <img src="https://img.shields.io/badge/Windows%20Desktop-MyPlayer%20v7.5--vc77-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="MyPlayer for Windows" />
@@ -32,7 +32,14 @@
 
 ---
 
-## 🌟 What's New in v7.5 (vc81)
+## 🌟 What's New in v7.5 (vc83)
+
+- **🎨 Material 3 Expressive Theme & 3-Step Pure Black AMOLED**: Upgraded `AppUiTheme.ORIGINAL` with a pure-Kotlin tonal-spot color engine (`#FFA726` default warm amber seed, opaque tonal containers, `StudioExpressiveShapes`, 15-token typography scale, borderless tonal cards across Home/Library/Search/Trending/Artist/Playlist Detail) and an exact 3-step `#000000 / #141414 / #1F1F1F` AMOLED ladder while preserving `FloatingNavBar`, `MiniPlayer`, `CRIMSON_POSTER`, and `LIQUID_GLASS`.
+- **🎬 12 Merged Now Playing Styles & 4 Sliders**: Unified 6 MyPlayer signature styles with 6 Studio designs (`CLASSIC`, `FULL_ART`, `RECORD`, `CASSETTE`, `RADIO`, `VIDEO` with `VideoArtFinder` lookup) and 4 animated seekbars (`CAPSULE`, `WAVY`, `SLIM`, `SQUIGGLY`), plus fixed stale `pointerInput` seek closures and Light+AMOLED contrast.
+- **🛡️ Mid-Song Auto-Pause & MiniPlayer Flicker Fixes**: Eliminated the MiniPlayer style flicker loop and translucent bleed-through; prevented `SimpleCache` `itag` splice poisoning in `RenewingDataSource`, made Bluetooth `KEYCODE_MEDIA_PLAY` strictly play-only, reverted `audioTrackPlaybackParams` default to `false`, diff-guarded live audio policy updates, added `14s` stall watchdog re-checks, and added 2-sample confirmation for `ZeroVolumePlaybackObserver`.
+- **⚙️ Full End-to-End Settings & Backend Wiring**: Wired `MusicAlarmScheduler`/`Receiver` (exact alarms + boot/time reschedule), M3U/CSV `MultiSourcePlaylistImporter` (matching tracks into real playlists), full `BackupRestoreManager` (Studio settings + alarms + pre-restore preview dialog), `SavedAccountsStore` multi-account switcher & logout choice dialog, real cache dirs (`audio_streams` / `image_cache`) + Clear Downloads, dedicated Updater + multi-release GitHub Changelog viewer, custom Last.fm API credentials, `GitHubAutoEqCatalog` fallback, `saveDataOnMobile`, `persistentQueue`, `similarContent`, `swipeToRemoveSong`, `enableLandscapeScaling`, Android Auto browsing sections, BetterLyrics V2 warmup, and Now Playing **Hide Song / Block Artist** actions.
+
+### Previous v7.5 (vc81) Highlights (Retained)
 
 - **🎨 Modern Studio Settings Design & `Look & Feel` Live Preview**: Redesigned the Settings hub (account card, search pill, 3 quick toggles `Auto/Dark/Light | Dynamic | Pure black`, 6 grouped cards) using MyPlayer's own theme colors (Dark, Light, Pure Black, Crimson, Liquid Glass). Added `Look & Feel` with live phone-mockup preview (`Theme | Player | Mini-player | Lyrics | Home`), 7-style `Player theme` carousel, 2×2 `Slider style` picker, customizable 3-slot Mini-player buttons (12 actions), and Expressive sub-screens for Content, Lyrics, AI Translation, Romanization, Android Auto, Connection (Proxy + DoH + latency test), Privacy, Storage, Alarm, Discord Advanced, Scrobbling, Updater, and Bug Report.
 - **🧩 Expanded Lyrics, Translation & Multi-Source Import APIs**: Added OkHttp/`org.json`/DOM ports of `EnhancedTTMLParser`, `PaxsenixLyricsProvider`, `LyricsPlusEnhancedProvider` (Binimum + 4 mirrors), `BetterLyricsV2Client`, pure-Kotlin offline `OfflineRomanizers` (Hindi/Punjabi/Korean/Cyrillic), AI translation services (`DeepL`, `Mistral`, `OpenRouter`), `MultiSourcePlaylistImporter` (Spotify, Apple Music, JioSaavn, Deezer, Gaana), `NetworkRouteDns` (DoH/Proxy), `GitHubAutoEqCatalog`, `VideoArtFinder`, `SavedAccountsStore`, and `MusicAlarmStore`.

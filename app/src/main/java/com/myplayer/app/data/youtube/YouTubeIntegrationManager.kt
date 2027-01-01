@@ -2,6 +2,8 @@ package com.myplayer.app.data.youtube
 
 import android.content.Context
 import android.util.Log
+import com.myplayer.app.data.account.SavedAccount
+import com.myplayer.app.data.account.SavedAccountsStore
 import com.myplayer.app.data.local.dao.FavoriteDao
 import com.myplayer.app.data.local.dao.PlaylistDao
 import com.myplayer.app.data.local.dao.SongDao
@@ -143,6 +145,37 @@ class YouTubeIntegrationManager @Inject constructor(
         _username.value = prefs.getString("yt_username", null)
     }
 
+    private data class AccountMenuProfile(
+        val name: String? = null,
+        val email: String = "",
+        val avatarUrl: String = "",
+        val handle: String = "",
+        val visitorData: String = ""
+    )
+
+    private fun mirrorAccountToStore(
+        cookies: String,
+        name: String,
+        email: String = prefs.getString("yt_email", "").orEmpty(),
+        visitorData: String = prefs.getString("yt_visitor_data", "").orEmpty(),
+        dataSyncId: String = prefs.getString("yt_page_id", "").orEmpty(),
+        avatarUrl: String = prefs.getString("yt_avatar", "").orEmpty(),
+        handle: String = prefs.getString("yt_handle", "").orEmpty()
+    ) {
+        if (cookies.isBlank()) return
+        val saved = SavedAccount(
+            cookie = cookies,
+            visitorData = visitorData,
+            dataSyncId = dataSyncId,
+            name = name,
+            email = email,
+            avatar = avatarUrl,
+            handle = handle
+        )
+        SavedAccountsStore.saveOrUpdate(context, saved)
+        SavedAccountsStore.setActive(context, saved.key)
+    }
+
     /**
      * Completes YouTube / YouTube Music login using captured Cookie header or SAPISID token.
      * Returns account display name in <1s while full playlist + recommendation sync runs in background.
@@ -176,15 +209,32 @@ class YouTubeIntegrationManager @Inject constructor(
 
             _isLoggedIn.value = true
 
-            val accountName = try {
-                fetchAccountName(normalizedCookies, sapisid) ?: "YouTube Music User"
+            val profile = try {
+                fetchAccountProfile(normalizedCookies, sapisid)
             } catch (e: Exception) {
                 Log.w(TAG, "Account name lookup delayed, defaulting to YouTube Music User", e)
-                "YouTube Music User"
+                AccountMenuProfile()
             }
+            val accountName = profile.name?.takeIf { it.isNotBlank() } ?: "YouTube Music User"
 
-            prefs.edit().putString("yt_username", accountName).apply()
+            prefs.edit()
+                .putString("yt_username", accountName)
+                .putString("yt_email", profile.email)
+                .putString("yt_avatar", profile.avatarUrl)
+                .putString("yt_handle", profile.handle)
+                .putString("yt_visitor_data", profile.visitorData)
+                .apply()
             _username.value = accountName
+
+            mirrorAccountToStore(
+                cookies = normalizedCookies,
+                name = accountName,
+                email = profile.email,
+                visitorData = profile.visitorData,
+                dataSyncId = delegatedSessionId?.trim().orEmpty(),
+                avatarUrl = profile.avatarUrl,
+                handle = profile.handle
+            )
 
             // Immediately sync user's YouTube playlists + Liked Songs + AI taste in background
             backgroundSyncScope.launch {
@@ -216,12 +266,79 @@ class YouTubeIntegrationManager @Inject constructor(
         }
     }
 
-    fun logout() {
+    /**
+     * Switches the active YouTube Music session to a saved account from [SavedAccountsStore]
+     * and triggers a background library + taste refresh.
+     */
+    fun switchSavedAccount(accountId: String) {
+        val accounts = SavedAccountsStore.getAll(context)
+        val target = accounts.firstOrNull { it.key == accountId }
+            ?: accounts.firstOrNull { it.email.isNotBlank() && it.email == accountId }
+            ?: accounts.firstOrNull { it.name.isNotBlank() && it.name == accountId }
+        if (target == null) {
+            Log.w(TAG, "switchSavedAccount: account not found for id=$accountId")
+            return
+        }
+        val normalizedCookies = normalizeCookieString(target.cookie)
+        val sapisid = extractSapIsid(normalizedCookies)
+        if (sapisid.isNullOrBlank()) {
+            Log.w(TAG, "switchSavedAccount: saved account is missing SAPISID")
+            return
+        }
+
+        backgroundSyncScope.coroutineContext.cancelChildren()
+        val displayName = target.name.ifBlank { target.handle.ifBlank { "YouTube Music User" } }
+        prefs.edit()
+            .putString("yt_cookies", normalizedCookies)
+            .putString("yt_sapisid", sapisid)
+            .putString("yt_username", displayName)
+            .putString("yt_email", target.email)
+            .putString("yt_avatar", target.avatar)
+            .putString("yt_handle", target.handle)
+            .putString("yt_visitor_data", target.visitorData)
+            .putString("yt_auth_user", "0")
+            .apply {
+                if (target.dataSyncId.isNotBlank()) {
+                    putString("yt_page_id", target.dataSyncId)
+                } else {
+                    remove("yt_page_id")
+                }
+            }
+            .apply()
+
+        SavedAccountsStore.setActive(context, target.key)
+        _isLoggedIn.value = true
+        _username.value = displayName
+        aiModel.clearYouTubePersonalizedSeeds()
+
+        backgroundSyncScope.launch {
+            runCatching { syncAllYouTubeLibraryAndPlaylists() }
+                .onFailure { Log.w(TAG, "Background sync after account switch failed", it) }
+            runCatching { syncYouTubeTasteIntoAi() }
+                .onFailure { Log.w(TAG, "Taste sync after account switch failed", it) }
+        }
+    }
+
+    @JvmOverloads
+    fun logout(clearLibrary: Boolean = false) {
         backgroundSyncScope.coroutineContext.cancelChildren()
         prefs.edit().clear().apply()
+        SavedAccountsStore.setActive(context, null)
         _isLoggedIn.value = false
         _username.value = null
         aiModel.clearYouTubePersonalizedSeeds()
+
+        if (clearLibrary) {
+            backgroundSyncScope.launch {
+                runCatching {
+                    val ytPlaylists = playlistDao.getPlaylistsBySourceSync(PlaylistEntity.SOURCE_YOUTUBE)
+                    for (pl in ytPlaylists) {
+                        playlistDao.deleteAllSongsFromPlaylist(pl.id)
+                        playlistDao.deletePlaylist(pl)
+                    }
+                }.onFailure { Log.w(TAG, "Failed to clear YouTube playlists on logout", it) }
+            }
+        }
     }
 
     /**
@@ -420,6 +537,35 @@ class YouTubeIntegrationManager @Inject constructor(
                     ?: throw IllegalStateException("Not logged in to YouTube Music")
                 val sapisid = extractSapIsid(cookies)
                     ?: throw IllegalStateException("Invalid YouTube Music session cookies")
+
+                // Refresh mirrored account metadata in SavedAccountsStore during full sync.
+                runCatching {
+                    val profile = fetchAccountProfile(cookies, sapisid)
+                    val resolvedName = profile.name?.takeIf { it.isNotBlank() }
+                        ?: prefs.getString("yt_username", null)?.takeIf { it.isNotBlank() }
+                        ?: "YouTube Music User"
+                    val resolvedEmail = profile.email.ifBlank { prefs.getString("yt_email", "").orEmpty() }
+                    val resolvedAvatar = profile.avatarUrl.ifBlank { prefs.getString("yt_avatar", "").orEmpty() }
+                    val resolvedHandle = profile.handle.ifBlank { prefs.getString("yt_handle", "").orEmpty() }
+                    val resolvedVisitor = profile.visitorData.ifBlank { prefs.getString("yt_visitor_data", "").orEmpty() }
+                    prefs.edit()
+                        .putString("yt_username", resolvedName)
+                        .putString("yt_email", resolvedEmail)
+                        .putString("yt_avatar", resolvedAvatar)
+                        .putString("yt_handle", resolvedHandle)
+                        .putString("yt_visitor_data", resolvedVisitor)
+                        .apply()
+                    _username.value = resolvedName
+                    mirrorAccountToStore(
+                        cookies = cookies,
+                        name = resolvedName,
+                        email = resolvedEmail,
+                        visitorData = resolvedVisitor,
+                        dataSyncId = prefs.getString("yt_page_id", "").orEmpty(),
+                        avatarUrl = resolvedAvatar,
+                        handle = resolvedHandle
+                    )
+                }
 
                 var totalTracks = 0
                 val allCollectedSeeds = mutableListOf<YouTubeTrackSeed>()
@@ -750,11 +896,12 @@ class YouTubeIntegrationManager @Inject constructor(
 
     // ── Innertube Authenticated Endpoints ─────────────────────────────────
 
-    private fun fetchAccountName(cookies: String, sapisid: String): String? {
+    private fun fetchAccountProfile(cookies: String, sapisid: String): AccountMenuProfile {
         return try {
             val bodyJson = buildClientContextJson()
             val resp = innertubePost("account/account_menu", bodyJson, cookies, sapisid)
             val root = JSONObject(resp)
+            val visitorData = root.optJSONObject("responseContext")?.optString("visitorData").orEmpty()
             val header = root.optJSONArray("actions")
                 ?.optJSONObject(0)
                 ?.optJSONObject("openPopupAction")
@@ -771,17 +918,37 @@ class YouTubeIntegrationManager @Inject constructor(
                 ?.optJSONArray("runs")
                 ?.optJSONObject(0)
                 ?.optString("text")
+                .orEmpty()
+            val email = header?.optJSONObject("email")?.let { emailObj ->
+                emailObj.optJSONArray("runs")?.optJSONObject(0)?.optString("text")
+                    ?.takeIf { it.isNotBlank() }
+                    ?: emailObj.optString("simpleText")
+            }.orEmpty()
+            val avatarUrl = header?.optJSONObject("accountPhoto")
+                ?.optJSONArray("thumbnails")
+                ?.let { arr -> if (arr.length() > 0) arr.optJSONObject(arr.length() - 1)?.optString("url") else null }
+                .orEmpty()
 
-            when {
+            val resolvedName = when {
                 !accountName.isNullOrBlank() -> accountName
-                !channelHandle.isNullOrBlank() -> channelHandle
+                channelHandle.isNotBlank() -> channelHandle
                 else -> null
             }
+            AccountMenuProfile(
+                name = resolvedName,
+                email = email,
+                avatarUrl = avatarUrl,
+                handle = channelHandle,
+                visitorData = visitorData
+            )
         } catch (e: Exception) {
-            Log.w(TAG, "fetchAccountName failed", e)
-            null
+            Log.w(TAG, "fetchAccountProfile failed", e)
+            AccountMenuProfile()
         }
     }
+
+    private fun fetchAccountName(cookies: String, sapisid: String): String? =
+        fetchAccountProfile(cookies, sapisid).name
 
     suspend fun fetchPersonalizedHomeRecommendations(
         cookies: String,

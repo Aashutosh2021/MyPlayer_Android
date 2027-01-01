@@ -448,6 +448,7 @@ fun StudioNowPlayingScreen(
                 swipeThumbnail = swipeThumbnail,
                 swipeSensitivity = swipeSensitivity,
                 showDataSaverPill = isMeteredNetwork && !videoOnMobile,
+                allowVideoLookup = !isMeteredNetwork || videoOnMobile,
                 displayProgress = displayProgress,
                 displayPosMs = displayPosMs,
                 durationMs = durationMs,
@@ -2137,6 +2138,12 @@ private fun RadioStudioLayout(
 
 // ── 6. VIDEO (Top 68% Ken-Burns Stage + Data-Saver Pill + Compact Controls) ──
 
+@dagger.hilt.EntryPoint
+@dagger.hilt.InstallIn(dagger.hilt.components.SingletonComponent::class)
+interface StudioVideoArtEntryPoint {
+    fun innertubeApi(): com.myplayer.app.data.online.InnertubeApi
+}
+
 @Composable
 private fun VideoStudioLayout(
     title: String,
@@ -2147,6 +2154,7 @@ private fun VideoStudioLayout(
     swipeThumbnail: Boolean,
     swipeSensitivity: Float,
     showDataSaverPill: Boolean,
+    allowVideoLookup: Boolean,
     displayProgress: Float,
     displayPosMs: Long,
     durationMs: Long,
@@ -2172,6 +2180,88 @@ private fun VideoStudioLayout(
     onOptionsClick: () -> Unit,
     showInternalDockButtons: Boolean = false
 ) {
+    val context = LocalContext.current
+    val appContext = remember(context) { context.applicationContext }
+    val videoArtPick by produceState<com.myplayer.app.data.videoart.VideoArtPick?>(
+        initialValue = null,
+        key1 = title,
+        key2 = artist,
+        key3 = allowVideoLookup
+    ) {
+        if (!allowVideoLookup || title.isBlank() || title == "No song playing") {
+            value = null
+            return@produceState
+        }
+        val cleanedArtists = com.myplayer.app.data.videoart.VideoArtText.splitArtists(
+            listOf(artist).filter { it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true) }
+        )
+        val song = com.myplayer.app.data.videoart.VideoArtSong(
+            title = title,
+            artists = cleanedArtists,
+            length = (durationMs / 1000L).toInt().coerceAtLeast(0)
+        )
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val api = dagger.hilt.android.EntryPointAccessors.fromApplication(
+                    appContext,
+                    StudioVideoArtEntryPoint::class.java
+                ).innertubeApi()
+                com.myplayer.app.data.videoart.VideoArtFinder.find(
+                    song = song,
+                    musicSearch = { q ->
+                        runCatching {
+                            api.search(q, filtered = false).songs.map { row ->
+                                com.myplayer.app.data.videoart.MusicVideoRow(
+                                    videoId = row.videoId,
+                                    title = row.title,
+                                    artist = row.artist,
+                                    musicVideoType = if (row.isVideo) "MUSIC_VIDEO_TYPE_OMV" else null,
+                                    views = 0L,
+                                    length = (row.durationMs / 1000L).toInt().coerceAtLeast(0)
+                                )
+                            }
+                        }.getOrDefault(emptyList())
+                    },
+                    webSearch = { q ->
+                        runCatching {
+                            val extractor = org.schabi.newpipe.extractor.ServiceList.YouTube.getSearchExtractor(
+                                q,
+                                listOf("videos"),
+                                ""
+                            )
+                            extractor.fetchPage()
+                            extractor.initialPage?.items.orEmpty().mapNotNull { item ->
+                                val stream = item as? org.schabi.newpipe.extractor.stream.StreamInfoItem
+                                    ?: return@mapNotNull null
+                                val vid = com.myplayer.app.data.online.InnertubeApi
+                                    .extractYouTubeVideoId(stream.url.orEmpty())
+                                    ?: return@mapNotNull null
+                                com.myplayer.app.data.videoart.WebVideoRow(
+                                    videoId = vid,
+                                    title = stream.name.orEmpty(),
+                                    channel = stream.uploaderName.orEmpty(),
+                                    artistBadge = stream.isUploaderVerified,
+                                    verified = stream.isUploaderVerified,
+                                    views = stream.viewCount.coerceAtLeast(0L),
+                                    length = stream.duration.coerceAtLeast(0L).toInt()
+                                )
+                            }
+                        }.getOrDefault(emptyList())
+                    }
+                ).pick
+            }.getOrNull()
+        }
+    }
+    val videoThumbRequest = remember(context, videoArtPick?.videoId, allowVideoLookup) {
+        val vid = videoArtPick?.videoId?.takeIf { allowVideoLookup && it.isNotBlank() } ?: return@remember null
+        ImageRequest.Builder(context)
+            .data("https://img.youtube.com/vi/$vid/hqdefault.jpg")
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .crossfade(true)
+            .build()
+    }
+
     val kbScaleState: State<Float>?
     val kbOffsetState: State<Float>?
     if (isPlaying) {
@@ -2209,20 +2299,31 @@ private fun VideoStudioLayout(
                 .studioSwipeToSkip(swipeThumbnail, swipeSensitivity, onNextClick, onPreviousClick)
                 .background(Color(0xFF10141D))
         ) {
-            if (!hideThumbnail && imageRequest != null) {
-                AsyncImage(
-                    model = imageRequest,
-                    contentDescription = title,
-                    contentScale = if (cropAlbumArt) ContentScale.Crop else ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val s = kbScaleState?.value ?: 1.02f
-                            scaleX = s
-                            scaleY = s
-                            translationX = kbOffsetState?.value ?: 0f
-                        }
-                )
+            if (!hideThumbnail && (imageRequest != null || videoThumbRequest != null)) {
+                val kenBurnsMod = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val s = kbScaleState?.value ?: 1.02f
+                        scaleX = s
+                        scaleY = s
+                        translationX = kbOffsetState?.value ?: 0f
+                    }
+                if (imageRequest != null) {
+                    AsyncImage(
+                        model = imageRequest,
+                        contentDescription = title,
+                        contentScale = if (cropAlbumArt) ContentScale.Crop else ContentScale.Fit,
+                        modifier = kenBurnsMod
+                    )
+                }
+                if (videoThumbRequest != null) {
+                    AsyncImage(
+                        model = videoThumbRequest,
+                        contentDescription = videoArtPick?.title ?: title,
+                        contentScale = ContentScale.Crop,
+                        modifier = kenBurnsMod
+                    )
+                }
             } else {
                 StudioPlaceholderArt(ink = Color.White, modifier = Modifier.fillMaxSize())
             }
@@ -2269,7 +2370,13 @@ private fun VideoStudioLayout(
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Icon(Icons.Rounded.Videocam, null, tint = Color(0xFFFF5A5F), modifier = Modifier.size(14.dp))
-                        Text("VIDEO", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
+                        Text(
+                            text = if (videoArtPick != null) "VIDEO ART" else "VIDEO",
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 1.sp
+                        )
                     }
                 }
                 if (showDataSaverPill) {
@@ -2279,7 +2386,7 @@ private fun VideoStudioLayout(
                         border = BorderStroke(1.dp, Color(0xFFFFCA6A).copy(alpha = 0.45f))
                     ) {
                         Text(
-                            text = "Data saver",
+                            text = "DATA SAVER",
                             color = Color(0xFFFFCA6A),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,

@@ -237,6 +237,103 @@ class MusicController @Inject constructor(
         }
     }
 
+    private fun persistQueueSnapshot() {
+        val persistent = com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.persistentQueue
+        if (!persistent) {
+            playbackPrefs.edit()
+                .remove(KEY_SAVED_QUEUE)
+                .remove(KEY_SAVED_QUEUE_INDEX)
+                .apply()
+            return
+        }
+        val snapshot: List<SongEntity>
+        val activeIdx: Int
+        synchronized(_songQueue) {
+            if (_songQueue.isEmpty()) {
+                playbackPrefs.edit()
+                    .remove(KEY_SAVED_QUEUE)
+                    .remove(KEY_SAVED_QUEUE_INDEX)
+                    .apply()
+                return
+            }
+            snapshot = _songQueue.take(MAX_PERSISTED_QUEUE_ITEMS)
+            activeIdx = currentQueueIndex.coerceIn(0, (snapshot.size - 1).coerceAtLeast(0))
+        }
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val arr = org.json.JSONArray()
+                snapshot.forEach { s ->
+                    arr.put(
+                        org.json.JSONObject()
+                            .put("id", s.id)
+                            .put("title", s.title)
+                            .put("artist", s.artist)
+                            .put("album", s.album)
+                            .put("duration", s.duration)
+                            .put("path", s.path)
+                            .put("albumArt", s.albumArt ?: "")
+                            .put("dateAdded", s.dateAdded)
+                            .put("playCount", s.playCount)
+                            .put("videoId", s.videoId ?: "")
+                    )
+                }
+                playbackPrefs.edit()
+                    .putString(KEY_SAVED_QUEUE, arr.toString())
+                    .putInt(KEY_SAVED_QUEUE_INDEX, activeIdx)
+                    .apply()
+            }
+        }
+    }
+
+    private fun restorePersistedQueueIfEnabled() {
+        if (!com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.persistentQueue) return
+        if (_songQueue.isNotEmpty()) return
+        if (mediaController?.currentMediaItem != null) return
+        val raw = playbackPrefs.getString(KEY_SAVED_QUEUE, null) ?: return
+        val savedIdx = playbackPrefs.getInt(KEY_SAVED_QUEUE_INDEX, 0)
+        scope.launch(Dispatchers.IO) {
+            val restored = runCatching {
+                val arr = org.json.JSONArray(raw)
+                buildList(arr.length().coerceAtMost(MAX_PERSISTED_QUEUE_ITEMS)) {
+                    for (i in 0 until arr.length().coerceAtMost(MAX_PERSISTED_QUEUE_ITEMS)) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val id = o.optString("id")
+                        if (id.isBlank()) continue
+                        add(
+                            SongEntity(
+                                id = id,
+                                title = o.optString("title"),
+                                artist = o.optString("artist"),
+                                album = o.optString("album"),
+                                duration = o.optLong("duration", 0L),
+                                path = o.optString("path"),
+                                albumArt = o.optString("albumArt").takeIf { it.isNotBlank() },
+                                dateAdded = o.optLong("dateAdded", 0L),
+                                playCount = o.optInt("playCount", 0),
+                                videoId = o.optString("videoId").takeIf { it.isNotBlank() }
+                            )
+                        )
+                    }
+                }
+            }.getOrDefault(emptyList())
+            if (restored.isEmpty()) return@launch
+            withContext(Dispatchers.Main) {
+                if (!com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.persistentQueue) return@withContext
+                if (_songQueue.isNotEmpty() || mediaController?.currentMediaItem != null) return@withContext
+                val safeIdx = savedIdx.coerceIn(0, restored.lastIndex)
+                synchronized(_songQueue) {
+                    _songQueue.clear()
+                    _songQueue.addAll(restored)
+                    currentQueueIndex = safeIdx
+                    _playbackQueue.value = _songQueue.toList()
+                }
+                if (playbackStateManager.currentSong.value == null) {
+                    playbackStateManager.updateCurrentSong(restored[safeIdx])
+                }
+            }
+        }
+    }
+
     private fun recordHistoryEntry(entry: PendingHistoryEntry) {
         if (entry.recorded) return
         if (com.myplayer.app.data.preferences.StudioRuntimeBridge.snapshot.pauseListenHistory) return
@@ -307,6 +404,7 @@ class MusicController @Inject constructor(
                             _songQueue.lastIndex
                         }
                         _playbackQueue.value = _songQueue.toList()
+                        persistQueueSnapshot()
                         playOnlineQueueIndex(playIndex)
                     }
                 } else if (event is PlaybackEvent.SkipToNextRequested) {
@@ -390,6 +488,7 @@ class MusicController @Inject constructor(
         playbackStateManager.updateRepeatMode(savedRepeat)
         playbackStateManager.updateShuffle(savedShuffle)
         updateCurrentSong()
+        restorePersistedQueueIfEnabled()
 
         controller.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -1301,6 +1400,7 @@ class MusicController @Inject constructor(
             priorityQueuedKeys.clear()
             _songQueue.addAll(updatedSongs)
             _playbackQueue.value = _songQueue.toList()
+            persistQueueSnapshot()
             playbackStateManager.updateCurrentSong(songWithArt)
             return
         }
@@ -1311,6 +1411,7 @@ class MusicController @Inject constructor(
         _songQueue.addAll(normalizedSongs)
         _playbackQueue.value = _songQueue.toList()
         currentQueueIndex = clampedIndex
+        persistQueueSnapshot()
 
         val rawTarget = normalizedSongs[clampedIndex]
         val resolvedTargetArt = resolveOfflineArtworkUri(rawTarget)
@@ -1446,6 +1547,7 @@ class MusicController @Inject constructor(
             priorityQueuedKeys.clear()
             _songQueue.addAll(syntheticSongs)
             _playbackQueue.value = _songQueue.toList()
+            persistQueueSnapshot()
             playbackStateManager.updateCurrentSong(selectedSynthetic)
             playbackStateManager.updateCurrentOnlineSong(selectedSong)
             return
@@ -1455,6 +1557,7 @@ class MusicController @Inject constructor(
             priorityQueuedKeys.clear()
         _songQueue.addAll(syntheticSongs)
         _playbackQueue.value = _songQueue.toList()
+        persistQueueSnapshot()
 
         playOnlineQueueIndex(normalizedStartIdx)
     }
@@ -1495,6 +1598,7 @@ class MusicController @Inject constructor(
         _songQueue.addAll(kept)
         _songQueue.addAll(tail)
         _playbackQueue.value = _songQueue.toList()
+        persistQueueSnapshot()
     }
 
     fun playOnlineQueueIndex(index: Int, fromAutoCrossfade: Boolean = false) {
@@ -2449,6 +2553,7 @@ class MusicController @Inject constructor(
             _playbackQueue.value = _songQueue.toList()
             beforeSize
         }
+        persistQueueSnapshot()
         runOnApplicationThread { controller ->
             val controllerMirrorsQueue = controller.mediaItemCount > 1 && controller.mediaItemCount == queueSizeBeforeOp
             if (controllerMirrorsQueue && index in 0 until controller.mediaItemCount && index != controller.currentMediaItemIndex) {
@@ -2475,6 +2580,7 @@ class MusicController @Inject constructor(
             _playbackQueue.value = _songQueue.toList()
             beforeSize
         }
+        persistQueueSnapshot()
         runOnApplicationThread { controller ->
             val controllerMirrorsQueue = controller.mediaItemCount > 1 && controller.mediaItemCount == queueSizeBeforeOp
             if (controllerMirrorsQueue && fromIndex in 0 until controller.mediaItemCount && toIndex in 0 until controller.mediaItemCount) {
@@ -2514,6 +2620,9 @@ class MusicController @Inject constructor(
         const val PREFS_NAME = "playback_preferences"
         const val KEY_REPEAT_MODE = "playback_repeat_mode"
         const val KEY_SHUFFLE_MODE = "playback_shuffle_mode"
+        const val KEY_SAVED_QUEUE = "saved_playback_queue_json"
+        const val KEY_SAVED_QUEUE_INDEX = "saved_playback_queue_index"
+        const val MAX_PERSISTED_QUEUE_ITEMS = 100
         const val MAX_ONLINE_RETRIES = 3
         val RETRY_DELAYS_MS = longArrayOf(500L, 1500L, 3000L)
 

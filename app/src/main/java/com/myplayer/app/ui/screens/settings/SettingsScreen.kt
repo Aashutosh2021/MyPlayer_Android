@@ -16,6 +16,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -34,15 +35,19 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
@@ -107,6 +112,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -124,8 +130,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -205,6 +213,7 @@ import com.myplayer.app.ui.screens.settings.studio.StudioScrobbleConfigSection
 import com.myplayer.app.ui.screens.settings.studio.StudioSearchPill
 import com.myplayer.app.ui.screens.settings.studio.StudioSectionHeader
 import com.myplayer.app.ui.screens.settings.studio.StudioStorageSettingsScreen
+import com.myplayer.app.ui.screens.settings.studio.StudioSubScreenScaffold
 import com.myplayer.app.ui.screens.settings.studio.StudioUpdaterSummaryCard
 import com.myplayer.app.ui.screens.settings.studio.LookAndFeelScreen
 import com.myplayer.app.ui.screens.settings.studio.PlayerDesignGalleryScreen
@@ -212,10 +221,13 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.NewReleases
@@ -225,6 +237,7 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Style
+import androidx.compose.material.icons.rounded.SwitchAccount
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Wifi
 
@@ -343,6 +356,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
         OpenTuneUiPrefs.load(context)
     }
@@ -391,6 +405,20 @@ fun SettingsScreen(
 
     val studioSettings by viewModel.studioSettings.collectAsStateWithLifecycle()
     val allPlaylists by viewModel.allPlaylists.collectAsStateWithLifecycle()
+    val savedAccounts by viewModel.savedAccounts.collectAsStateWithLifecycle()
+    val activeAccountKey by viewModel.activeAccountKey.collectAsStateWithLifecycle()
+    val importProgress by viewModel.importProgress.collectAsStateWithLifecycle()
+    val importSummary by viewModel.importSummary.collectAsStateWithLifecycle()
+    val downloadedSongsSizeBytes by viewModel.downloadedSongsSizeBytes.collectAsStateWithLifecycle()
+    val releaseChangelog by viewModel.releaseChangelog.collectAsStateWithLifecycle()
+    val isLoadingChangelog by viewModel.isLoadingChangelog.collectAsStateWithLifecycle()
+    val changelogError by viewModel.changelogError.collectAsStateWithLifecycle()
+    var showSavedAccountsDialog by remember { mutableStateOf(false) }
+    var showLogoutChoiceDialog by remember { mutableStateOf(false) }
+    var showClearDownloadsConfirmDialog by remember { mutableStateOf(false) }
+    var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingRestorePreview by remember { mutableStateOf<com.myplayer.app.data.backup.BackupPreview?>(null) }
+    var isInspectingBackup by remember { mutableStateOf(false) }
     val systemDark = isSystemInDarkTheme()
     val applyStudioThemeMode: (StudioDarkMode, Boolean) -> Unit = { mode, pureBlack ->
         com.myplayer.app.data.preferences.StudioRuntimeBridge.applyDarkMode(context, mode, pureBlack)
@@ -700,6 +728,180 @@ fun SettingsScreen(
             )
             return
         }
+        "updater" -> {
+            var betaFlag by remember { mutableStateOf(viewModel.updateChecker.includeBetaReleases) }
+            val expandedTags = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
+            LaunchedEffect(Unit) {
+                viewModel.fetchReleaseChangelog()
+            }
+            StudioSubScreenScaffold(
+                title = "Updater",
+                onBack = { activeStudioScreen = null }
+            ) {
+                item(key = "updater_summary") {
+                    StudioUpdaterSummaryCard(
+                        currentVersion = BuildConfig.VERSION_NAME,
+                        versionCode = BuildConfig.VERSION_CODE,
+                        autoCheck = studioSettings.autoCheckUpdates,
+                        notificationsEnabled = studioSettings.updateNotificationsEnabled,
+                        betaEnabled = betaFlag,
+                        onAutoCheckChange = { enabled ->
+                            viewModel.updateStudioSettings { setAutoCheckUpdates(enabled) }
+                        },
+                        onNotificationsChange = { enabled ->
+                            viewModel.updateStudioSettings { setUpdateNotificationsEnabled(enabled) }
+                        },
+                        onBetaChange = { enabled ->
+                            betaFlag = enabled
+                            viewModel.updateChecker.includeBetaReleases = enabled
+                        },
+                        onCheckNow = { viewModel.checkForUpdates() }
+                    )
+                }
+                item(key = "updater_changelog_header") {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp, start = 4.dp, end = 4.dp)
+                    ) {
+                        Text(
+                            text = "Release changelog",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = { viewModel.fetchReleaseChangelog() },
+                            enabled = !isLoadingChangelog
+                        ) {
+                            Text("Refresh")
+                        }
+                    }
+                }
+                if (isLoadingChangelog && releaseChangelog.isEmpty()) {
+                    item(key = "updater_changelog_loading") {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 12.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Text(
+                                text = "Loading releases from GitHub...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else if (!changelogError.isNullOrBlank() && releaseChangelog.isEmpty()) {
+                    item(key = "updater_changelog_error") {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = changelogError.orEmpty(),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                                OutlinedButton(onClick = { viewModel.fetchReleaseChangelog() }) {
+                                    Text("Retry")
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    items(releaseChangelog, key = { it.tagName.ifBlank { it.name } }) { entry ->
+                        val key = entry.tagName.ifBlank { entry.name }
+                        val isExpanded = expandedTags[key] == true
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { expandedTags[key] = !isExpanded }
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                text = entry.name.ifBlank { entry.tagName },
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (entry.isPrerelease) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = MaterialTheme.colorScheme.tertiaryContainer
+                                                ) {
+                                                    Text(
+                                                        text = "Beta",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            text = listOf(entry.tagName, entry.publishedAt)
+                                                .filter { it.isNotBlank() }
+                                                .joinToString(" • "),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = if (isExpanded) {
+                                            Icons.Rounded.KeyboardArrowUp
+                                        } else {
+                                            Icons.Rounded.KeyboardArrowDown
+                                        },
+                                        contentDescription = if (isExpanded) "Collapse" else "Expand",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                AnimatedVisibility(visible = isExpanded) {
+                                    Column {
+                                        Spacer(Modifier.height(10.dp))
+                                        HorizontalDivider(
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                        )
+                                        Spacer(Modifier.height(10.dp))
+                                        Text(
+                                            text = entry.body.ifBlank { "No release notes provided." },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return
+        }
     }
 
     if (showAudioSettingsDialog) {
@@ -863,7 +1065,30 @@ fun SettingsScreen(
     val restoreLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        uri?.let { viewModel.importBackup(it) }
+        if (uri != null) {
+            coroutineScope.launch {
+                isInspectingBackup = true
+                val preview = viewModel.inspectBackup(uri)
+                isInspectingBackup = false
+                if (preview != null) {
+                    pendingRestoreUri = uri
+                    pendingRestorePreview = preview
+                } else {
+                    Toast.makeText(context, "Could not read backup preview", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    val playlistFileImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val displayName = DocumentFile.fromSingleUri(context, uri)?.name
+                ?: uri.lastPathSegment?.substringAfterLast('/')
+                ?: "playlist.m3u"
+            viewModel.importPlaylistFile(context, uri, displayName)
+        }
     }
 
     val localMusicFolderLauncher = rememberLauncherForActivityResult(
@@ -1359,7 +1584,7 @@ fun SettingsScreen(
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = MaterialTheme.colorScheme.onSurface,
                             unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                            errorBorderColor = Color(0xFFFF5B5B),
+                            errorBorderColor = MaterialTheme.colorScheme.error,
                             focusedTextColor = MaterialTheme.colorScheme.onSurface,
                             unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
                             cursorColor = MaterialTheme.colorScheme.onSurface
@@ -1373,7 +1598,7 @@ fun SettingsScreen(
                         Text(
                             text = "Please enter a valid email address",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFFF6B6B)
+                            color = MaterialTheme.colorScheme.error
                         )
                     }
                 }
@@ -1640,12 +1865,9 @@ fun SettingsScreen(
                         OpenTuneRowDivider()
                         OpenTuneNavRow(
                             title = "Disconnect YouTube Music",
-                            summary = "Clear YouTube Music session cookies and tokens",
+                            summary = "Choose to keep or clear synced library data",
                             icon = Icons.Filled.Delete,
-                            onClick = {
-                                viewModel.logoutYouTube()
-                                showDialogText = "Disconnected from YouTube Music."
-                            }
+                            onClick = { showLogoutChoiceDialog = true }
                         )
                     }
                 }
@@ -2499,7 +2721,41 @@ fun SettingsScreen(
                             }
                         )
                     }
+                    OpenTuneRowDivider()
+                    OpenTuneNavRow(
+                        title = "Clear All Downloads",
+                        summary = "${downloadedSongs.size} songs • ${formatStorageBytes(downloadedSongsSizeBytes)}",
+                        icon = Icons.Filled.Delete,
+                        onClick = { showClearDownloadsConfirmDialog = true }
+                    )
                 }
+            }
+        ),
+        SearchableSettingEntry(
+            categoryKey = "data",
+            categoryTitle = "Downloads and storage",
+            groupTitle = "Backup & restore",
+            title = "Import M3U / CSV Playlist",
+            summary = "Import .m3u, .m3u8 or .csv playlist files and match songs automatically",
+            render = {
+                OpenTuneNavRow(
+                    title = "Import M3U / CSV Playlist",
+                    summary = "Pick a .m3u, .m3u8 or .csv file to build a MyPlayer playlist",
+                    icon = Icons.Filled.PlaylistAdd,
+                    onClick = {
+                        playlistFileImportLauncher.launch(
+                            arrayOf(
+                                "audio/x-mpegurl",
+                                "application/x-mpegurl",
+                                "audio/mpegurl",
+                                "text/csv",
+                                "text/comma-separated-values",
+                                "text/plain",
+                                "application/octet-stream"
+                            )
+                        )
+                    }
+                )
             }
         ),
         SearchableSettingEntry(
@@ -2841,7 +3097,11 @@ fun SettingsScreen(
                     }
                     item(key = "studio_alarm_section") {
                         Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                            StudioAlarmSection()
+                            StudioAlarmSection(
+                                onAlarmsChanged = {
+                                    com.myplayer.app.data.alarm.MusicAlarmScheduler.syncAll(context)
+                                }
+                            )
                         }
                     }
                 }
@@ -3000,8 +3260,25 @@ fun SettingsScreen(
                                 openCategoryKey = "account"
                             }
                         },
-                        onManageClick = { openCategoryKey = "account" },
+                        onManageClick = {
+                            viewModel.refreshSavedAccounts()
+                            showSavedAccountsDialog = true
+                        },
                         expandedContent = {
+                            OpenTuneNavRow(
+                                title = "Switch Saved Account",
+                                summary = if (savedAccounts.isEmpty()) {
+                                    "Manage saved YouTube Music accounts"
+                                } else {
+                                    "${savedAccounts.size} saved account(s) • Tap to switch"
+                                },
+                                icon = Icons.Rounded.SwitchAccount,
+                                onClick = {
+                                    viewModel.refreshSavedAccounts()
+                                    showSavedAccountsDialog = true
+                                }
+                            )
+                            OpenTuneRowDivider()
                             OpenTuneNavRow(
                                 title = "Display Name",
                                 summary = userName.ifBlank { "Tap to set your name" },
@@ -3202,6 +3479,13 @@ fun SettingsScreen(
                                     subtitle = "Active style: ${myplayerState?.playerStyle?.title ?: "Radial"} • 6 MyPlayer styles & dock",
                                     badgeTone = 1,
                                     onClick = { openCategoryKey = "player" }
+                                ),
+                                StudioHubRowItem(
+                                    icon = Icons.Filled.Animation,
+                                    title = "Motion and feel",
+                                    subtitle = "Smooth 120 FPS transitions, dock lens & mood vibe-check",
+                                    badgeTone = 2,
+                                    onClick = { openCategoryKey = "motion" }
                                 )
                             )
                         )
@@ -3255,6 +3539,13 @@ fun SettingsScreen(
                                     subtitle = "In-car layout, visible sections & quick-add playlist",
                                     badgeTone = 2,
                                     onClick = { activeStudioScreen = "studio_android_auto" }
+                                ),
+                                StudioHubRowItem(
+                                    icon = Icons.Filled.LibraryMusic,
+                                    title = "Home and Library",
+                                    subtitle = "Home feed cards, Speed dial, Daylist & Quick picks",
+                                    badgeTone = 0,
+                                    onClick = { openCategoryKey = "library" }
                                 )
                             )
                         )
@@ -3357,9 +3648,16 @@ fun SettingsScreen(
                                 StudioHubRowItem(
                                     icon = Icons.Rounded.SystemUpdate,
                                     title = "Updater",
-                                    subtitle = "Check for updates & manage beta channel",
+                                    subtitle = "Check for updates, beta channel & release changelog",
                                     badgeTone = 0,
-                                    onClick = { viewModel.checkForUpdates() }
+                                    onClick = { activeStudioScreen = "updater" }
+                                ),
+                                StudioHubRowItem(
+                                    icon = Icons.AutoMirrored.Filled.MenuBook,
+                                    title = "Help, Tour & Support",
+                                    subtitle = "User manual, interactive tours & developer support",
+                                    badgeTone = 1,
+                                    onClick = { openCategoryKey = "support" }
                                 ),
                                 StudioHubRowItem(
                                     icon = Icons.Rounded.Link,
@@ -3406,6 +3704,372 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (isInspectingBackup) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Inspecting Backup...", fontWeight = FontWeight.Bold) },
+            text = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                    Text("Reading backup contents before restore...")
+                }
+            },
+            confirmButton = {}
+        )
+    }
+
+    val previewToConfirm = pendingRestorePreview
+    val uriToRestore = pendingRestoreUri
+    if (previewToConfirm != null && uriToRestore != null) {
+        AlertDialog(
+            onDismissRequest = {
+                pendingRestorePreview = null
+                pendingRestoreUri = null
+            },
+            title = { Text("Backup Preview", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "Review what will be restored from this backup:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text("• Playlists: ${previewToConfirm.playlists}")
+                    Text("• Favorites: ${previewToConfirm.favorites}")
+                    Text("• History entries: ${previewToConfirm.history}")
+                    Text("• Studio settings: ${if (previewToConfirm.hasStudioSettings) "Included" else "Not included"}")
+                    Text("• Music alarms: ${previewToConfirm.alarmsCount}")
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val target = uriToRestore
+                        pendingRestorePreview = null
+                        pendingRestoreUri = null
+                        viewModel.importBackup(target)
+                    }
+                ) {
+                    Text("Restore Backup", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        pendingRestorePreview = null
+                        pendingRestoreUri = null
+                    }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showSavedAccountsDialog) {
+        AlertDialog(
+            onDismissRequest = { showSavedAccountsDialog = false },
+            title = { Text("Saved Accounts", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (savedAccounts.isEmpty()) {
+                        Text(
+                            "No saved YouTube Music accounts yet. Sign in to add one.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        savedAccounts.forEach { account ->
+                            val isActive = account.key == activeAccountKey
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isActive) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        showSavedAccountsDialog = false
+                                        viewModel.switchSavedAccount(account.key)
+                                    }
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                ) {
+                                    if (account.avatar.isNotBlank()) {
+                                        AsyncImage(
+                                            model = account.avatar,
+                                            contentDescription = account.name,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                        )
+                                    } else {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Person,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = account.name.ifBlank { account.email.ifBlank { "YouTube Account" } },
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
+                                            color = if (isActive) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        val sub = listOf(account.handle, account.email)
+                                            .filter { it.isNotBlank() }
+                                            .joinToString(" • ")
+                                        if (sub.isNotBlank()) {
+                                            Text(
+                                                text = sub,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = if (isActive) {
+                                                    MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    if (isActive) {
+                                        Icon(
+                                            imageVector = Icons.Filled.CheckCircle,
+                                            contentDescription = "Active",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { viewModel.removeSavedAccount(account.key) },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteOutline,
+                                            contentDescription = "Remove account",
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    OutlinedButton(
+                        onClick = {
+                            showSavedAccountsDialog = false
+                            youtubeDialogInitialTab = 0
+                            showYouTubeDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Add another account")
+                    }
+                    if (isYouTubeLoggedIn) {
+                        TextButton(
+                            onClick = {
+                                showSavedAccountsDialog = false
+                                showLogoutChoiceDialog = true
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                "Disconnect YouTube Music",
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSavedAccountsDialog = false }) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+
+    if (showLogoutChoiceDialog) {
+        AlertDialog(
+            onDismissRequest = { showLogoutChoiceDialog = false },
+            title = { Text("Disconnect YouTube Music", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("Do you want to keep your synced playlists and liked songs in MyPlayer, or clear synced library data too?")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showLogoutChoiceDialog = false
+                        viewModel.logoutYouTube(clearLibrary = false)
+                        showDialogText = "Disconnected from YouTube Music. Your library data was kept."
+                    }
+                ) {
+                    Text("Keep library data")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showLogoutChoiceDialog = false
+                        viewModel.logoutYouTube(clearLibrary = true)
+                        showDialogText = "Disconnected from YouTube Music and cleared synced library data."
+                    }
+                ) {
+                    Text("Clear library data", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        )
+    }
+
+    if (showClearDownloadsConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearDownloadsConfirmDialog = false },
+            title = { Text("Clear all downloads?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "This removes all ${downloadedSongs.size} offline downloaded song(s) (${formatStorageBytes(downloadedSongsSizeBytes)}). Your playlists will remain intact."
+                )
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    onClick = {
+                        showClearDownloadsConfirmDialog = false
+                        viewModel.clearAllDownloads()
+                    }
+                ) {
+                    Text("Clear all")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearDownloadsConfirmDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (!importProgress.isNullOrBlank()) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Importing Playlist...", fontWeight = FontWeight.Bold) },
+            text = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                    Text(importProgress.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                }
+            },
+            confirmButton = {}
+        )
+    }
+
+    val summary = importSummary
+    if (summary != null) {
+        AlertDialog(
+            onDismissRequest = { viewModel.clearImportSummary() },
+            title = { Text("Import Complete", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "\"${summary.playlistName}\"",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Matched ${summary.matched} of ${summary.total} tracks.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    if (summary.missing.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Not found (${summary.missing.size}):",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        summary.missing.take(50).forEach { missingTitle ->
+                            Text(
+                                text = "• $missingTitle",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (summary.missing.size > 50) {
+                            Text(
+                                text = "...and ${summary.missing.size - 50} more",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.clearImportSummary() }) {
+                    Text("Done")
+                }
+            }
+        )
+    }
+}
+
+private fun formatStorageBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 MB"
+    val kb = bytes / 1024.0
+    val mb = kb / 1024.0
+    val gb = mb / 1024.0
+    return when {
+        gb >= 1.0 -> String.format(java.util.Locale.US, "%.2f GB", gb)
+        mb >= 1.0 -> String.format(java.util.Locale.US, "%.1f MB", mb)
+        else -> String.format(java.util.Locale.US, "%.0f KB", kb)
     }
 }
 
@@ -3678,7 +4342,7 @@ private fun SongHistoryDialog(
                                         if (!song.isOnline) {
                                             Surface(
                                                 shape = RoundedCornerShape(4.dp),
-                                                color = (if (ThemeState.isDarkMode) Color(0xFF66BB6A) else Color(0xFF2E7D32)).copy(alpha = 0.15f)
+                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
                                             ) {
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
@@ -3687,14 +4351,14 @@ private fun SongHistoryDialog(
                                                     Icon(
                                                         imageVector = Icons.Filled.FileDownloadDone,
                                                         contentDescription = null,
-                                                        tint = if (ThemeState.isDarkMode) Color(0xFF66BB6A) else Color(0xFF2E7D32),
+                                                        tint = MaterialTheme.colorScheme.primary,
                                                         modifier = Modifier.size(11.dp)
                                                     )
                                                     Spacer(Modifier.width(2.dp))
                                                     Text(
                                                         text = "Downloaded",
                                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                                        color = if (ThemeState.isDarkMode) Color(0xFF66BB6A) else Color(0xFF2E7D32),
+                                                        color = MaterialTheme.colorScheme.primary,
                                                         fontWeight = FontWeight.Bold
                                                     )
                                                 }

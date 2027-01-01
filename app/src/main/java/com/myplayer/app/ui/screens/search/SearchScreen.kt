@@ -103,7 +103,7 @@ fun SearchScreen(
                     Text(
                         text = "Search",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
@@ -120,7 +120,7 @@ fun SearchScreen(
                         when {
                             isLiquidGlassSearch -> Modifier.liquidGlassIfActive(borderRadius = 24.dp, shape = searchShape)
                             isCrimsonSearch -> Modifier.brutalistShadow(offsetX = 4.dp, offsetY = 4.dp, enabled = true)
-                            else -> Modifier.shadow(4.dp, searchShape, spotColor = Color(0x12000000))
+                            else -> Modifier
                         }
                     )
                     .clip(searchShape)
@@ -128,15 +128,15 @@ fun SearchScreen(
                         when {
                             isLiquidGlassSearch -> Color.Transparent
                             isCrimsonSearch -> Color.White
-                            else -> MaterialTheme.colorScheme.surfaceVariant
+                            else -> MaterialTheme.colorScheme.surfaceContainerHigh
                         }
                     )
                     .then(
-                        if (isLiquidGlassSearch) Modifier
+                        if (isLiquidGlassSearch || !isCrimsonSearch) Modifier
                         else Modifier.border(
                             BorderStroke(
-                                if (isCrimsonSearch) 2.5.dp else 1.dp,
-                                if (isCrimsonSearch) com.myplayer.app.ui.theme.CrimsonDayInk else MaterialTheme.colorScheme.outlineVariant
+                                2.5.dp,
+                                com.myplayer.app.ui.theme.CrimsonDayInk
                             ),
                             searchShape
                         )
@@ -193,12 +193,12 @@ fun SearchScreen(
                     colors = TextFieldDefaults.colors(
                         focusedContainerColor = Color.Transparent,
                         unfocusedContainerColor = Color.Transparent,
-                        focusedTextColor = MaterialTheme.colorScheme.primary,
-                        unfocusedTextColor = MaterialTheme.colorScheme.primary,
+                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
                         focusedIndicatorColor = Color.Transparent,
                         unfocusedIndicatorColor = Color.Transparent,
                     ),
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.primary)
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
                 )
             }
 
@@ -226,7 +226,7 @@ fun SearchScreen(
                         },
                     shape = RoundedCornerShape(16.dp),
                     color = if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.primaryContainer,
-                    border = if (ThemeState.isLiquidGlassTheme) null else BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+                    border = if (ThemeState.isLiquidGlassTheme || !ThemeState.isCrimsonTheme) null else BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),

@@ -705,9 +705,9 @@ fun LibraryScreen(
         return
     }
 
-    val badgeContainerColor = if (ThemeState.isDarkMode) Color(0xFFD6B966) else MaterialTheme.colorScheme.primaryContainer
-    val badgeIconTint = if (ThemeState.isDarkMode) Color(0xFF1F1B10) else MaterialTheme.colorScheme.onPrimaryContainer
-    val tileSurfaceColor = if (ThemeState.isDarkMode) Color(0xFF1B1A1E) else MaterialTheme.colorScheme.surfaceContainer
+    val badgeContainerColor = MaterialTheme.colorScheme.primaryContainer
+    val badgeIconTint = MaterialTheme.colorScheme.onPrimaryContainer
+    val tileSurfaceColor = MaterialTheme.colorScheme.surfaceContainer
 
     LazyColumn(
         contentPadding = PaddingValues(bottom = bottomPadding + 28.dp),
@@ -739,8 +739,8 @@ fun LibraryScreen(
                         .clip(CircleShape)
                         .background(if (ThemeState.isLiquidGlassTheme) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh)
                         .then(
-                            if (ThemeState.isLiquidGlassTheme) Modifier
-                            else Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), CircleShape)
+                            if (ThemeState.isCrimsonTheme) Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), CircleShape)
+                            else Modifier
                         )
                         .padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -962,7 +962,7 @@ fun LibraryScreen(
                     Text(
                         text = "Show all",
                         fontWeight = FontWeight.SemiBold,
-                        color = if (ThemeState.isDarkMode) Color(0xFFD6B966) else MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             }
@@ -1080,7 +1080,7 @@ fun LibraryScreen(
                         Text(
                             text = "Show all",
                             fontWeight = FontWeight.SemiBold,
-                            color = if (ThemeState.isDarkMode) Color(0xFFD6B966) else MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
@@ -1197,7 +1197,7 @@ fun LibraryScreen(
                         Text(
                             text = "Show all",
                             fontWeight = FontWeight.SemiBold,
-                            color = if (ThemeState.isDarkMode) Color(0xFFD6B966) else MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
@@ -2284,7 +2284,7 @@ fun PlaylistsTab(
                             .size(42.dp)
                             .shadow(2.dp, CircleShape, spotColor = Color(0x14000000))
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerLowest),
+                            .background(MaterialTheme.colorScheme.surfaceContainer),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -2436,7 +2436,7 @@ fun PlaylistsTab(
                                 }
                             )
                             .clip(plShape)
-                            .background(if (isLiquidGlassPl) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLowest)
+                            .background(if (isLiquidGlassPl) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer)
                             .then(if (isCrimsonPl) Modifier.border(BorderStroke(2.dp, com.myplayer.app.ui.theme.CrimsonDayInk), plShape) else Modifier)
                             .bouncyPopClick { onPlaylistClick(playlist.id) }
                             .padding(12.dp),

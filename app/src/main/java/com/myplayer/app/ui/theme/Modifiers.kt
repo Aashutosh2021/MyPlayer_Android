@@ -149,36 +149,9 @@ fun Modifier.claySurface(
             tintColor = Color(0x520C1410)
         )
     }
+    // Material 3 Expressive: clean borderless tonal surface in Original mode (Crimson & Liquid Glass unchanged).
     return this
         .background(backgroundColor, RoundedCornerShape(borderRadius))
-        .drawWithCache {
-            val radiusPx = borderRadius.toPx()
-            val cornerRadius = CornerRadius(radiusPx, radiusPx)
-            val strokeWidth = 1.dp.toPx()
-            val halfStroke = strokeWidth / 2f
-            val topLeft = Offset(halfStroke, halfStroke)
-            val strokeSize = Size(
-                (size.width - strokeWidth).coerceAtLeast(0f),
-                (size.height - strokeWidth).coerceAtLeast(0f)
-            )
-            val borderBrush = Brush.verticalGradient(
-                colors = listOf(
-                    innerLightColor.copy(alpha = (innerLightColor.alpha * 0.45f).coerceIn(0.06f, 0.28f)),
-                    innerDarkColor.copy(alpha = (innerDarkColor.alpha * 0.65f).coerceIn(0.12f, 0.45f))
-                )
-            )
-
-            onDrawWithContent {
-                drawContent()
-                drawRoundRect(
-                    brush = borderBrush,
-                    topLeft = topLeft,
-                    size = strokeSize,
-                    cornerRadius = cornerRadius,
-                    style = Stroke(width = strokeWidth)
-                )
-            }
-        }
         .clip(RoundedCornerShape(borderRadius))
 }
 
@@ -212,34 +185,6 @@ fun Modifier.clayConcave(
     }
     return this
         .background(backgroundColor, RoundedCornerShape(borderRadius))
-        .drawWithCache {
-            val radiusPx = borderRadius.toPx()
-            val cornerRadius = CornerRadius(radiusPx, radiusPx)
-            val strokeWidth = 1.dp.toPx()
-            val halfStroke = strokeWidth / 2f
-            val topLeft = Offset(halfStroke, halfStroke)
-            val strokeSize = Size(
-                (size.width - strokeWidth).coerceAtLeast(0f),
-                (size.height - strokeWidth).coerceAtLeast(0f)
-            )
-            val sunkenBrush = Brush.verticalGradient(
-                colors = listOf(
-                    innerDarkColor.copy(alpha = 0.35f),
-                    innerLightColor.copy(alpha = 0.08f)
-                )
-            )
-
-            onDrawWithContent {
-                drawContent()
-                drawRoundRect(
-                    brush = sunkenBrush,
-                    topLeft = topLeft,
-                    size = strokeSize,
-                    cornerRadius = cornerRadius,
-                    style = Stroke(width = strokeWidth)
-                )
-            }
-        }
         .clip(RoundedCornerShape(borderRadius))
 }
 
