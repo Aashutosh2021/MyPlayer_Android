@@ -180,7 +180,7 @@ fun WhatsNewDialog(
                 Spacer(Modifier.height(4.dp))
 
                 Text(
-                    text = "Bug fixes included in this update.",
+                    text = "Expressive M3 redesign, 12 player styles, full settings wiring, and playback fixes.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
